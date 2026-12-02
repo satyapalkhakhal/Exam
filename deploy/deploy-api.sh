@@ -74,7 +74,9 @@ fi
 export EXAM_API_IMAGE="$IMAGE"
 
 echo "===== Ensuring Postgres and Redis are up ====="
-"${COMPOSE[@]}" up -d exam_postgres exam_redis  # service names; containers carry the env suffix
+# --wait blocks until both healthchecks pass. On a brand-new volume Postgres spends
+# a few seconds in initdb with TCP closed, and an unwaited migrate fails with P1001.
+"${COMPOSE[@]}" up -d --wait exam_postgres exam_redis  # service names; containers carry the env suffix
 
 if [ "$MIGRATE" = true ]; then
   echo "===== Applying migrations ====="
