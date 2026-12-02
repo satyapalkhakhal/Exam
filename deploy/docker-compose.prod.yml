@@ -1,7 +1,7 @@
 # deploy/docker-compose.prod.yml
 #
 # exam_postgres + exam_redis + exam_api on the private exam_net network. Only
-# the API is published, and only on 127.0.0.1:4100 (nginx proxies to it).
+# the API is published, and only on 127.0.0.1:<API_HOST_PORT> (nginx proxies to it).
 # Always run with the env file, so ${...} below resolve:
 #   EXAM_ENV=production docker compose -p exam_production --env-file apps/api/.env.production -f deploy/docker-compose.prod.yml ...
 # deploy-api.sh does this for you. Manual runs need EXAM_ENV=<uat|production> exported
@@ -51,7 +51,9 @@ services:
     env_file:
       - ${EXAM_ENV_FILE:-../apps/api/.env.production}
     ports:
-      - "127.0.0.1:${API_HOST_PORT:-4100}:4100"
+      # Host side = API_HOST_PORT, container side = PORT (both from the env file):
+      # production 4100:4100, UAT 5050:5050. They must match what the API listens on.
+      - "127.0.0.1:${API_HOST_PORT:-4100}:${PORT:-4100}"
     depends_on:
       exam_postgres:
         condition: service_healthy
