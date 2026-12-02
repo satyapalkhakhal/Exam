@@ -36,7 +36,7 @@ While no SMS/email integration is configured, the static OTP is `123456` (`ALLOW
 
 Same pattern as the CRM: the API is a Docker container, Postgres and Redis are containers on the private `exam_net` network (no published ports, Redis has a password), the web app is static files in `/var/www/<domain>`, nginx terminates HTTPS. HTTPS is mandatory (geolocation and Secure cookies). Everything is separate from the CRM.
 
-UAT and production can share a host: containers, network and volumes carry an env suffix (`exam_api_uat`, `exam_postgres_production`, `exam_net_uat`, `exam_pgdata_uat`, compose project `exam_<env>`), and the API listens on loopback `API_HOST_PORT` from the env file (default 4100 production, 4101 uat; point the UAT nginx block at 4101).
+UAT and production can share a host: containers, network and volumes carry an env suffix (`exam_api_uat`, `exam_postgres_production`, `exam_net_uat`, `exam_pgdata_uat`, compose project `exam_<env>`), and the API listens on loopback `API_HOST_PORT` from the env file (default 4100 production, 5050 uat; point the UAT nginx block at 5050).
 
 Files: `apps/api/Dockerfile`, `deploy/docker-compose.prod.yml`, `deploy/deploy-api.sh`, `deploy/deploy-web.sh`, `deploy/backup-db.sh`, `deploy/restore-db.sh`, `deploy/nginx/exam.conf`, `deploy/.env.production.example`.
 

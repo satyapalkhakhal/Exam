@@ -64,7 +64,7 @@ fi
 
 API_HOST_PORT="$(grep -E '^API_HOST_PORT=' "$ENV_FILE" | tail -n1 | cut -d= -f2- || true)"
 if [ -z "$API_HOST_PORT" ]; then
-  if [ "$ENV" = production ]; then API_HOST_PORT=4100; else API_HOST_PORT=4101; fi
+  if [ "$ENV" = production ]; then API_HOST_PORT=4100; else API_HOST_PORT=5050; fi
 fi
 export API_HOST_PORT EXAM_ENV="$ENV"
 
