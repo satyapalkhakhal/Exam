@@ -51,7 +51,7 @@ First-time setup, in order:
 7. Install `deploy/nginx/exam.conf` (edit domain and cert paths), then `nginx -t && systemctl reload nginx`.
 8. Cron for backups, daily: `0 2 * * * /path/to/exam/deploy/backup-db.sh production >> /var/log/exam-backup.log 2>&1`
 
-Updates: `git pull`, then `./deploy/deploy-api.sh production [--migrate]` and `./deploy/deploy-web.sh production`. The scripts never `git pull`. Each API image is tagged `exam-api:<timestamp>` and the last 3 are kept; roll back with `./deploy/deploy-api.sh production --image exam-api:<tag>`. Migrations only add things. **Do not redeploy the API during an exam window.** Use the same scripts with `uat` and a separate subdomain and env file for UAT.
+Updates: `git pull`, then `./deploy/deploy-api.sh production [--migrate]` and `./deploy/deploy-web.sh production`. The scripts never `git pull`. Each API image is tagged `exam-api:<timestamp>` (`exam-api-uat:<timestamp>` for UAT) and the last 3 per environment are kept; roll back with `./deploy/deploy-api.sh production --image exam-api:<tag>`. Migrations only add things. **Do not redeploy the API during an exam window.** Use the same scripts with `uat` and a separate subdomain and env file for UAT.
 
 ### Production env gotchas
 
