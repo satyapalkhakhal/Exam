@@ -3,8 +3,8 @@
 #
 # Usage: ./deploy/deploy-web.sh <uat|production>
 #
-# Does NOT git pull. The target is /var/www/<EXAM_WEB_DOMAIN>, read from the
-# same env file the API uses (apps/api/.env.<env>).
+# Does NOT git pull. The target is <EXAM_WEB_ROOT>/<EXAM_WEB_DOMAIN> (root defaults
+# to /var/www), both read from the same env file the API uses (apps/api/.env.<env>).
 
 set -euo pipefail
 
@@ -23,7 +23,11 @@ if [ -z "$DOMAIN" ] || [[ "$DOMAIN" == *"<"* ]]; then
   echo "ERROR: EXAM_WEB_DOMAIN is not set in $ENV_FILE." >&2
   exit 1
 fi
-WWW_DIR="/var/www/$DOMAIN"
+# Optional EXAM_WEB_ROOT (default /var/www) for hosts where /var/www is off limits.
+# nginx's `root` must point at the same <EXAM_WEB_ROOT>/<EXAM_WEB_DOMAIN>.
+WEB_ROOT="$(grep -E '^EXAM_WEB_ROOT=' "$ENV_FILE" | tail -n1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)"
+WEB_ROOT="${WEB_ROOT:-/var/www}"
+WWW_DIR="${WEB_ROOT%/}/$DOMAIN"
 
 cd "$ROOT"
 echo "===== Installing dependencies (web only) ====="
