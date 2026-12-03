@@ -6,7 +6,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { apiFetch } from '@/lib/api';
 import type { ImportPreview, ImportResult } from '@/lib/importState';
 import type { Paged } from './users';
-import type { CandidateExamStatsDto, CandidateMatchingIdsDto, CandidateMoveResultDto } from '@exam/shared';
+import type { CandidateDocumentDto, CandidateExamStatsDto, CandidateMatchingIdsDto, CandidateMoveResultDto } from '@exam/shared';
 import { candidateQuery, type CandidateFilters } from '@/lib/candidateQuery';
 
 /** Exam progress only; shortlist / reject and "evaluated" live under Result. */
@@ -51,6 +51,8 @@ export interface CandidateListItem extends CandidateRow {
   /** Other candidates who started within 100 m and ±2 h; null without a start location. */
   nearbyCount: number | null;
   otherApplications: { driveDisplayName: string; status: CandidateStatus; result: CandidateResult | null }[];
+  /** The person's uploaded resume / project (account-wide). */
+  documents: { resume: CandidateDocumentDto | null; project: CandidateDocumentDto | null };
 }
 
 export interface CandidateDetailProfile extends CandidateRow {
@@ -136,6 +138,10 @@ export interface CandidateEdit {
 export const CANDIDATE_TEMPLATE_URL = '/api/admin/candidates/template.csv';
 
 /** XLSX of name, email and roll number for every candidate matching the filters (list sort order). */
+/** A candidate's resume / project; `preview` opens a PDF inline in the browser. */
+export const candidateDocumentUrl = (candidateId: string, kind: 'resume' | 'project', preview = false) =>
+  `/api/admin/candidates/${encodeURIComponent(candidateId)}/documents/${kind}${preview ? '?inline=1' : ''}`;
+
 export const candidateExportUrl = (f: CandidateFilters) => `/api/admin/candidates/export.xlsx?${candidateQuery(f).toString()}`;
 
 export function useCandidates(f: CandidateFilters, page: number, pageSize: number) {

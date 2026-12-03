@@ -28,6 +28,7 @@ import type {
 import { ATTACHMENT_TEMPLATES, EMAIL_ATTACHMENT_TYPES, EMAIL_TEMPLATE_KEYS, EMAIL_TEMPLATE_PLACEHOLDERS } from '@exam/shared';
 import { AppError, badRequest, conflict, unauthorized } from '../../shared/errors.js';
 import { logger } from '../../infrastructure/logger/logger.js';
+import { cleanFileName, contentMatchesType } from '../../shared/utils/fileName.js';
 import { maskEmail } from '../../shared/utils/piiMask.js';
 import {
   DEFAULT_EMAIL_TEMPLATES,
@@ -165,31 +166,8 @@ function toNextRound(input: NextRoundInput | undefined): NextRoundDetails | unde
   };
 }
 
-// Leading bytes per stored type: PDF, OLE2 (.doc), ZIP container (.docx/.xlsx/.pptx/.zip).
-const ZIP = [0x50, 0x4b, 0x03, 0x04];
-const MAGIC: Record<string, number[]> = {
-  'application/pdf': [0x25, 0x50, 0x44, 0x46],
-  'application/msword': [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1],
-};
-const startsWith = (buf: Buffer, sig: number[]): boolean => buf.length >= sig.length && sig.every((b, i) => buf[i] === b);
-
-/**
- * Multer hands over the name as latin1; restore UTF-8, drop any path and control
- * characters, and cap the length (keeping the extension).
- */
-export function cleanFileName(raw: string): string {
-  const latin1Only = !/[^\u0000-\u00ff]/.test(raw);
-  const utf8 = latin1Only ? Buffer.from(raw, 'latin1').toString('utf8') : raw;
-  const name = (utf8.includes('\uFFFD') ? raw : utf8)
-    .split(/[\\/]/)
-    .pop()!
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u001f\u007f"<>|:*?]/g, '')
-    .trim();
-  const ext = path.extname(name);
-  const stem = name.slice(0, name.length - ext.length).slice(0, 150).trim();
-  return `${stem || 'attachment'}${ext.toLowerCase()}`;
-}
+// Kept exported from here for existing callers; the helper lives in shared/utils.
+export { cleanFileName };
 
 function assertKnownPlaceholders(key: EmailTemplateKey, t: Partial<EmailTemplate>): void {
   const allowed = EMAIL_TEMPLATE_PLACEHOLDERS[key];
@@ -394,8 +372,7 @@ export function createEmailsService(deps: EmailsDeps) {
     const fileName = cleanFileName(file.originalname);
     const mimeType = EMAIL_ATTACHMENT_TYPES[path.extname(fileName)];
     if (!mimeType) throw badRequest('This file type cannot be attached');
-    const sig = MAGIC[mimeType] ?? ZIP;
-    if (!startsWith(file.buffer, sig)) throw badRequest('The file content does not match its extension');
+    if (!contentMatchesType(file.buffer, mimeType)) throw badRequest('The file content does not match its extension');
     const saved = await repo.createAttachment({ fileName, mimeType, size: file.size, content: file.buffer, uploadedById: adminId });
     await deps.audit({ adminId, action: 'EMAIL_ATTACHMENT_UPLOADED', entity: 'email_attachment', entityId: saved.id, metadata: { size: saved.size, mimeType } });
     return saved;
