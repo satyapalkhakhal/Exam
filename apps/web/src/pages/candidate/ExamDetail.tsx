@@ -145,10 +145,11 @@ export default function CandidateExamDetail() {
       {
         onSuccess: () => navigate(examPaths.take(applicationId)),
         onError: (e) => {
+          // A 400 is the exam-start location; the login location still stands, so the alert
+          // re-asks inline. (A 403 is the onboarding gate: apiFetch has already sent the
+          // candidate back to the location step.)
           if (e instanceof ApiError && e.code === 'LOCATION_REQUIRED') {
             dispatch({ type: 'locationProblem', permission: result.permission === 'GRANTED' ? 'UNAVAILABLE' : result.permission });
-            const c = useCandidateAuth.getState().candidate;
-            if (c) useCandidateAuth.getState().setCandidate({ ...c, locationCaptured: false });
           } else if (e instanceof ApiError && e.code === 'ALREADY_ATTEMPTED') navigate(examPaths.submitted(applicationId));
           else if (e instanceof ApiError && e.code === 'ANOTHER_EXAM_IN_PROGRESS') {
             dispatch({ type: 'failed', message: ANOTHER_EXAM_MESSAGE });

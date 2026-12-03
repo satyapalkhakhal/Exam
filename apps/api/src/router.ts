@@ -57,7 +57,7 @@ router.use('/admin/submissions', authenticateAdmin, createEvaluationRouter(evalu
 router.use('/admin', authenticateAdmin, createDrivesRouter(drives));
 router.use('/admin', authenticateAdmin, createResultsRouter(results));
 router.use('/candidate', createCandidateAuthRouter(candidateAuthService));
-router.use('/candidate/resume', createCandidateResumeRouter(resumes, candidateAuthService.isActive));
+router.use('/candidate/resume', createCandidateResumeRouter(resumes, candidateAuthService.isActive, candidateAuthService.readiness));
 // Before the exam router so its JSON-only body handling never sees the multipart upload.
-router.use('/candidate/exams/:applicationId/project', createCandidateProjectRouter(projects, candidateAuthService.isActive, ownsApplication));
+router.use('/candidate/exams/:applicationId/project', createCandidateProjectRouter(projects, candidateAuthService.isActive, ownsApplication, candidateAuthService.readiness));
 router.use('/candidate/exams', createExamRouter(examService, examAuth, ownsApplication));

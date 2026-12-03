@@ -4,9 +4,9 @@
 // streams the file with the admin cookie and audits it; nothing is fetched into
 // a blob here. Candidate-supplied code is untrusted, hence the sandbox note.
 
-import { Download, ExternalLink } from 'lucide-react';
+import { Download, ExternalLink, Eye } from 'lucide-react';
 import type { ProjectSubmissionDto, ResumeInfoDto, RoundType } from '@exam/shared';
-import { projectDownloadUrl, resumeDownloadUrl } from '@/api/admin/candidates';
+import { canPreviewResume, projectDownloadUrl, resumeDownloadUrl, resumePreviewUrl } from '@/api/admin/candidates';
 import { formatFileSize } from '@/lib/emailTemplates';
 import { formatIst } from '@/lib/istTime';
 
@@ -26,6 +26,11 @@ export function CandidateFiles({ candidateId, roundType, resume, project }: {
           <>
             <span>{resume.fileName}</span>
             <span className="text-muted-foreground">· {formatFileSize(resume.size)} · uploaded {formatIst(resume.uploadedAt)}</span>
+            {canPreviewResume(resume.fileName) && (
+              <a href={resumePreviewUrl(candidateId)} target="_blank" rel="noopener noreferrer" className={linkClass}>
+                <Eye className="h-4 w-4" aria-hidden="true" /> Preview
+              </a>
+            )}
             <a href={resumeDownloadUrl(candidateId)} className={linkClass} download>
               <Download className="h-4 w-4" aria-hidden="true" /> Download
             </a>

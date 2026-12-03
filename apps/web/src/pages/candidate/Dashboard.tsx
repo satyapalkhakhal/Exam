@@ -2,11 +2,11 @@
 // Why: "My exams" (docs/multi-exam.md). A person may hold several applications, one per job
 // role; HR enrols them and the candidate only opens, starts or resumes. Sections come from the
 // pure groupExams() judged on the server clock, so a device with a wrong clock sees the right
-// state. The location banner stays here because LOGIN-stage location is account-wide.
+// state. No location banner: CandidateRoute only shows this page once the mobile is verified
+// and the location is captured (or HR exempted the candidate).
 
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { MapPinOff } from 'lucide-react';
 import type { CandidateExamDto } from '@exam/shared';
 import { ArihantPlusStrip } from '@/components/auth/ArihantPlusBanner';
 import { CandidateNavBar } from '@/components/layout/CandidateNavBar';
@@ -72,7 +72,6 @@ export default function CandidateDashboard() {
   }, [list.data, list.dataUpdatedAt, tick]);
 
   if (!candidate) return null;
-  const locationOk = candidate.locationCaptured || candidate.locationExempt;
   const opens = (e: CandidateExamDto) => (e.windowStart ? `Opens ${formatIst(e.windowStart)}` : 'Not open yet');
   const isProject = (e: CandidateExamDto) => e.roundType === 'PROJECT';
   const projectAction = (e: CandidateExamDto) => ({ label: e.project ? 'View submission' : 'Submit project', to: examPaths.project(e.applicationId) });
@@ -85,17 +84,6 @@ export default function CandidateDashboard() {
         <h1 className="text-xl font-semibold">My exams</h1>
 
         <ResumeBanner />
-
-        {!locationOk && (
-          <div role="alert" className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
-            <p className="flex items-center gap-2 font-semibold">
-              <MapPinOff className="h-4 w-4 shrink-0" aria-hidden="true" /> Location required to start your exam
-            </p>
-            <Button asChild variant="outline" size="sm">
-              <Link to="/location">Enable location</Link>
-            </Button>
-          </div>
-        )}
 
         {list.isPending && <p className="text-sm text-muted-foreground" role="status">Loading your exams…</p>}
         {list.isError && (
@@ -181,6 +169,7 @@ export default function CandidateDashboard() {
             </Section>
           </>
         )}
+
 
         <ArihantPlusStrip className="!mt-10" />
       </main>

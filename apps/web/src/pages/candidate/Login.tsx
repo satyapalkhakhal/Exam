@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useCandidateVerifyOtp, useRequestOtp } from '@/api/candidate/auth';
 import { ApiError } from '@/lib/api';
+import { pendingStep } from '@/lib/candidateOnboarding';
 import { useCandidateAuth } from '@/stores/candidateAuth';
 
 const schema = z.object({
@@ -44,7 +45,7 @@ export default function CandidateLogin() {
   const verify = useCandidateVerifyOtp();
   const [identifier, setIdentifier] = useState<string | null>(null);
   const [otpError, setOtpError] = useState<string | null>(null);
-  // Set before the store so the already-signed-in redirect below doesn't beat the /location hop.
+  // Set before the store so the already-signed-in redirect below doesn't beat the onboarding hop.
   const [verified, setVerified] = useState(false);
 
   const { register, handleSubmit, formState: { errors } } = useForm<Values>({ resolver: zodResolver(schema) });
@@ -63,7 +64,8 @@ export default function CandidateLogin() {
         onSuccess: ({ candidate: c }) => {
           setVerified(true);
           setCandidate(c);
-          navigate('/location', { replace: true });
+          // The first onboarding step still to do (mobile, then location), else the dashboard.
+          navigate(pendingStep(c) ?? '/dashboard', { replace: true });
         },
         onError: (e) => setOtpError(message(e)),
       },

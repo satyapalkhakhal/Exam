@@ -6,7 +6,7 @@
 
 import { Router } from 'express';
 import { z } from 'zod';
-import { authenticateCandidate } from '../../shared/middleware/authenticateCandidate.js';
+import { authenticateCandidate, type CandidateReadinessCheck } from '../../shared/middleware/authenticateCandidate.js';
 import { authorize } from '../../shared/middleware/authorize.js';
 import { projectUploadLimiter } from '../../shared/middleware/rateLimit.js';
 import { resolveApplication } from '../../shared/middleware/resolveApplication.js';
@@ -23,10 +23,12 @@ export function createCandidateProjectRouter(
   service: ProjectsService,
   isActive: (accountId: string) => Promise<boolean>,
   owns: (accountId: string, applicationId: string) => Promise<boolean>,
+  ready: CandidateReadinessCheck,
 ): Router {
   const c = createProjectsController(service);
   const r = Router({ mergeParams: true });
-  r.use(authenticateCandidate(isActive), validate({ params: ApplicationParamsSchema }), resolveApplication(owns));
+  // Behind the onboarding gate, like the exam routes.
+  r.use(authenticateCandidate(isActive, ready), validate({ params: ApplicationParamsSchema }), resolveApplication(owns));
   r.get('/', c.get);
   r.put('/file', projectUploadLimiter, c.uploadFile);
   r.put('/github', projectUploadLimiter, validate({ body: GithubBodySchema }), c.setGithub);

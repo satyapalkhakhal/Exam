@@ -6,6 +6,7 @@ const base = {
   id: 'a1',
   fullName: 'Test',
   email: 't@example.com',
+  mobileLinked: true,
   locationCaptured: false,
   locationExempt: false,
   examCount: 2,

@@ -127,6 +127,9 @@ export interface CandidateDetailDto {
 
 /** Downloads go through plain links so the browser streams them with the admin cookie (audited server-side). */
 export const resumeDownloadUrl = (candidateId: string) => `/api/admin/candidates/${encodeURIComponent(candidateId)}/resume`;
+/** Opens a PDF resume in a new tab (the API sends it inline); other types are download-only. */
+export const resumePreviewUrl = (candidateId: string) => `${resumeDownloadUrl(candidateId)}?inline=1`;
+export const canPreviewResume = (fileName: string) => fileName.toLowerCase().endsWith('.pdf');
 export const projectDownloadUrl = (candidateId: string) => `/api/admin/candidates/${encodeURIComponent(candidateId)}/project.zip`;
 
 export interface CandidateEdit {

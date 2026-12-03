@@ -182,7 +182,7 @@ row is changed or removed; existing questions become `WRITTEN`.
    request params were dropped by validation). Deploying it restores autosave.
 
 - Update: `git pull` → `./deploy/deploy-api.sh production [--migrate]` → `./deploy/deploy-web.sh production`.
-- `deploy-api.sh` tags every image with its timestamp and keeps the last 3. To roll back, run `deploy-api.sh production --image exam-api:<tag>`.
+- `deploy-api.sh` tags every image with its timestamp and keeps the last 3 per environment: `exam-api:<tag>` for production, `exam-api-uat:<tag>` for UAT. To roll back, run `deploy-api.sh production --image exam-api:<tag>` (or `deploy-api.sh uat --image exam-api-uat:<tag>`).
 - Migrations only add things. A migration that removes something must ship as a separate, later release.
 
 ## 10. After the exam
@@ -194,6 +194,6 @@ row is changed or removed; existing questions become `WRITTEN`.
 
 ## 11. UAT first
 
-UAT and production can run side by side on one host: container, network and volume names carry the env suffix (`exam_api_uat`, `exam_net_uat`, ...), the compose project is `exam_<env>`, and `API_HOST_PORT` in the env file sets the loopback port (default 4100 production, 4101 uat). `backup-db.sh <uat|production>` writes to `/var/backups/exam-<env>`.
+UAT and production can run side by side on one host: container, network and volume names carry the env suffix (`exam_api_uat`, `exam_net_uat`, ...), the compose project is `exam_<env>`, and `API_HOST_PORT` in the env file sets the loopback port (default 4100 production, 5050 uat). `backup-db.sh <uat|production>` writes to `/var/backups/exam-<env>`.
 
 Use the same scripts with `uat` instead of `production`, a separate env file, and a separate subdomain (e.g. `uatexam.arihantcapital.com`). Run the full go-live checklist on UAT before production.

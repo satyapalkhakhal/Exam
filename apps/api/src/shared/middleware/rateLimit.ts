@@ -169,6 +169,22 @@ export const candidateMobileLinkVerifyLimiter = lazyLimiter({
   skip: skipJunkEmail,
 });
 
+/** Mobile registration by a signed-in candidate, send: 5 per 10 min per account (mount after authenticateCandidate). */
+export const candidateMobileLinkSessionRequestLimiter = lazyLimiter({
+  name: 'candLinkReqSession',
+  windowMs: 10 * 60_000,
+  limit: 5,
+  key: (req) => req.candidate?.id ?? ipOf(req),
+});
+
+/** Mobile registration by a signed-in candidate, verify: MOBILE_LINK_VERIFY_LIMIT per 10 min per account. */
+export const candidateMobileLinkSessionVerifyLimiter = lazyLimiter({
+  name: 'candLinkVerifySession',
+  windowMs: 10 * 60_000,
+  limit: MOBILE_LINK_VERIFY_LIMIT,
+  key: (req) => req.candidate?.id ?? ipOf(req),
+});
+
 /** Mobile registration, both steps: the shared-NAT ceiling, per IP. */
 export const candidateMobileLinkIpLimiter = lazyLimiter({
   name: 'candLinkIp',

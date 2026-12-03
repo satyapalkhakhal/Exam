@@ -129,7 +129,7 @@ if [ "$API_WAS_RUNNING" = true ]; then
   docker start "$API_CONTAINER" >/dev/null
   API_HOST_PORT=""
   [ -f "$ENV_FILE" ] && API_HOST_PORT="$(grep -E '^API_HOST_PORT=' "$ENV_FILE" | tail -n1 | cut -d= -f2- || true)"
-  [ -n "$API_HOST_PORT" ] || { if [ "$ENV" = production ]; then API_HOST_PORT=4100; else API_HOST_PORT=4101; fi; }
+  [ -n "$API_HOST_PORT" ] || { if [ "$ENV" = production ]; then API_HOST_PORT=4100; else API_HOST_PORT=5050; fi; }
   healthy=false
   for _ in $(seq 1 30); do
     if curl -fsS "http://127.0.0.1:$API_HOST_PORT/health" >/dev/null 2>&1; then healthy=true; break; fi

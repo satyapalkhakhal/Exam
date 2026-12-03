@@ -36,7 +36,7 @@ While no SMS/email integration is configured, the static OTP is `123456` (`ALLOW
 
 Same pattern as the CRM: the API is a Docker container, Postgres and Redis are containers on the private `exam_net` network (no published ports, Redis has a password), the web app is static files in `/var/www/<domain>`, nginx terminates HTTPS. HTTPS is mandatory (geolocation and Secure cookies). Everything is separate from the CRM.
 
-UAT and production can share a host: containers, network and volumes carry an env suffix (`exam_api_uat`, `exam_postgres_production`, `exam_net_uat`, `exam_pgdata_uat`, compose project `exam_<env>`), and the API listens on loopback `API_HOST_PORT` from the env file (default 4100 production, 4101 uat; point the UAT nginx block at 4101).
+UAT and production can share a host: containers, network and volumes carry an env suffix (`exam_api_uat`, `exam_postgres_production`, `exam_net_uat`, `exam_pgdata_uat`, compose project `exam_<env>`), and the API listens on loopback `API_HOST_PORT` from the env file (default 4100 production, 5050 uat; point the UAT nginx block at 5050).
 
 Files: `apps/api/Dockerfile`, `deploy/docker-compose.prod.yml`, `deploy/deploy-api.sh`, `deploy/deploy-web.sh`, `deploy/backup-db.sh`, `deploy/restore-db.sh`, `deploy/nginx/exam.conf`, `deploy/.env.production.example`.
 
@@ -51,7 +51,7 @@ First-time setup, in order:
 7. Install `deploy/nginx/exam.conf` (edit domain and cert paths), then `nginx -t && systemctl reload nginx`.
 8. Cron for backups, daily: `0 2 * * * /path/to/exam/deploy/backup-db.sh production >> /var/log/exam-backup.log 2>&1`
 
-Updates: `git pull`, then `./deploy/deploy-api.sh production [--migrate]` and `./deploy/deploy-web.sh production`. The scripts never `git pull`. Each API image is tagged `exam-api:<timestamp>` and the last 3 are kept; roll back with `./deploy/deploy-api.sh production --image exam-api:<tag>`. Migrations only add things. **Do not redeploy the API during an exam window.** Use the same scripts with `uat` and a separate subdomain and env file for UAT.
+Updates: `git pull`, then `./deploy/deploy-api.sh production [--migrate]` and `./deploy/deploy-web.sh production`. The scripts never `git pull`. Each API image is tagged `exam-api:<timestamp>` (`exam-api-uat:<timestamp>` for UAT) and the last 3 per environment are kept; roll back with `./deploy/deploy-api.sh production --image exam-api:<tag>`. Migrations only add things. **Do not redeploy the API during an exam window.** Use the same scripts with `uat` and a separate subdomain and env file for UAT.
 
 ### Production env gotchas
 

@@ -46,7 +46,18 @@ async function candidateSignIn(identifier: string) {
   assert.equal((await agent.post('/api/candidate/auth/request-otp').send({ identifier })).status, 200);
   const v = await agent.post('/api/candidate/auth/verify-otp').send({ identifier, code: '123456' });
   assert.equal(v.status, 200, JSON.stringify(v.body));
+  await passOnboardingGate(agent, v.body.data.candidate.id as string);
   return agent;
+}
+
+// The onboarding gate (verified mobile, then LOGIN location) guards the upload
+// routes; give the account a mobile if it has none and share this login's location.
+let nextMobile = 9_100_000_000;
+async function passOnboardingGate(agent: ReturnType<typeof request.agent>, accountId: string) {
+  const account = await prisma.candidateAccount.findUniqueOrThrow({ where: { id: accountId }, select: { mobile: true } });
+  if (account.mobile === null) await prisma.candidateAccount.update({ where: { id: accountId }, data: { mobile: String(nextMobile++) } });
+  const loc = await agent.post('/api/candidate/location').send({ stage: 'LOGIN', permission: 'GRANTED', latitude: 26.14, longitude: 91.73 });
+  assert.equal(loc.status, 200, JSON.stringify(loc.body));
 }
 
 before(async () => {

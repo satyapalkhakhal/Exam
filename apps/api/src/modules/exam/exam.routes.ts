@@ -8,9 +8,12 @@
 // its own text/plain parser (sendBeacon cannot send application/json) with the
 // app's JSON size cap; every other route only takes JSON. Both unload routes
 // refuse cross-site requests (sameOriginOnly) before reading any cookie.
+// The strict routes are behind the onboarding gate (verified mobile, then
+// location): 403 MOBILE_REQUIRED / LOCATION_REQUIRED. The unload routes are not:
+// they only write to an attempt that was started, and they must not lose answers.
 
 import express, { Router } from 'express';
-import { authenticateCandidate } from '../../shared/middleware/authenticateCandidate.js';
+import { authenticateCandidate, type CandidateReadinessCheck } from '../../shared/middleware/authenticateCandidate.js';
 import { authenticateCandidateBeacon, type BeaconAuthDeps } from '../../shared/middleware/authenticateCandidateBeacon.js';
 import { candidateExamWriteLimiter } from '../../shared/middleware/rateLimit.js';
 import { sameOriginOnly } from '../../shared/middleware/sameOriginOnly.js';
@@ -23,9 +26,13 @@ import type { ExamService } from './exam.service.js';
 
 const BODY_LIMIT = '256kb';
 
-export function createExamRouter(service: ExamService, auth: BeaconAuthDeps, owns: (accountId: string, applicationId: string) => Promise<boolean>): Router {
+export function createExamRouter(
+  service: ExamService,
+  auth: BeaconAuthDeps & { ready: CandidateReadinessCheck },
+  owns: (accountId: string, applicationId: string) => Promise<boolean>,
+): Router {
   const c = createExamController(service);
-  const strict = authenticateCandidate(auth.isActive);
+  const strict = authenticateCandidate(auth.isActive, auth.ready);
   const unload = authenticateCandidateBeacon(auth);
   const appParams = validate({ params: ApplicationParamsSchema });
   const ownApp = resolveApplication(owns);

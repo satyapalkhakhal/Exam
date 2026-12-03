@@ -5,7 +5,8 @@
 #
 # Does NOT git pull: pull first, so a pull can never overwrite the server's env
 # file. --migrate runs `prisma migrate deploy` before the swap. --image skips
-# the build and starts an existing tag (rollback).
+# the build and starts an existing tag (rollback). Images are exam-api:<ts> for
+# production and exam-api-uat:<ts> for UAT; each env prunes only its own.
 
 set -euo pipefail
 
@@ -30,6 +31,9 @@ PROJECT="exam_$ENV"
 COMPOSE=(docker compose -p "$PROJECT" --env-file "$ENV_FILE" -f "$ROOT/deploy/docker-compose.prod.yml")
 NETWORK="exam_net_$ENV"
 API_CONTAINER="exam_api_$ENV"
+# Production keeps the original repo name so its existing tags still roll back;
+# UAT gets its own, so its builds never count against production's last-3 prune.
+if [ "$ENV" = production ]; then IMAGE_REPO=exam-api; else IMAGE_REPO="exam-api-$ENV"; fi
 
 if [ ! -f "$ENV_FILE" ]; then
   echo "ERROR: $ENV_FILE is missing. Create it from deploy/.env.production.example." >&2
@@ -60,21 +64,23 @@ fi
 
 API_HOST_PORT="$(grep -E '^API_HOST_PORT=' "$ENV_FILE" | tail -n1 | cut -d= -f2- || true)"
 if [ -z "$API_HOST_PORT" ]; then
-  if [ "$ENV" = production ]; then API_HOST_PORT=4100; else API_HOST_PORT=4101; fi
+  if [ "$ENV" = production ]; then API_HOST_PORT=4100; else API_HOST_PORT=5050; fi
 fi
 export API_HOST_PORT EXAM_ENV="$ENV"
 
 export EXAM_ENV_FILE="$ENV_FILE"
 
 if [ -z "$IMAGE" ]; then
-  IMAGE="exam-api:$(date +%Y%m%d%H%M%S)"
+  IMAGE="$IMAGE_REPO:$(date +%Y%m%d%H%M%S)"
   echo "===== Building $IMAGE ====="
-  docker build -f "$ROOT/apps/api/Dockerfile" -t "$IMAGE" -t exam-api:latest "$ROOT"
+  docker build -f "$ROOT/apps/api/Dockerfile" -t "$IMAGE" -t "$IMAGE_REPO:latest" "$ROOT"
 fi
 export EXAM_API_IMAGE="$IMAGE"
 
 echo "===== Ensuring Postgres and Redis are up ====="
-"${COMPOSE[@]}" up -d exam_postgres exam_redis  # service names; containers carry the env suffix
+# --wait blocks until both healthchecks pass. On a brand-new volume Postgres spends
+# a few seconds in initdb with TCP closed, and an unwaited migrate fails with P1001.
+"${COMPOSE[@]}" up -d --wait exam_postgres exam_redis  # service names; containers carry the env suffix
 
 if [ "$MIGRATE" = true ]; then
   echo "===== Applying migrations ====="
@@ -89,8 +95,8 @@ for _ in $(seq 1 30); do
   if curl -fsS "http://127.0.0.1:$API_HOST_PORT/health" >/dev/null 2>&1; then
     echo "API healthy."
     echo "===== Pruning old images (keeping the last 3) ====="
-    { docker images exam-api --format '{{.Tag}}' | grep -E '^[0-9]{14}$' || true; } | sort -r | tail -n +4 \
-      | while read -r tag; do docker rmi "exam-api:$tag" || true; done
+    { docker images "$IMAGE_REPO" --format '{{.Tag}}' | grep -E '^[0-9]{14}$' || true; } | sort -r | tail -n +4 \
+      | while read -r tag; do docker rmi "$IMAGE_REPO:$tag" || true; done
     exit 0
   fi
   sleep 2

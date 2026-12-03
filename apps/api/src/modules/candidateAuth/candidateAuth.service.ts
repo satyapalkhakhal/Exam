@@ -13,6 +13,13 @@
 //   linked once to the account and all its applications. The code is bound to
 //   (account, mobile), so it cannot verify a different number. Request replies
 //   are generic like request-otp; refusals go to the activity log for HR.
+//   The same flow serves a candidate already signed in (by email OTP) whose
+//   account has no mobile: the session picks the account instead of email +
+//   roll number, and verifying keeps the current login instead of minting one.
+// - Onboarding gate (readiness): every candidate route other than sign-in,
+//   /me, location and mobile registration needs a linked mobile, then (unless
+//   every eligible application is location-exempt) a GRANTED LOGIN location for
+//   this login. The middleware answers MOBILE_REQUIRED / LOCATION_REQUIRED.
 // - verify-otp gives OTP_INVALID for an unknown identifier, an ineligible
 //   candidate and a wrong code alike.
 // - A login is a refresh-token family. The family id rides in the access token
@@ -93,6 +100,9 @@ export interface CandidateAuthDeps {
   now?: () => Date;
 }
 
+/** Where a signed-in account stands against the onboarding gate (mobile first, then location). */
+export type CandidateReadiness = 'inactive' | 'mobile_required' | 'location_required' | 'ready';
+
 export interface CandidateSignedIn {
   candidate: CandidateSelf;
   accessToken: string;
@@ -107,6 +117,11 @@ const sameRoll = (stored: string | null, typed: string) =>
   stored !== null && stored.trim().toLowerCase() === typed.trim().toLowerCase();
 const invalidOtp = () => new AppError(400, 'OTP_INVALID', 'Incorrect code.');
 const eligibleOf = (a: CandidateAccountRecord) => a.applications.filter((x) => x.eligible);
+/** Exempt only when every eligible application is (the account-wide LOGIN step can then be skipped). */
+const locationExemptOf = (a: CandidateAccountRecord) => {
+  const eligible = eligibleOf(a);
+  return eligible.length > 0 && eligible.every((x) => x.locationExempt);
+};
 
 const EVENT_BY_PERMISSION: Record<LocationEntry['permission'], string> = {
   GRANTED: 'LOCATION_CAPTURED',
@@ -124,8 +139,9 @@ export function createCandidateAuthService(deps: CandidateAuthDeps) {
       fullName: eligible[0]?.fullName ?? '',
       // The candidate's own address, still masked: the browser never needs it in full.
       email: maskEmail(a.email),
+      mobileLinked: a.mobile !== null,
       locationCaptured,
-      locationExempt: eligible.length > 0 && eligible.every((x) => x.locationExempt),
+      locationExempt: locationExemptOf(a),
       examCount: eligible.length,
       resume:
         a.resumeFileName && a.resumeSize != null && a.resumeUploadedAt
@@ -192,7 +208,9 @@ export function createCandidateAuthService(deps: CandidateAuthDeps) {
     return mint(account, await issueRefreshToken('candidate', account.id));
   }
 
-  type LinkInput = { email: string; rollNumber: string; mobile: string; client: ClientInfo };
+  /** Who is registering: email + roll number (signed out), or the signed-in account. */
+  type LinkWho = { email: string; rollNumber: string } | { accountId: string };
+  type LinkInput = LinkWho & { mobile: string; client: ClientInfo };
 
   // The IP is repeated in metadata because the candidate page shows metadata, not the ip column.
   const logLink = (applicationIds: string[], eventType: string, client: ClientInfo, metadata: Record<string, unknown>) =>
@@ -202,16 +220,25 @@ export function createCandidateAuthService(deps: CandidateAuthDeps) {
       ),
     ).then(() => undefined);
 
-  /** Matches only an account with an eligible application whose roll number agrees; the matching applications are returned too. */
-  async function findForLink(email: string, rollNumber: string) {
-    const account = await deps.repo.findByIdentifier(email);
+  /**
+   * Signed out: matches only an account with an eligible application whose roll number agrees.
+   * Signed in: the session's account, with all its eligible applications.
+   * The matching applications (where the events are logged) are returned too.
+   */
+  async function findForLink(who: LinkWho) {
+    if ('accountId' in who) {
+      const account = await deps.repo.findById(who.accountId);
+      const matching = account ? eligibleOf(account) : [];
+      return account && matching.length > 0 ? { account, matching: matching.map((a) => a.id) } : null;
+    }
+    const account = await deps.repo.findByIdentifier(who.email);
     if (!account) return null;
-    const matching = eligibleOf(account).filter((a) => sameRoll(a.rollNumber, rollNumber));
+    const matching = eligibleOf(account).filter((a) => sameRoll(a.rollNumber, who.rollNumber));
     return matching.length > 0 ? { account, matching: matching.map((a) => a.id) } : null;
   }
 
   async function requestMobileLink(input: LinkInput): Promise<{ sent: true }> {
-    const found = await findForLink(input.email, input.rollNumber);
+    const found = await findForLink(input);
     if (!found) return { sent: true };
     const { account, matching } = found;
     if (account.mobile !== null) {
@@ -240,8 +267,9 @@ export function createCandidateAuthService(deps: CandidateAuthDeps) {
     return { sent: true };
   }
 
-  async function verifyMobileLink(input: LinkInput & { code: string }): Promise<CandidateSignedIn> {
-    const found = await findForLink(input.email, input.rollNumber);
+  /** Checks the code and links the mobile; returns the account as it now stands. */
+  async function linkVerified(input: LinkInput & { code: string }): Promise<CandidateAccountRecord> {
+    const found = await findForLink(input);
     if (!found || found.account.mobile !== null) throw invalidOtp();
     const { account, matching } = found;
     await deps.otp.verify({ purpose: LINK, subjectId: linkSubject(account.id, input.mobile), code: input.code });
@@ -262,7 +290,25 @@ export function createCandidateAuthService(deps: CandidateAuthDeps) {
       ip: input.client.ip,
       metadata: { mobile: masked },
     });
-    return mint({ ...account, mobile: input.mobile }, await issueRefreshToken('candidate', account.id));
+    return { ...account, mobile: input.mobile };
+  }
+
+  /** Signed out: links the mobile and signs the candidate in (a new login). */
+  async function verifyMobileLink(input: { email: string; rollNumber: string; mobile: string; code: string; client: ClientInfo }): Promise<CandidateSignedIn> {
+    const account = await linkVerified(input);
+    return mint(account, await issueRefreshToken('candidate', account.id));
+  }
+
+  /** Signed in: links the mobile to the session's account and keeps the current login. */
+  async function verifyMobileLinkForSession(input: {
+    accountId: string;
+    sessionFamily: string;
+    mobile: string;
+    code: string;
+    client: ClientInfo;
+  }): Promise<{ candidate: CandidateSelf }> {
+    const account = await linkVerified({ accountId: input.accountId, mobile: input.mobile, code: input.code, client: input.client });
+    return { candidate: toSelf(account, await deps.repo.hasGrantedLogin(account.id, input.sessionFamily)) };
   }
 
   async function refresh(refreshToken: string | undefined): Promise<CandidateSignedIn> {
@@ -284,6 +330,15 @@ export function createCandidateAuthService(deps: CandidateAuthDeps) {
   async function isActive(accountId: string): Promise<boolean> {
     const account = await deps.repo.findById(accountId);
     return !!account && eligibleOf(account).length > 0;
+  }
+
+  /** Used by the candidate-route gate: active, then a linked mobile, then this login's location (unless exempt). */
+  async function readiness(accountId: string, sessionFamily: string): Promise<CandidateReadiness> {
+    const account = await deps.repo.findById(accountId);
+    if (!account || eligibleOf(account).length === 0) return 'inactive';
+    if (account.mobile === null) return 'mobile_required';
+    if (locationExemptOf(account)) return 'ready';
+    return (await deps.repo.hasGrantedLogin(accountId, sessionFamily)) ? 'ready' : 'location_required';
   }
 
   async function me(accountId: string, sessionFamily: string): Promise<{ candidate: CandidateSelf }> {
@@ -338,7 +393,19 @@ export function createCandidateAuthService(deps: CandidateAuthDeps) {
     };
   }
 
-  return { requestOtp, verifyOtp, requestMobileLink, verifyMobileLink, refresh, logout, isActive, me, recordLocation };
+  return {
+    requestOtp,
+    verifyOtp,
+    requestMobileLink,
+    verifyMobileLink,
+    verifyMobileLinkForSession,
+    refresh,
+    logout,
+    isActive,
+    readiness,
+    me,
+    recordLocation,
+  };
 }
 
 export type CandidateAuthService = ReturnType<typeof createCandidateAuthService>;
