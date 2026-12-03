@@ -14,6 +14,13 @@ export const SubmitType = {
 } as const;
 export type SubmitType = (typeof SubmitType)[keyof typeof SubmitType];
 
+/** TEST: timed exam with questions. PROJECT: a project submission (zip and/or GitHub URL) until the drive deadline. */
+export const RoundType = {
+  TEST: 'TEST',
+  PROJECT: 'PROJECT',
+} as const;
+export type RoundType = (typeof RoundType)[keyof typeof RoundType];
+
 export const EvaluationStatus = {
   DRAFT: 'DRAFT',
   SUBMITTED: 'SUBMITTED',

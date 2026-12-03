@@ -105,6 +105,7 @@ export function skipReasonLabel(reason: EmailSkipReason): string {
 const DECISION_SKIP_LABEL: Record<DecisionSkipReason, string> = {
   NOT_FOUND: 'Not found',
   NOT_EVALUATED: 'Not evaluated yet',
+  NOT_SUBMITTED: 'Project not submitted',
   ALREADY_DECIDED: 'Already has this result',
 };
 

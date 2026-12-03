@@ -12,6 +12,9 @@ const accountSelect = {
   id: true,
   email: true,
   mobile: true,
+  resumeFileName: true,
+  resumeSize: true,
+  resumeUploadedAt: true,
   applications: {
     orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
     select: { id: true, fullName: true, rollNumber: true, eligible: true, locationExempt: true },

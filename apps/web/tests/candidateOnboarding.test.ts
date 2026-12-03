@@ -38,7 +38,7 @@ test('once done every page is open, and the mobile step sends to the dashboard',
 
 // ---- apiFetch keeps the stored profile in step with the server's gate ------
 
-const signedIn = { id: 'a1', fullName: 'T', email: 't@x.in', mobileLinked: true, locationCaptured: true, locationExempt: false, examCount: 1 };
+const signedIn = { id: 'a1', fullName: 'T', email: 't@x.in', mobileLinked: true, locationCaptured: true, locationExempt: false, examCount: 1, resume: null };
 const failWith = (status: number, code: string) => {
   globalThis.fetch = (async () =>
     new Response(JSON.stringify({ success: false, error: { message: 'no', code } }), {
@@ -55,7 +55,7 @@ test('a 403 MOBILE_REQUIRED / LOCATION_REQUIRED from a candidate route marks tha
   assert.equal(useCandidateAuth.getState().candidate?.mobileLinked, true);
 
   failWith(403, 'MOBILE_REQUIRED');
-  await assert.rejects(apiFetch('candidate', '/documents', { noRedirect: true }));
+  await assert.rejects(apiFetch('candidate', '/resume', { method: 'PUT', noRedirect: true }));
   assert.equal(useCandidateAuth.getState().candidate?.mobileLinked, false);
 });
 

@@ -42,7 +42,7 @@ export interface CandidateSource {
   discipline: string | null;
   jobRole: { name: string; type: JobProfileType };
   /** College and batch reach a Super Admin only (as the drive name); never an Evaluator. */
-  drive: { batch: string; round: { roundNumber: number }; college: { shortCode: string } };
+  drive: { batch: string; round: { roundNumber: number }; college: { name: string; shortCode: string } };
 }
 
 /** One ai_question_scores row, as selected for display. */
@@ -224,6 +224,8 @@ export function toSubmissionView(row: SubmissionSource, viewerRole: AdminRole): 
     ...base,
     ...toCandidatePii(c),
     driveDisplayName: driveDisplayName({ jobRoleName: c.jobRole.name, roundNumber: c.drive.round.roundNumber, collegeShortCode: c.drive.college.shortCode, batch: c.drive.batch }),
+    collegeName: c.drive.college.name,
+    collegeShortCode: c.drive.college.shortCode,
   };
 }
 

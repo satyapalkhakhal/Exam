@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api';
 import type { SaPii } from './evaluation';
 import type { Paged } from './users';
-import type { LeaderboardSort, CandidateDecisionBulkInput, CandidateDecisionBulkResultDto } from '@exam/shared';
+import type { LeaderboardSort, CandidateDecisionBulkInput, CandidateDecisionBulkResultDto, ProjectSubmissionDto } from '@exam/shared';
 
 export interface LeaderboardRow extends SaPii {
   rank: number;
@@ -29,6 +29,8 @@ export interface LeaderboardRow extends SaPii {
   compositeProvisional: boolean;
   flagCounts: Record<string, number>;
   nearbyCount: number | null;
+  /** PROJECT drives only (spec 2026-12-02): the submission; marks and composite are empty there. */
+  project?: ProjectSubmissionDto | null;
 }
 
 export type Decision = 'SHORTLISTED' | 'REJECTED';

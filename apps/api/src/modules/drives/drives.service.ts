@@ -21,6 +21,7 @@ import {
   type RoundCreateInput,
   type RoundDto,
   type RoundSettingsInput,
+  type RoundType,
 } from '@exam/shared';
 import { AppError, badRequest, conflict, notFound } from '../../shared/errors.js';
 import type { AuditRecord } from '../audit/index.js';
@@ -43,6 +44,7 @@ export interface RoundRow {
   jobRoleId: string;
   roundNumber: number;
   name: string | null;
+  type: RoundType;
   durationMinutes: number;
   questionsLocked: boolean;
   weightExam: number;
@@ -60,6 +62,7 @@ export interface DriveRow {
   jobRoleId: string;
   jobRoleName: string;
   jobProfileType: JobProfileType;
+  roundType: RoundType;
   college: { id: string; name: string; shortCode: string };
   batch: string;
   windowStart: Date | null;
@@ -73,6 +76,8 @@ export interface DriveRow {
 
 export interface RoundWrite {
   name?: string | null;
+  /** Omitted keeps the stored type. */
+  type?: RoundType;
   durationMinutes: number;
   /** Omitted keeps the stored value. */
   mcqNegativeMarks?: number;
@@ -86,6 +91,11 @@ export interface RoundGuardState {
   mcqNegativeMarks: number;
   /** Smallest active MCQ marks in the round; null when it has none. */
   minMcqMarks: number | null;
+  type: RoundType;
+  /** Any candidate of the round's drives has an attempt or a project submission. */
+  hasActivity: boolean;
+  /** Display names of the round's active drives that are open with no windowEnd (a project needs a deadline). */
+  openDrivesWithoutDeadline: string[];
 }
 
 export interface DriveWrite {
@@ -105,7 +115,7 @@ export interface DrivesRepository {
   updateCollege(id: string, data: CollegeUpdateInput, audit: AuditRecord): Promise<CollegeRow>;
   roleExists(jobRoleId: string): Promise<boolean>;
   /** Next round number (max + 1) under a lock on the job role row. */
-  addRound(jobRoleId: string, name: string | null, audit: (id: string, roundNumber: number) => AuditRecord): Promise<RoundRow>;
+  addRound(jobRoleId: string, data: { name: string | null; type: RoundType }, audit: (id: string, roundNumber: number) => AuditRecord): Promise<RoundRow>;
   findRound(id: string): Promise<RoundRow | null>;
   /** The smallest marks of an active MCQ in the round, or null when it has none. */
   /**
@@ -166,6 +176,7 @@ export const toRoundDto = (r: RoundRow, drives?: DriveRow[]): RoundDto => ({
   id: r.id,
   roundNumber: r.roundNumber,
   name: r.name,
+  type: r.type,
   durationMinutes: r.durationMinutes,
   questionsLocked: r.questionsLocked,
   weights: { exam: r.weightExam, x: r.weightX, xii: r.weightXii, cpi: r.weightCpi },
@@ -175,6 +186,14 @@ export const toRoundDto = (r: RoundRow, drives?: DriveRow[]): RoundDto => ({
 });
 
 const instant = (v: string | null | undefined): Date | null | undefined => (v === undefined ? undefined : v === null ? null : new Date(v));
+
+/**
+ * A project round's deadline is the drive's windowEnd. For tests a null end means "no end";
+ * for a project it would mean submissions never close, so an open project drive needs one.
+ */
+function assertProjectDeadline(type: RoundType, isOpen: boolean, windowEnd: Date | null): void {
+  if (type === 'PROJECT' && isOpen && windowEnd === null) throw badRequest('Set a deadline before opening a project round.');
+}
 
 export function createDrivesService(repo: DrivesRepository) {
   const audit = (actor: Actor, action: string, entity: string, entityId: string, metadata: Record<string, unknown>): AuditRecord => ({
@@ -205,8 +224,9 @@ export function createDrivesService(repo: DrivesRepository) {
   // ---- rounds ----
   async function addRound(jobRoleId: string, input: RoundCreateInput, actor: Actor): Promise<RoundDto> {
     if (!(await repo.roleExists(jobRoleId))) throw notFound('Job profile not found');
-    const row = await repo.addRound(jobRoleId, input.name ?? null, (id, roundNumber) =>
-      audit(actor, 'ROUND_CREATED', 'exam_round', id, { jobRoleId, roundNumber }),
+    const type = input.type ?? 'TEST';
+    const row = await repo.addRound(jobRoleId, { name: input.name ?? null, type }, (id, roundNumber) =>
+      audit(actor, 'ROUND_CREATED', 'exam_round', id, { jobRoleId, roundNumber, type }),
     );
     return toRoundDto(row, []);
   }
@@ -215,13 +235,22 @@ export function createDrivesService(repo: DrivesRepository) {
     const round = await repo.findRound(id);
     if (!round) throw notFound('Round not found');
     const negative = input.mcqNegativeMarks;
+    const type = input.type;
     // Checked under the round row lock (review I1): a start that locks the round between a read
     // here and the write cannot be missed, so every candidate of a round has the same penalty.
     const guard =
-      negative === undefined
+      negative === undefined && type === undefined
         ? undefined
         : (current: RoundGuardState) => {
-            if (negative === current.mcqNegativeMarks) return;
+            // A round's type decides what its candidates do; it is fixed once anyone has begun.
+            if (type !== undefined && type !== current.type && current.hasActivity) {
+              throw conflict("Candidates have already started this round, so its type can't change.");
+            }
+            // Same rule as opening a project drive: switching must not leave an open drive with no deadline.
+            if (type === 'PROJECT' && current.type !== 'PROJECT' && current.openDrivesWithoutDeadline.length > 0) {
+              throw conflict(`Set a deadline on these open drives before making this a project round: ${current.openDrivesWithoutDeadline.join(', ')}.`);
+            }
+            if (negative === undefined || negative === current.mcqNegativeMarks) return;
             // Frozen with the question lock: every college's drive of the round keeps the same penalty.
             if (current.questionsLocked) {
               throw new AppError(423, 'QUESTIONS_LOCKED', 'Negative marking is locked because candidates have started this round.');
@@ -234,6 +263,7 @@ export function createDrivesService(repo: DrivesRepository) {
       durationMinutes: input.durationMinutes,
       ...(input.mcqNegativeMarks !== undefined ? { mcqNegativeMarks: input.mcqNegativeMarks } : {}),
       ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.type !== undefined ? { type: input.type } : {}),
       ...(input.weights ? { weights: input.weights } : {}),
     };
     const row = await repo.updateRound(
@@ -241,6 +271,7 @@ export function createDrivesService(repo: DrivesRepository) {
       data,
       audit(actor, 'ROUND_UPDATED', 'exam_round', id, {
         durationMinutes: data.durationMinutes,
+        ...(data.type ? { type: data.type } : {}),
         ...(data.weights ? { weights: data.weights } : {}),
         ...(data.mcqNegativeMarks !== undefined ? { mcqNegativeMarks: data.mcqNegativeMarks } : {}),
       }),
@@ -255,7 +286,9 @@ export function createDrivesService(repo: DrivesRepository) {
   }
 
   async function createDrive(roundId: string, input: DriveCreateInput, actor: Actor): Promise<DriveDto> {
-    if (!(await repo.findRound(roundId))) throw notFound('Round not found');
+    const round = await repo.findRound(roundId);
+    if (!round) throw notFound('Round not found');
+    assertProjectDeadline(round.type, input.isOpen, instant(input.windowEnd) ?? null);
     const college = await repo.findCollege(input.collegeId);
     if (!college) throw notFound('College not found');
     if (!college.active) throw conflict('This college is inactive. Activate it before adding a drive.', 'COLLEGE_INACTIVE');
@@ -290,6 +323,11 @@ export function createDrivesService(repo: DrivesRepository) {
       ...(input.isOpen !== undefined ? { isOpen: input.isOpen } : {}),
       ...(input.active !== undefined ? { active: input.active } : {}),
     };
+    assertProjectDeadline(
+      current.roundType,
+      data.isOpen ?? current.isOpen,
+      data.windowEnd !== undefined ? data.windowEnd : current.windowEnd,
+    );
     const row = await repo.updateDrive(
       id,
       data,

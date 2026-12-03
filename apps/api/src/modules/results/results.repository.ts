@@ -6,8 +6,9 @@
 
 import { prisma } from '../../infrastructure/db/prisma.js';
 import type { Prisma } from '../../generated/prisma/client.js';
-import { driveDisplayName, type CandidateDecisionBulkResultDto, type CandidateResult, type CompositeWeights, type JobProfileType } from '@exam/shared';
+import { driveDisplayName, type CandidateDecisionBulkResultDto, type CandidateResult, type CompositeWeights, type JobProfileType, type RoundType } from '@exam/shared';
 import { writeAudit, type AuditRecord } from '../audit/index.js';
+import { submissionSelect } from '../projects/projects.repository.js';
 
 const SUBMITTED_STATUSES = ['SUBMITTED', 'AUTO_SUBMITTED'] as const;
 export type CandidateStatusValue = 'NOT_STARTED' | 'IN_PROGRESS' | 'SUBMITTED' | 'AUTO_SUBMITTED' | 'EVALUATED' | 'SHORTLISTED' | 'REJECTED';
@@ -80,6 +81,7 @@ export interface ResultDrive {
   batch: string;
   refApplicantCount: number;
   weights: CompositeWeights;
+  roundType: RoundType;
 }
 
 export const displayNameOf = (d: ResultDrive): string =>
@@ -109,7 +111,7 @@ export const resultsRepository = {
         college: { select: { id: true, name: true, shortCode: true } },
         round: {
           select: {
-            id: true, roundNumber: true, jobRoleId: true, weightExam: true, weightX: true, weightXii: true, weightCpi: true,
+            id: true, roundNumber: true, jobRoleId: true, type: true, weightExam: true, weightX: true, weightXii: true, weightCpi: true,
             jobRole: { select: { name: true, type: true, refApplicantCount: true } },
           },
         },
@@ -128,6 +130,7 @@ export const resultsRepository = {
       batch: d.batch,
       refApplicantCount: d.round.jobRole.refApplicantCount,
       weights: { exam: d.round.weightExam, x: d.round.weightX, xii: d.round.weightXii, cpi: d.round.weightCpi },
+      roundType: d.round.type,
     }));
   },
 
@@ -181,6 +184,15 @@ export const resultsRepository = {
     });
   },
 
+  /** A PROJECT drive's submissions with their candidates, earliest submitted first. */
+  projectLeaderboard(driveId: string) {
+    return prisma.projectSubmission.findMany({
+      where: { candidate: { driveId } },
+      orderBy: [{ submittedAt: 'asc' }, { candidateId: 'asc' }],
+      select: { ...submissionSelect, candidate: { select: candidateSelect } },
+    });
+  },
+
   /** Every submitted attempt of the drives, ranked like the leaderboard (unevaluated last). */
   submittedAttempts(driveIds: string[]) {
     return prisma.examAttempt.findMany({
@@ -220,13 +232,18 @@ export const resultsRepository = {
   ): Promise<{ decided: string[]; skipped: CandidateDecisionBulkResultDto['skipped'] }> {
     return prisma.$transaction(
       async (tx) => {
-        const rows = await tx.$queryRaw<{ id: string; status: CandidateStatusValue; result: CandidateResult | null; candidate_code: string; full_name: string; evaluated: boolean }[]>`
+        // A TEST round is decidable once its evaluation is submitted; a PROJECT round once
+        // the project is submitted (no marks this phase, design §7.3).
+        const rows = await tx.$queryRaw<{ id: string; status: CandidateStatusValue; result: CandidateResult | null; candidate_code: string; full_name: string; evaluated: boolean; is_project: boolean; project_submitted: boolean }[]>`
           SELECT c.id::text, c.status::text AS status, c.result::text AS result, c.candidate_code, c.full_name,
                  EXISTS (
                    SELECT 1 FROM exam_attempts a JOIN attempt_evaluations e ON e.attempt_id = a.id AND e.status = 'SUBMITTED'
                    WHERE a.candidate_id = c.id AND a.status IN ('SUBMITTED', 'AUTO_SUBMITTED')
-                 ) AS evaluated
-          FROM candidates c WHERE c.id = ANY(${ids}::uuid[]) ORDER BY c.id FOR UPDATE OF c`;
+                 ) AS evaluated,
+                 (r.type = 'PROJECT') AS is_project,
+                 EXISTS (SELECT 1 FROM project_submissions p WHERE p.candidate_id = c.id) AS project_submitted
+          FROM candidates c JOIN drives d ON d.id = c.drive_id JOIN exam_rounds r ON r.id = d.round_id
+          WHERE c.id = ANY(${ids}::uuid[]) ORDER BY c.id FOR UPDATE OF c`;
         const byId = new Map(rows.map((r) => [r.id, r]));
         const decided: string[] = [];
         const skipped: CandidateDecisionBulkResultDto['skipped'] = [];
@@ -237,7 +254,17 @@ export const resultsRepository = {
             skipped.push({ candidateId: id, candidateCode: null, fullName: null, reason: 'NOT_FOUND' });
             continue;
           }
-          const reason = !c.evaluated ? 'NOT_EVALUATED' : c.result === decision ? 'ALREADY_DECIDED' : null;
+          const reason = c.is_project
+            ? !c.project_submitted
+              ? 'NOT_SUBMITTED'
+              : c.result === decision
+                ? 'ALREADY_DECIDED'
+                : null
+            : !c.evaluated
+              ? 'NOT_EVALUATED'
+              : c.result === decision
+                ? 'ALREADY_DECIDED'
+                : null;
           if (reason) {
             skipped.push({ candidateId: id, candidateCode: c.candidate_code, fullName: c.full_name, reason });
             continue;

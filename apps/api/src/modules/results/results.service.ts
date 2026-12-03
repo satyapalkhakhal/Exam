@@ -30,6 +30,7 @@ import { conflict, notFound } from '../../shared/errors.js';
 import { logger } from '../../infrastructure/logger/logger.js';
 import type { CandidateFlags } from '../exam/index.js';
 import { flagBreakdown, flagScore } from '../exam/index.js';
+import { toProjectDto } from '../projects/projects.service.js';
 import { combinedTotals, num, percentageOf, toCandidatePii } from '../evaluation/index.js';
 import type { Cell, SheetSpec } from './exports.js';
 import { displayNameOf, type CandidateStatusValue, type DriveFilter, type LiveAttemptRow, type ResultDrive, type ResultsRepository, type ScoredAttempt } from './results.repository.js';
@@ -134,6 +135,7 @@ export function createResultsService(deps: ResultsDeps) {
     const skip = r.skipped[0];
     if (skip?.reason === 'NOT_FOUND') throw notFound('Candidate not found');
     if (skip?.reason === 'ALREADY_DECIDED') throw conflict(`The candidate is already ${input.decision.toLowerCase()}`);
+    if (skip?.reason === 'NOT_SUBMITTED') throw conflict('A decision can only be made after the project is submitted');
     if (skip) throw conflict('A decision can only be made after the evaluation is submitted');
     return { candidateId, result: input.decision };
   }
@@ -163,10 +165,40 @@ export function createResultsService(deps: ResultsDeps) {
     return result;
   }
 
+  /** A project round has no marks: rows are its submissions, earliest first; decisions follow submission. */
+  async function projectLeaderboard(driveId: string): Promise<{ items: LeaderboardRowDto[] }> {
+    const rows = await repo.projectLeaderboard(driveId);
+    return {
+      items: rows.map((r, i) => ({
+        rank: i + 1,
+        candidateCode: r.candidate.candidateCode,
+        ...toCandidatePii(r.candidate),
+        status: r.candidate.status,
+        result: r.candidate.result,
+        evaluated: true,
+        submittedAt: r.submittedAt.toISOString(),
+        totalMarks: 0,
+        maxMarks: 0,
+        percentage: 0,
+        mcqMarks: null,
+        mcqMaxMarks: 0,
+        questionMarks: [],
+        aiPercentage: null,
+        compositeScore: null,
+        compositeProvisional: false,
+        flagCounts: {},
+        nearbyCount: null,
+        project: toProjectDto(r),
+      })),
+    };
+  }
+
   async function leaderboard(driveId: string, sort: LeaderboardSort = 'human'): Promise<{ items: LeaderboardRowDto[] }> {
-    const [rows, drives] = await Promise.all([repo.leaderboard(driveId, sort !== 'human'), repo.drives({ driveId })]);
-    if (!drives[0]) throw notFound('Drive not found');
-    const weights = drives[0].weights;
+    const drive = (await repo.drives({ driveId }))[0];
+    if (!drive) throw notFound('Drive not found');
+    if (drive.roundType === 'PROJECT') return projectLeaderboard(driveId);
+    const rows = await repo.leaderboard(driveId, sort !== 'human');
+    const weights = drive.weights;
     const flags = await deps.getFlagsBatch(rows.map((r) => r.candidate.id));
     const scored = rows.map((r) => ({ r, s: scoreRow(r, weights) }));
     if (sort !== 'human') {

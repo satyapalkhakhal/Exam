@@ -98,4 +98,13 @@ export interface CandidateSelf {
   locationExempt: boolean;
   /** Number of eligible applications. */
   examCount: number;
+  /** The resume on file in our storage, or null (a college Drive link does not count). */
+  resume: ResumeInfoDto | null;
+}
+
+/** A resume stored for a candidate account. Never carries a link: admins download through the API. */
+export interface ResumeInfoDto {
+  fileName: string;
+  size: number;
+  uploadedAt: string;
 }

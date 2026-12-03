@@ -12,7 +12,7 @@ const role = (over: Partial<JobRoleDto>): JobRoleDto => ({
   id: 'j1', name: 'Quant Analyst', type: 'PLACEMENT', refApplicantCount: 0, active: true, counts: { candidates: 0 }, rounds: [], ...over,
 });
 const round = (id: string, n: number, drives: DriveDto[] = []) => ({
-  id, roundNumber: n, name: null, durationMinutes: 60, questionsLocked: false, mcqNegativeMarks: 0, weights: { exam: 70, x: 10, xii: 10, cpi: 10 }, counts: { questions: 0 }, drives,
+  id, roundNumber: n, name: null, type: 'TEST' as const, durationMinutes: 60, questionsLocked: false, mcqNegativeMarks: 0, weights: { exam: 70, x: 10, xii: 10, cpi: 10 }, counts: { questions: 0 }, drives,
 });
 
 test('drivesForRound hides inactive unless asked', () => {

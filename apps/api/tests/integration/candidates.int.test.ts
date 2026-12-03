@@ -736,9 +736,9 @@ test('GET /export.xlsx: filtered rows in list order with full email + roll no + 
   await wb.xlsx.load(res.body as Buffer);
   const values = wb.worksheets[0]!.getSheetValues().slice(1).map((r) => (r as unknown[]).slice(1));
   assert.deepEqual(values, [
-    ['Name', 'Email', 'Roll no', 'Job role', 'Round', 'College', 'College code', 'Batch'],
-    ['Exp Alpha', 'exp.alpha@iitg.ac.in', 'R-1', 'Export Role', 2, 'College EXPC', 'EXPC', 'Exp 2026'],
-    ['Exp Beta', 'exp.beta@iitg.ac.in', 'R-2', 'Export Role', 2, 'College EXPC', 'EXPC', 'Exp 2026'],
+    ['Name', 'Email', 'Roll no', 'Job role', 'Round', 'College', 'College code', 'Batch', 'Resume uploaded'],
+    ['Exp Alpha', 'exp.alpha@iitg.ac.in', 'R-1', 'Export Role', 2, 'College EXPC', 'EXPC', 'Exp 2026', 'No'],
+    ['Exp Beta', 'exp.beta@iitg.ac.in', 'R-2', 'Export Role', 2, 'College EXPC', 'EXPC', 'Exp 2026', 'No'],
   ]);
   const audit = await prisma.adminAuditLog.findFirst({ where: { action: 'CANDIDATES_EXPORTED' }, orderBy: { createdAt: 'desc' } });
   assert.deepEqual((audit?.metadata as { count: number }).count, 2);

@@ -125,6 +125,7 @@ test('verify with 123456 returns CandidateSelf, sets cand cookies (httpOnly, Str
       locationCaptured: false,
       locationExempt: false,
       examCount: 1,
+      resume: null,
     },
   });
   for (const name of ['exam_cand_at', 'exam_cand_rt']) {
@@ -495,8 +496,8 @@ test('onboarding gate: no mobile is 403 MOBILE_REQUIRED, registering it while si
   await clearMobile(regId);
   const { agent, verify } = await signIn(REG_EMAIL);
   assert.equal(verify.body.data.candidate.mobileLinked, false);
-  for (const path of ['/api/candidate/exams', '/api/candidate/documents']) {
-    const res = await agent.get(path);
+  for (const [method, path] of [['get', '/api/candidate/exams'], ['put', '/api/candidate/resume']] as const) {
+    const res = await agent[method](path);
     assert.equal(res.status, 403, path);
     assert.equal(res.body.error.code, 'MOBILE_REQUIRED', path);
   }

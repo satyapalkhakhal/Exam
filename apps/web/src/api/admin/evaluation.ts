@@ -33,6 +33,9 @@ export interface SubmissionRow extends Partial<SaPii> {
   roundNumber: number;
   /** Super Admin only (college + batch are hidden from Evaluators). */
   driveDisplayName?: string;
+  /** Super Admin only, for the College column. */
+  collegeName?: string;
+  collegeShortCode?: string;
   submittedAt: string | null;
   timeTakenSec: number | null;
   submitType: string;

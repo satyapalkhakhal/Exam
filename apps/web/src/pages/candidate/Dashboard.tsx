@@ -4,14 +4,12 @@
 // pure groupExams() judged on the server clock, so a device with a wrong clock sees the right
 // state. No location banner: CandidateRoute only shows this page once the mobile is verified
 // and the location is captured (or HR exempted the candidate).
-// The resume / project uploads (DocumentsCard) are account-wide too, so they sit below the exams.
 
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import type { CandidateExamDto } from '@exam/shared';
 import { ArihantPlusStrip } from '@/components/auth/ArihantPlusBanner';
 import { CandidateNavBar } from '@/components/layout/CandidateNavBar';
-import { DocumentsCard } from '@/components/candidate/DocumentsCard';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useCandidateExams } from '@/api/candidate/exam';
@@ -20,6 +18,7 @@ import { examTitle } from '@/lib/submissionReceipt';
 import { formatIst } from '@/lib/istTime';
 import { createServerClock } from '@/lib/serverClock';
 import { useCandidateAuth } from '@/stores/candidateAuth';
+import { ResumeBanner } from '@/components/resume/ResumeBanner';
 
 function ExamRow({ exam, action, note }: { exam: CandidateExamDto; action: { label: string; to: string }; note: string }) {
   return (
@@ -29,7 +28,7 @@ function ExamRow({ exam, action, note }: { exam: CandidateExamDto; action: { lab
           <div className="min-w-0 space-y-0.5">
             <h3 className="truncate text-base font-semibold">{examTitle(exam)}</h3>
             <p className="text-xs text-muted-foreground">
-              {exam.candidateCode} · {exam.durationMinutes} minutes
+              {exam.candidateCode} · {exam.roundType === 'PROJECT' ? 'Project' : `${exam.durationMinutes} minutes`}
             </p>
             <p className="text-sm text-muted-foreground">{note}</p>
           </div>
@@ -74,6 +73,8 @@ export default function CandidateDashboard() {
 
   if (!candidate) return null;
   const opens = (e: CandidateExamDto) => (e.windowStart ? `Opens ${formatIst(e.windowStart)}` : 'Not open yet');
+  const isProject = (e: CandidateExamDto) => e.roundType === 'PROJECT';
+  const projectAction = (e: CandidateExamDto) => ({ label: e.project ? 'View submission' : 'Submit project', to: examPaths.project(e.applicationId) });
 
   return (
     <div className="min-h-screen bg-background">
@@ -81,6 +82,8 @@ export default function CandidateDashboard() {
 
       <main className="mx-auto max-w-3xl space-y-6 px-4 py-6">
         <h1 className="text-xl font-semibold">My exams</h1>
+
+        <ResumeBanner />
 
         {list.isPending && <p className="text-sm text-muted-foreground" role="status">Loading your exams…</p>}
         {list.isError && (
@@ -109,14 +112,25 @@ export default function CandidateDashboard() {
                 <ExamRow
                   key={e.applicationId}
                   exam={e}
-                  action={{ label: 'Open', to: examPaths.detail(e.applicationId) }}
-                  note={e.windowEnd ? `Open until ${formatIst(e.windowEnd)}` : 'Open now'}
+                  action={isProject(e) ? projectAction(e) : { label: 'Open', to: examPaths.detail(e.applicationId) }}
+                  note={
+                    isProject(e)
+                      ? `${e.project ? 'Submitted. You can update it until' : 'Submit by'} ${formatIst(e.windowEnd)}`
+                      : e.windowEnd
+                        ? `Open until ${formatIst(e.windowEnd)}`
+                        : 'Open now'
+                  }
                 />
               ))}
             </Section>
             <Section title="Upcoming">
               {sections.upcoming.map((e) => (
-                <ExamRow key={e.applicationId} exam={e} action={{ label: 'View details', to: examPaths.detail(e.applicationId) }} note={opens(e)} />
+                <ExamRow
+                  key={e.applicationId}
+                  exam={e}
+                  action={isProject(e) ? projectAction(e) : { label: 'View details', to: examPaths.detail(e.applicationId) }}
+                  note={opens(e)}
+                />
               ))}
             </Section>
             <Section title="Closed / not open">
@@ -124,8 +138,16 @@ export default function CandidateDashboard() {
                 <ExamRow
                   key={e.applicationId}
                   exam={e}
-                  action={{ label: 'View details', to: examPaths.detail(e.applicationId) }}
-                  note={e.isOpen ? 'The exam window has closed.' : 'This exam is not open.'}
+                  action={isProject(e) ? projectAction(e) : { label: 'View details', to: examPaths.detail(e.applicationId) }}
+                  note={
+                    isProject(e)
+                      ? e.windowEnd && Date.parse(e.windowEnd) < Date.now()
+                        ? 'The deadline has passed.'
+                        : 'Submissions are not open.'
+                      : e.isOpen
+                        ? 'The exam window has closed.'
+                        : 'This exam is not open.'
+                  }
                 />
               ))}
             </Section>
@@ -134,15 +156,20 @@ export default function CandidateDashboard() {
                 <ExamRow
                   key={e.applicationId}
                   exam={e}
-                  action={{ label: 'View receipt', to: examPaths.submitted(e.applicationId) }}
-                  note={e.attempt?.submittedAt ? `Submitted ${formatIst(e.attempt.submittedAt)}` : 'Submitted'}
+                  action={isProject(e) ? { label: 'View submission', to: examPaths.project(e.applicationId) } : { label: 'View receipt', to: examPaths.submitted(e.applicationId) }}
+                  note={
+                    isProject(e) && e.project
+                      ? `Project submitted ${formatIst(e.project.submittedAt)}`
+                      : e.attempt?.submittedAt
+                        ? `Submitted ${formatIst(e.attempt.submittedAt)}`
+                        : 'Submitted'
+                  }
                 />
               ))}
             </Section>
           </>
         )}
 
-        <DocumentsCard />
 
         <ArihantPlusStrip className="!mt-10" />
       </main>
