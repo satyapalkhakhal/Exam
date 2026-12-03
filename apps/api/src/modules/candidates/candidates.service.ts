@@ -14,6 +14,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import type {
+  CandidateDocumentDto,
+  CandidateDocumentKind,
   CandidateDetailDto,
   CandidateDetailQuery,
   CandidateExamStatsDto,
@@ -118,6 +120,17 @@ export interface ListSiblingRow {
   result: CandidateRowDto['result'];
 }
 
+export interface ListDocumentRow {
+  kind: CandidateDocumentKind;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  updatedAt: Date;
+}
+
+const toDocumentDto = (d: ListDocumentRow | undefined): CandidateDocumentDto | null =>
+  d ? { kind: d.kind, fileName: d.fileName, mimeType: d.mimeType, size: d.size, uploadedAt: d.updatedAt.toISOString() } : null;
+
 export interface CandidateDetailRows {
   candidate: CandidateRow;
   loginLogs: {
@@ -178,7 +191,7 @@ export interface CandidatesRepository {
   /** `ids` further restricts the rows (the flagged filter, resolved by the service). */
   list(query: CandidateListQuery, ids?: { in: string[] } | { notIn: string[] }): Promise<{ rows: CandidateRow[]; total: number }>;
   /** Current attempt stats per candidate id, and every application per account id (the caller drops the row itself). */
-  listExtras(rows: { id: string; accountId: string }[]): Promise<{ exams: Map<string, ListExamRow>; others: Map<string, ListSiblingRow[]> }>;
+  listExtras(rows: { id: string; accountId: string }[]): Promise<{ exams: Map<string, ListExamRow>; others: Map<string, ListSiblingRow[]>; documents: Map<string, ListDocumentRow[]> }>;
   /** Ids matching the filters; rows is empty when total exceeds CANDIDATE_BULK_MAX. */
   matchingIds(query: CandidateListQuery, ids?: { in: string[] } | { notIn: string[] }): Promise<{ total: number; rows: { id: string; driveId: string }[] }>;
   detail(id: string, activitySkip: number, activityTake: number): Promise<CandidateDetailRows | null>;
@@ -303,6 +316,10 @@ export function createCandidatesService(repo: CandidatesRepository, deps: Candid
         otherApplications: (extras.others.get(r.accountId) ?? [])
           .filter((o) => o.id !== r.id)
           .map((o) => ({ driveDisplayName: o.driveDisplayName, status: o.status, result: o.result })),
+        documents: {
+          resume: toDocumentDto(extras.documents.get(r.accountId)?.find((d) => d.kind === 'RESUME')),
+          project: toDocumentDto(extras.documents.get(r.accountId)?.find((d) => d.kind === 'PROJECT')),
+        },
       })),
       total,
       page: query.page,

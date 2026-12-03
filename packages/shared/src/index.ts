@@ -14,3 +14,4 @@ export * from './schemas/candidateExams.js';
 export * from './schemas/evaluation.js';
 export * from './schemas/emails.js';
 export * from './schemas/aiEvaluation.js';
+export * from './schemas/candidateDocuments.js';

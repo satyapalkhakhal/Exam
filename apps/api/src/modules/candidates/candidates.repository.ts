@@ -21,7 +21,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { conflict } from '../../shared/errors.js';
 import { writeAudit } from '../audit/index.js';
 import { attemptCounts } from '../exam/attemptCounts.js';
-import type { CandidatesRepository } from './candidates.service.js';
+import type { CandidatesRepository, ListDocumentRow } from './candidates.service.js';
 import type { ExistingAccount } from './candidateImport.parser.js';
 
 const include = {
@@ -317,9 +317,10 @@ export const candidatesRepository: CandidatesRepository = {
   },
 
   async listExtras(rows) {
-    if (rows.length === 0) return { exams: new Map(), others: new Map() };
+    if (rows.length === 0) return { exams: new Map(), others: new Map(), documents: new Map() };
     const ids = rows.map((r) => r.id);
-    const [attempts, siblings] = await Promise.all([
+    const accountIds = [...new Set(rows.map((r) => r.accountId))];
+    const [attempts, siblings, docs] = await Promise.all([
       prisma.examAttempt.findMany({
         where: { candidateId: { in: ids }, status: { not: 'RESET' } },
         select: {
@@ -328,9 +329,13 @@ export const candidatesRepository: CandidatesRepository = {
         },
       }),
       prisma.candidate.findMany({
-        where: { accountId: { in: [...new Set(rows.map((r) => r.accountId))] } },
+        where: { accountId: { in: accountIds } },
         orderBy: [{ jobRole: { name: 'asc' } }, { drive: { round: { roundNumber: 'asc' } } }, { id: 'asc' }],
         select: { id: true, accountId: true, status: true, result: true, ...driveNameSelect },
+      }),
+      prisma.candidateDocument.findMany({
+        where: { accountId: { in: accountIds } },
+        select: { accountId: true, kind: true, fileName: true, mimeType: true, size: true, updatedAt: true },
       }),
     ]);
     const counts = await attemptCounts(attempts.map((a) => a.id));
@@ -346,7 +351,13 @@ export const candidatesRepository: CandidatesRepository = {
       list.push({ id: c.id, driveDisplayName: nameOf(c), status: c.status, result: c.result });
       others.set(c.accountId, list);
     }
-    return { exams, others };
+    const documents = new Map<string, ListDocumentRow[]>();
+    for (const d of docs) {
+      const list = documents.get(d.accountId) ?? [];
+      list.push(d);
+      documents.set(d.accountId, list);
+    }
+    return { exams, others, documents };
   },
 
   async matchingIds(q, ids) {

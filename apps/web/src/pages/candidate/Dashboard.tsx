@@ -3,6 +3,7 @@
 // role; HR enrols them and the candidate only opens, starts or resumes. Sections come from the
 // pure groupExams() judged on the server clock, so a device with a wrong clock sees the right
 // state. The location banner stays here because LOGIN-stage location is account-wide.
+// The resume / project uploads (DocumentsCard) are account-wide too, so they sit below the exams.
 
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
@@ -10,6 +11,7 @@ import { MapPinOff } from 'lucide-react';
 import type { CandidateExamDto } from '@exam/shared';
 import { ArihantPlusStrip } from '@/components/auth/ArihantPlusBanner';
 import { CandidateNavBar } from '@/components/layout/CandidateNavBar';
+import { DocumentsCard } from '@/components/candidate/DocumentsCard';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useCandidateExams } from '@/api/candidate/exam';
@@ -151,6 +153,8 @@ export default function CandidateDashboard() {
             </Section>
           </>
         )}
+
+        <DocumentsCard />
 
         <ArihantPlusStrip className="!mt-10" />
       </main>

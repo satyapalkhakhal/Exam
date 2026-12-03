@@ -7,7 +7,7 @@
 import path from 'node:path';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import multer from 'multer';
-import { EMAIL_ATTACHMENT_MAX_BYTES, EMAIL_ATTACHMENT_TYPES } from '@exam/shared';
+import { CANDIDATE_DOCUMENT_MAX_BYTES, CANDIDATE_DOCUMENT_TYPES, EMAIL_ATTACHMENT_MAX_BYTES, EMAIL_ATTACHMENT_TYPES, type CandidateDocumentKind } from '@exam/shared';
 import { AppError, badRequest } from '../errors.js';
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -68,6 +68,46 @@ export function uploadEmailAttachment(field = 'file'): RequestHandler {
       if (!err) return next();
       if (err instanceof multer.MulterError) {
         if (err.code === 'LIMIT_FILE_SIZE') return next(new AppError(413, 'PAYLOAD_TOO_LARGE', 'The file is larger than 5 MB'));
+        return next(badRequest('Invalid upload'));
+      }
+      return next(err);
+    });
+  };
+}
+
+// ---- student documents (resume / project) ---------------------------------------
+// Same in-memory multer with a per-kind size cap and extension list; the service
+// checks the leading bytes against the extension.
+
+const documentUploaders = new Map<CandidateDocumentKind, multer.Multer>();
+function documentUploader(kind: CandidateDocumentKind): multer.Multer {
+  let u = documentUploaders.get(kind);
+  if (!u) {
+    const exts = Object.keys(CANDIDATE_DOCUMENT_TYPES[kind]);
+    u = multer({
+      storage: multer.memoryStorage(),
+      limits: { fileSize: CANDIDATE_DOCUMENT_MAX_BYTES[kind], files: 1, fields: 5 },
+      fileFilter(_req, file, cb) {
+        if (!exts.includes(path.extname(file.originalname).toLowerCase())) {
+          cb(badRequest(`Only ${exts.join(', ')} files can be uploaded`));
+          return;
+        }
+        cb(null, true);
+      },
+    });
+    documentUploaders.set(kind, u);
+  }
+  return u;
+}
+
+export function uploadCandidateDocument(kind: CandidateDocumentKind, field = 'file'): RequestHandler {
+  const single = documentUploader(kind).single(field);
+  const mb = Math.round(CANDIDATE_DOCUMENT_MAX_BYTES[kind] / (1024 * 1024));
+  return (req: Request, res: Response, next: NextFunction) => {
+    single(req, res, (err: unknown) => {
+      if (!err) return next();
+      if (err instanceof multer.MulterError) {
+        if (err.code === 'LIMIT_FILE_SIZE') return next(new AppError(413, 'PAYLOAD_TOO_LARGE', `The file is larger than ${mb} MB`));
         return next(badRequest('Invalid upload'));
       }
       return next(err);

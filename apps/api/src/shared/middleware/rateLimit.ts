@@ -185,6 +185,14 @@ export const candidateLocationLimiter = lazyLimiter({
   key: (req) => req.candidate?.id ?? ipOf(req),
 });
 
+/** Student resume / project uploads: 20 per 10 min per signed-in candidate (mount after authenticateCandidate). */
+export const candidateDocumentUploadLimiter = lazyLimiter({
+  name: 'candDocUpload',
+  windowMs: 10 * 60_000,
+  limit: 20,
+  key: (req) => req.candidate?.id ?? ipOf(req),
+});
+
 /** Admin spreadsheet uploads: ADMIN_UPLOAD_LIMIT per 10 min per signed-in admin (mount after authenticateAdmin). */
 export const adminUploadLimiter = lazyLimiter({
   name: 'adminUpload',
