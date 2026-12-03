@@ -39,7 +39,7 @@ export const examService = createExamService({
   bindFamily: bindExamFamily,
 });
 
-export const examAuth = { isActive: candidateAuthService.isActive, resolveFamily: resolveExamFamily };
+export const examAuth = { isActive: candidateAuthService.isActive, ready: candidateAuthService.readiness, resolveFamily: resolveExamFamily };
 export const ownsApplication = examRepository.ownsApplication;
 
 export { flagBreakdown, flagScore, TAB_HIDDEN_THRESHOLD } from './flagScore.js';

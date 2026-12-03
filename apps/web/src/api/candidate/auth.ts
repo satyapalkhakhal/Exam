@@ -19,18 +19,29 @@ export interface MobileLinkBody {
   mobile: string;
 }
 
-/** First-time mobile registration: always 200 {sent:true} like request-otp, except 429 OTP_COOLDOWN. */
+/** Signed in with no mobile on file: the session picks the account, so only the mobile is sent. */
+export interface SessionMobileLinkBody {
+  mobile: string;
+}
+
+/**
+ * First-time mobile registration: always 200 {sent:true} like request-otp, except 429 OTP_COOLDOWN.
+ * Signed out it takes email + roll number; signed in, just the mobile.
+ */
 export function useRequestMobileLink() {
   return useMutation({
-    mutationFn: (body: MobileLinkBody) =>
+    mutationFn: (body: MobileLinkBody | SessionMobileLinkBody) =>
       apiFetch<{ sent: true }>('candidate', '/auth/register-mobile/request', { method: 'POST', json: body, noRedirect: true }),
   });
 }
 
-/** Links the mobile and signs the candidate in (sets the cookies, returns the profile). */
+/**
+ * Links the mobile and returns the profile. Signed out it also signs the candidate in (sets
+ * the cookies); signed in it keeps the current login.
+ */
 export function useVerifyMobileLink() {
   return useMutation({
-    mutationFn: (body: MobileLinkBody & { code: string }) =>
+    mutationFn: (body: (MobileLinkBody | SessionMobileLinkBody) & { code: string }) =>
       apiFetch<{ candidate: CandidateSelf }>('candidate', '/auth/register-mobile/verify', {
         method: 'POST',
         json: body,

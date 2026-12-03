@@ -10,16 +10,21 @@
 
 import { Router } from 'express';
 import { z } from 'zod';
-import { authenticateCandidate } from '../../shared/middleware/authenticateCandidate.js';
+import { authenticateCandidate, type CandidateReadinessCheck } from '../../shared/middleware/authenticateCandidate.js';
 import { candidateDocumentUploadLimiter } from '../../shared/middleware/rateLimit.js';
 import { uploadCandidateDocument } from '../../shared/middleware/upload.js';
 import { validate } from '../../shared/middleware/validate.js';
 import { createAdminCandidateDocumentsController, createCandidateDocumentsController } from './candidateDocuments.controller.js';
 import type { CandidateDocumentsService } from './candidateDocuments.service.js';
 
-export function createCandidateDocumentsRouter(service: CandidateDocumentsService, isActive: (accountId: string) => Promise<boolean>): Router {
+// Behind the onboarding gate: a candidate with no verified mobile or no location gets 403.
+export function createCandidateDocumentsRouter(
+  service: CandidateDocumentsService,
+  isActive: (accountId: string) => Promise<boolean>,
+  ready: CandidateReadinessCheck,
+): Router {
   const c = createCandidateDocumentsController(service);
-  const auth = authenticateCandidate(isActive);
+  const auth = authenticateCandidate(isActive, ready);
   const r = Router();
   r.get('/', auth, c.list);
   r.post('/resume', auth, candidateDocumentUploadLimiter, uploadCandidateDocument('RESUME'), c.uploadResume);

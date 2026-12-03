@@ -44,6 +44,8 @@ export function App() {
         <Route path="/login" element={<CandidateLogin />} />
         <Route path="/register" element={<CandidateRegister />} />
         <Route element={<CandidateRoute />}>
+          {/* Onboarding, in this order (CandidateRoute enforces it): mobile, then location. */}
+          <Route path="/verify-mobile" element={<CandidateRegister signedIn />} />
           <Route path="/location" element={<CandidateLocation />} />
           <Route path="/dashboard" element={<CandidateDashboard />} />
           <Route path="/exams/:applicationId" element={<CandidateExamDetail />} />
