@@ -13,7 +13,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Lock } from 'lucide-react';
-import { examAvailability, JOB_PROFILE_TYPES, JOB_PROFILE_TYPE_LABELS, type DriveDto, type ExamAvailability, type JobProfileType, type RoundDto } from '@exam/shared';
+import { examAvailability, JOB_PROFILE_TYPES, JOB_PROFILE_TYPE_LABELS, type DriveDto, type ExamAvailability, type JobProfileType, type RoundDto, type RoundType } from '@exam/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -104,6 +104,7 @@ function RoleDialog({ role, onClose }: { role: JobRole | 'new' | null; onClose: 
 const roundSchema = z
   .object({
     name: z.string().trim().max(60, 'At most 60 characters'),
+    type: z.enum(['TEST', 'PROJECT']),
     durationMinutes: z.number({ invalid_type_error: 'Enter minutes' }).int('Whole minutes').min(10, 'At least 10').max(240, 'At most 240'),
     mcqNegativeMarks: z
       .number({ invalid_type_error: 'Enter 0 for no negative marking' })
@@ -119,10 +120,12 @@ function RoundDialog({ round, label, onClose }: { round: RoundDto | null; label:
   const save = useUpdateRound();
   const { register, handleSubmit, reset, watch, formState: { errors } } = useForm<RoundValues>({
     resolver: zodResolver(roundSchema),
-    values: round ? { name: round.name ?? '', durationMinutes: round.durationMinutes, mcqNegativeMarks: round.mcqNegativeMarks, weights: { ...round.weights } } : undefined,
+    values: round ? { name: round.name ?? '', type: round.type, durationMinutes: round.durationMinutes, mcqNegativeMarks: round.mcqNegativeMarks, weights: { ...round.weights } } : undefined,
   });
   const weights = watch('weights');
-  const wError = weights ? weightsError(weights) : null;
+  const isProject = watch('type') === 'PROJECT';
+  // A project round has no questions, timer, marks or composite score: those settings are hidden and kept as stored.
+  const wError = weights && !isProject ? weightsError(weights) : null;
   const close = () => {
     reset();
     save.reset();
@@ -144,10 +147,11 @@ function RoundDialog({ round, label, onClose }: { round: RoundDto | null; label:
               {
                 id: round.id,
                 name: v.name.trim() || null,
-                durationMinutes: v.durationMinutes,
+                ...(v.type !== round.type ? { type: v.type } : {}),
+                durationMinutes: v.type === 'PROJECT' ? round.durationMinutes : v.durationMinutes,
                 // Locked with the questions once candidates have started: never sent then.
-                ...(round.questionsLocked ? {} : { mcqNegativeMarks: v.mcqNegativeMarks }),
-                weights: parseWeights(v.weights),
+                ...(round.questionsLocked || v.type === 'PROJECT' ? {} : { mcqNegativeMarks: v.mcqNegativeMarks }),
+                ...(v.type === 'PROJECT' ? {} : { weights: parseWeights(v.weights) }),
               },
               { onSuccess: close },
             );
@@ -160,9 +164,23 @@ function RoundDialog({ round, label, onClose }: { round: RoundDto | null; label:
                 <Input id="rd-name" placeholder="Aptitude" error={errors.name?.message} {...register('name')} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="rd-duration">Duration (minutes)</Label>
-                <Input id="rd-duration" type="number" min={10} max={240} error={errors.durationMinutes?.message} {...register('durationMinutes', { valueAsNumber: true })} />
+                <Label htmlFor="rd-type">Type</Label>
+                <Select id="rd-type" aria-describedby="rd-type-note" {...register('type')}>
+                  <option value="TEST">Test (timed exam)</option>
+                  <option value="PROJECT">Project (submit a folder or GitHub link)</option>
+                </Select>
               </div>
+            </div>
+            <p id="rd-type-note" className="text-xs text-muted-foreground">
+              {isProject
+                ? 'Candidates upload their project folder and/or a GitHub link until the drive deadline. No questions, timer or marks.'
+                : 'The type can’t change once a candidate has started this round.'}
+            </p>
+            {!isProject && (
+            <>
+            <div className="space-y-1.5">
+              <Label htmlFor="rd-duration">Duration (minutes)</Label>
+              <Input id="rd-duration" type="number" min={10} max={240} className="max-w-[10rem]" error={errors.durationMinutes?.message} {...register('durationMinutes', { valueAsNumber: true })} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="rd-negative">Negative marking per wrong MCQ answer</Label>
@@ -201,6 +219,8 @@ function RoundDialog({ round, label, onClose }: { round: RoundDto | null; label:
                 {weights ? `Total ${weightsSum(weights)} / 100` : ''}{wError ? `. ${wError}` : ''}
               </p>
             </fieldset>
+            </>
+            )}
             {save.isError && <p role="alert" className="text-sm text-destructive">{save.error.message}</p>}
           </div>
           <DialogFooter>
@@ -232,16 +252,22 @@ function RoundSection({ role, round, actions }: { role: JobRole; round: RoundDto
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="font-medium">Round {round.roundNumber}{round.name ? ` · ${round.name}` : ''}</span>
-          <span className="text-muted-foreground">
-            {round.durationMinutes} min · {round.counts.questions} questions{round.mcqNegativeMarks > 0 ? ` · −${round.mcqNegativeMarks} per wrong MCQ` : ''}
-          </span>
+          {round.type === 'PROJECT' ? (
+            <Badge variant="outline">Project round</Badge>
+          ) : (
+            <span className="text-muted-foreground">
+              {round.durationMinutes} min · {round.counts.questions} questions{round.mcqNegativeMarks > 0 ? ` · −${round.mcqNegativeMarks} per wrong MCQ` : ''}
+            </span>
+          )}
           {round.questionsLocked && (
             <Badge variant="outline" className="gap-1"><Lock className="h-3 w-3" aria-hidden /> Questions locked</Badge>
           )}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => actions.editRound(round, label)}>Round settings</Button>
-          <Button size="sm" variant="outline" disabled={round.questionsLocked} onClick={() => actions.copyInto(round, label)}>Copy questions…</Button>
+          {round.type !== 'PROJECT' && (
+            <Button size="sm" variant="outline" disabled={round.questionsLocked} onClick={() => actions.copyInto(round, label)}>Copy questions…</Button>
+          )}
           <Button size="sm" onClick={() => actions.addDrive(round, label)}>Add drive</Button>
         </div>
       </div>
@@ -254,7 +280,7 @@ function RoundSection({ role, round, actions }: { role: JobRole; round: RoundDto
               <TableRow>
                 <TableHead>College</TableHead>
                 <TableHead>Batch</TableHead>
-                <TableHead>Window (IST)</TableHead>
+                <TableHead>{round.type === 'PROJECT' ? 'Submission window (IST)' : 'Window (IST)'}</TableHead>
                 <TableHead>Availability</TableHead>
                 <TableHead>Candidates</TableHead>
                 <TableHead className="w-48"><span className="sr-only">Actions</span></TableHead>
@@ -320,7 +346,7 @@ function roleSummary(role: JobRole, now: Date) {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-type DriveDialogState = { roundId: string; label: string; drive: DriveDto | null } | null;
+type DriveDialogState = { roundId: string; roundType: RoundType; label: string; drive: DriveDto | null } | null;
 
 export default function Roles() {
   const { data, isPending, error } = useRoles();
@@ -352,8 +378,8 @@ export default function Roles() {
   const actions: RoundActions = {
     editRound: (r, label) => setRound({ round: r, label }),
     copyInto: (r, label) => setCopyTarget({ roundId: r.id, label }),
-    addDrive: (r, label) => setDriveDialog({ roundId: r.id, label, drive: null }),
-    editDrive: (d, r, label) => setDriveDialog({ roundId: r.id, label, drive: d }),
+    addDrive: (r, label) => setDriveDialog({ roundId: r.id, roundType: r.type, label, drive: null }),
+    editDrive: (d, r, label) => setDriveDialog({ roundId: r.id, roundType: r.type, label, drive: d }),
   };
   const closeToggle = () => {
     toggle.reset();
@@ -460,6 +486,7 @@ export default function Roles() {
         open={driveDialog !== null}
         roundId={driveDialog?.roundId ?? ''}
         roundLabel={driveDialog?.label ?? ''}
+        roundType={driveDialog?.roundType ?? 'TEST'}
         drive={driveDialog?.drive ?? null}
         onClose={() => setDriveDialog(null)}
       />

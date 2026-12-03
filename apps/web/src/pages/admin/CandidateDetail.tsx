@@ -25,6 +25,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { SendEmailDialog } from '@/components/admin/SendEmailDialog';
 import { ResultBadge } from '@/components/admin/ResultBadge';
 import { EmailDispatchTable } from '@/components/admin/EmailDispatchTable';
+import { CandidateFiles } from '@/components/admin/CandidateFiles';
 import { useRoles } from '@/api/admin/roles';
 import { allDrives } from '@/lib/drivePicker';
 import {
@@ -302,7 +303,7 @@ export default function CandidateDetail() {
             Location exempt
           </label>
           <Button variant="outline" size="sm" onClick={() => setEmailOpen(true)}>Send email</Button>
-          <Button variant="destructive" size="sm" onClick={() => setResetStep('reason')}>Reset attempt</Button>
+          {data.roundType !== 'PROJECT' && <Button variant="destructive" size="sm" onClick={() => setResetStep('reason')}>Reset attempt</Button>}
         </div>
       </div>
       {otherApplications.length > 0 && (
@@ -320,6 +321,7 @@ export default function CandidateDetail() {
           </ul>
         </section>
       )}
+      <CandidateFiles candidateId={c.id} roundType={data.roundType ?? 'TEST'} resume={data.resume ?? null} project={data.project ?? null} />
       {(eligibility.error || reset.error) && (
         <p role="alert" className="text-sm text-destructive">{(eligibility.error ?? reset.error)?.message}</p>
       )}

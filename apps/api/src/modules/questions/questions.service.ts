@@ -57,8 +57,8 @@ export interface NewQuestion {
 }
 
 export interface QuestionsRepository {
-  /** null when the round does not exist; otherwise whether its questions are locked. */
-  roundLockState(roundId: string): Promise<{ locked: boolean } | null>;
+  /** null when the round does not exist; otherwise whether its questions are locked and whether it is a PROJECT round. */
+  roundLockState(roundId: string): Promise<{ locked: boolean; isProject: boolean } | null>;
   findById(id: string): Promise<QuestionRow | null>;
   list(roundId: string, skip: number, take: number): Promise<{ rows: QuestionRow[]; total: number }>;
   existingHashes(roundId: string): Promise<Set<string>>;
@@ -115,6 +115,7 @@ export const previewKey = (id: string): string => `exam:import:${id}`;
 const ENTITY = 'question';
 
 const locked = () => new AppError(423, 'QUESTIONS_LOCKED', 'Questions are locked for this round. A Super Admin can unlock them.');
+const projectRound = () => conflict('This is a project round; it has no questions.');
 
 const toDto = (r: QuestionRow): QuestionDto => ({
   id: r.id,
@@ -137,6 +138,7 @@ export function createQuestionsService(repo: QuestionsRepository, deps: Question
   async function assertWritable(roundId: string): Promise<void> {
     const state = await repo.roundLockState(roundId);
     if (!state) throw notFound('Round not found');
+    if (state.isProject) throw projectRound();
     if (state.locked) throw locked();
   }
 
@@ -336,6 +338,7 @@ export function createQuestionsService(repo: QuestionsRepository, deps: Question
     if (input.fromRoundId === targetRoundId) throw badRequest('Choose a different round to copy from');
     const [target, source] = await Promise.all([repo.roundLockState(targetRoundId), repo.roundLockState(input.fromRoundId)]);
     if (!target || !source) throw notFound('Round not found');
+    if (target.isProject) throw projectRound();
     if (target.locked) throw locked();
     return repo.copyQuestions({
       fromRoundId: input.fromRoundId,

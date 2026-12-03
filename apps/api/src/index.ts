@@ -14,10 +14,12 @@ import { startEmailWorker } from './infrastructure/queue/email.worker.js';
 import { closeAiEvalQueue } from './infrastructure/queue/aiEval.queue.js';
 import { startAiEvalWorker } from './infrastructure/queue/aiEval.worker.js';
 import { startSweep } from './infrastructure/queue/sweep.js';
+import { applyServerTimeouts } from './infrastructure/http/serverTimeouts.js';
 
 const server = app.listen(env.PORT, () => {
   logger.info('api listening', { port: env.PORT });
 });
+applyServerTimeouts(server);
 // OTP posture at boot: channel state plus, in production, the static-OTP
 // banner. A config read failure must not stop the server, only this log.
 Promise.all([getSmsConfig(), getEmailConfig()])

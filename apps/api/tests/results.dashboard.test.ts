@@ -11,7 +11,7 @@ import type { ResultDrive, ResultsRepository } from '../src/modules/results/resu
 const drive = (id: string, over: Partial<ResultDrive> = {}): ResultDrive => ({
   id, jobRoleId: 'j1', jobRoleName: 'Backend', jobProfileType: 'PLACEMENT', roundId: 'r1', roundNumber: 1,
   collegeId: 'c1', collegeName: 'IIT Guwahati', collegeShortCode: 'IITG', batch: 'Nov 2026', refApplicantCount: 0,
-  weights: DEFAULT_COMPOSITE_WEIGHTS, ...over,
+  weights: DEFAULT_COMPOSITE_WEIGHTS, roundType: 'TEST', ...over,
 });
 
 type Count = { driveId: string; status: string; result: string | null; evaluated?: boolean; count: number };

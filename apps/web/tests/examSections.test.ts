@@ -9,6 +9,8 @@ const mk = (id: string, over: Partial<CandidateExamDto> = {}): CandidateExamDto 
   jobRole: { id: `r-${id}`, name: `Role ${id}` },
   jobProfileType: 'PLACEMENT',
   roundNumber: null,
+  roundType: 'TEST',
+  project: null,
   mcqNegativeMarks: 0,
   progress: 'NOT_STARTED',
   selectedForNextRound: 'AWAITED',
@@ -61,4 +63,43 @@ test('empty list gives empty sections; paths', () => {
   assert.deepEqual(Object.values(s).map((v) => v.length), [0, 0, 0, 0, 0]);
   assert.equal(examPaths.take('x'), '/exams/x/take');
   assert.equal(examPaths.submitted('x'), '/exams/x/submitted');
+});
+
+// ---- PROJECT rounds (spec 2026-12-02 §7.4) -------------------------------------
+
+const sub = { githubUrl: 'https://github.com/a/b', file: null, submittedAt: '2026-11-03T09:00:00Z', updatedAt: '2026-11-03T09:00:00Z' };
+const END = '2026-11-05T18:30:00Z';
+
+test('PROJECT: open with a submission stays available (they can replace it)', () => {
+  const g = groupExams([mk('p', { roundType: 'PROJECT', progress: 'SUBMITTED', project: sub, windowEnd: END })], NOW);
+  assert.deepEqual(ids(g.available), ['p']);
+});
+
+test('PROJECT: past the deadline with a submission is completed; without one is closed', () => {
+  const after = Date.parse('2026-11-06T00:00:00Z');
+  const g = groupExams(
+    [
+      mk('done', { roundType: 'PROJECT', progress: 'SUBMITTED', project: sub, windowEnd: END }),
+      mk('missed', { roundType: 'PROJECT', windowEnd: END }),
+    ],
+    after,
+  );
+  assert.deepEqual(ids(g.completed), ['done']);
+  assert.deepEqual(ids(g.closed), ['missed']);
+});
+
+test('PROJECT: a decided result is completed even before the deadline; no deadline is never available', () => {
+  const g = groupExams(
+    [
+      mk('decided', { roundType: 'PROJECT', progress: 'SUBMITTED', project: sub, windowEnd: END, selectedForNextRound: 'YES' }),
+      mk('noEnd', { roundType: 'PROJECT', windowEnd: null }),
+    ],
+    NOW,
+  );
+  assert.deepEqual(ids(g.completed), ['decided']);
+  assert.deepEqual(ids(g.closed), ['noEnd']);
+});
+
+test('examPaths.project', () => {
+  assert.equal(examPaths.project('a1'), '/exams/a1/project');
 });

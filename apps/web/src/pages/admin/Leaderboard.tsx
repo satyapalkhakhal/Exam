@@ -26,6 +26,9 @@ import { useRoles } from '@/api/admin/roles';
 import { activityExportUrl, resultsExportUrl, useLeaderboard, type Decision, type LeaderboardRow } from '@/api/admin/results';
 import { templateForResult } from '@/lib/emailTemplates';
 import { totalFlags, flagTitle } from '@/pages/admin/Submissions';
+import { projectDownloadUrl } from '@/api/admin/candidates';
+import { formatIst } from '@/lib/istTime';
+import { formatFileSize } from '@/lib/emailTemplates';
 
 const SORT_LABEL: Record<LeaderboardSort, string> = { human: 'Human total', composite: 'Composite', ai: 'AI %' };
 const pct = (n: number | null) => (n === null ? '-' : String(n));
@@ -47,6 +50,9 @@ export default function Leaderboard() {
   // Filters the loaded board; ranks stay the real ranks.
   const rows = (board.data ?? []).filter((r) => matchesCandidateSearch(r, search));
   const questionCols = board.data?.[0]?.questionMarks ?? [];
+  // A PROJECT round has no marks (spec 2026-12-02): submissions earliest first, decided from the files.
+  const isProject = Boolean(located && roles.data?.find((r) => r.id === located.jobRoleId)?.rounds.find((r) => r.id === located.roundId)?.type === 'PROJECT');
+  const colSpan = isProject ? 8 : 11 + questionCols.length;
 
   return (
     <div className="space-y-4">
@@ -66,7 +72,7 @@ export default function Leaderboard() {
         <DrivePicker value={driveId} onChange={setDriveId} includeInactive idPrefix="lb" inline />
       </div>
       {!driveId && <p className="text-sm text-muted-foreground">Pick a drive: each college's drive of a round has its own ranking.</p>}
-      <div className="flex items-center gap-2">
+      {!isProject && <div className="flex items-center gap-2">
         <Label htmlFor="lb-sort">Sort by</Label>
         <select
           id="lb-sort"
@@ -76,7 +82,8 @@ export default function Leaderboard() {
         >
           {LEADERBOARD_SORTS.map((o) => <option key={o} value={o}>{SORT_LABEL[o]}</option>)}
         </select>
-      </div>
+      </div>}
+      {isProject && <p className="text-xs text-muted-foreground">Project round: submissions, earliest first. Open downloaded projects in a sandbox if unsure.</p>}
       {board.error && <p className="text-sm text-destructive" role="alert">{board.error.message}</p>}
       <div className="overflow-x-auto rounded-lg border border-border bg-card">
         <Table>
@@ -91,23 +98,34 @@ export default function Leaderboard() {
                   </TableHeaderFilter>
                 </span>
               </TableHead>
-              {questionCols.map((c) => <TableHead key={c.order}>Q{c.order}</TableHead>)}
-              <TableHead title="Multiple-choice marks (auto-marked at submit)">MCQ</TableHead>
-              <TableHead>Total</TableHead>
-              <TableHead>%</TableHead>
-              <TableHead>AI %</TableHead>
-              <TableHead>Composite</TableHead>
-              <TableHead>Flags</TableHead>
-              <TableHead title="Other candidates who started the exam within 100 m and 2 hours">Nearby</TableHead>
+              {isProject ? (
+                <>
+                  <TableHead>Submitted at (IST)</TableHead>
+                  <TableHead>Updated at (IST)</TableHead>
+                  <TableHead>Zip</TableHead>
+                  <TableHead>GitHub</TableHead>
+                </>
+              ) : (
+                <>
+                  {questionCols.map((c) => <TableHead key={c.order}>Q{c.order}</TableHead>)}
+                  <TableHead title="Multiple-choice marks (auto-marked at submit)">MCQ</TableHead>
+                  <TableHead>Total</TableHead>
+                  <TableHead>%</TableHead>
+                  <TableHead>AI %</TableHead>
+                  <TableHead>Composite</TableHead>
+                  <TableHead>Flags</TableHead>
+                  <TableHead title="Other candidates who started the exam within 100 m and 2 hours">Nearby</TableHead>
+                </>
+              )}
               <TableHead>Result</TableHead>
               <TableHead>Decision</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {board.isPending && driveId && <TableRow><TableCell colSpan={11 + questionCols.length} className="text-muted-foreground">Loading…</TableCell></TableRow>}
-            {board.data?.length === 0 && <TableRow><TableCell colSpan={11 + questionCols.length} className="text-muted-foreground">No evaluated candidates yet.</TableCell></TableRow>}
+            {board.isPending && driveId && <TableRow><TableCell colSpan={colSpan} className="text-muted-foreground">Loading…</TableCell></TableRow>}
+            {board.data?.length === 0 && <TableRow><TableCell colSpan={colSpan} className="text-muted-foreground">{isProject ? 'No projects submitted yet.' : 'No evaluated candidates yet.'}</TableCell></TableRow>}
             {board.data && board.data.length > 0 && rows.length === 0 && (
-              <TableRow><TableCell colSpan={11 + questionCols.length} className="text-muted-foreground">No candidate matches the search.</TableCell></TableRow>
+              <TableRow><TableCell colSpan={colSpan} className="text-muted-foreground">No candidate matches the search.</TableCell></TableRow>
             )}
             {rows.map((r) => (
               <TableRow key={r.candidateId}>
@@ -116,6 +134,9 @@ export default function Leaderboard() {
                   <Link to={`/admin/candidates/${r.candidateId}`} className="font-medium text-primary hover:underline">{r.fullName}</Link>
                   <div className="font-mono text-xs text-muted-foreground">{r.candidateCode}</div>
                 </TableCell>
+                {isProject ? (
+                  <ProjectCells row={r} />
+                ) : (<>
                 {r.questionMarks.map((m) => (
                   <TableCell key={m.order}>
                     {m.marks ?? '-'}
@@ -134,6 +155,7 @@ export default function Leaderboard() {
                 </TableCell>
                 <TableCell title={flagTitle(r.flagCounts)}>{totalFlags(r.flagCounts) > 0 ? <Badge variant="default">{totalFlags(r.flagCounts)}</Badge> : '-'}</TableCell>
                 <TableCell>{r.nearbyCount ?? '-'}</TableCell>
+                </>)}
                 <TableCell><ResultBadge result={r.result} evaluated={r.evaluated} /></TableCell>
                 <TableCell>
                   <div className="flex gap-1.5">
@@ -168,5 +190,29 @@ export default function Leaderboard() {
       />
       <PromoteDialog drive={promoting ? drive : null} onClose={() => setPromoting(false)} />
     </div>
+  );
+}
+
+function ProjectCells({ row }: { row: LeaderboardRow }) {
+  const p = row.project;
+  return (
+    <>
+      <TableCell className="whitespace-nowrap">{p ? formatIst(p.submittedAt) : '-'}</TableCell>
+      <TableCell className="whitespace-nowrap">{p ? formatIst(p.updatedAt) : '-'}</TableCell>
+      <TableCell className="whitespace-nowrap">
+        {p?.file ? (
+          <a href={projectDownloadUrl(row.candidateId)} download className="text-primary hover:underline" title={p.file.fileName}>
+            Download ({formatFileSize(p.file.size)})
+          </a>
+        ) : '-'}
+      </TableCell>
+      <TableCell className="max-w-56 truncate">
+        {p?.githubUrl ? (
+          <a href={p.githubUrl} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline" title={p.githubUrl}>
+            {p.githubUrl.replace(/^https:\/\/github\.com\//, '')}
+          </a>
+        ) : '-'}
+      </TableCell>
+    </>
   );
 }

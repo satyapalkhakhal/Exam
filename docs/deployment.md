@@ -78,6 +78,20 @@ SEED_ADMIN_PASSWORD=...                     # change on first login
 
 The API validates all of these at startup and refuses to boot if any are missing.
 
+Object storage (resumes and project zips, spec 2026-12-02) is optional for the API (`STORAGE_NETWORK` is still required by compose, see §6 step 8): with `STORAGE_ENDPOINT` unset the app runs and the upload/download routes answer 503 "File uploads are not available yet". To turn it on:
+
+```
+STORAGE_NETWORK=<rustfs docker network>       # docker network ls; exam_api joins it (compose)
+STORAGE_ENDPOINT=http://<rustfs container>:9000
+STORAGE_REGION=us-east-1
+STORAGE_BUCKET=exam-private
+STORAGE_ACCESS_KEY_ID=<key scoped to exam-private only>
+STORAGE_SECRET_ACCESS_KEY=<secret>
+STORAGE_FORCE_PATH_STYLE=true
+```
+
+If any of BUCKET / ACCESS_KEY_ID / SECRET_ACCESS_KEY is missing while ENDPOINT is set, the API refuses to boot and names them.
+
 ## 5. nginx (`deploy/nginx/exam.conf`)
 
 - Port 80 redirects to 443. TLS 1.2+ and HSTS are on.
@@ -88,6 +102,7 @@ The API validates all of these at startup and refuses to boot if any are missing
 - `location /` → `try_files $uri /index.html;`. Hashed `/assets/*` are cached for a year and `index.html` is `no-cache`, so a redeploy is picked up immediately.
 - Security headers: `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy: geolocation=(self)` and a CSP limited to self.
 - `limit_req` on `/api/candidate/auth/` as an outer layer, in addition to the app's own Redis rate limits.
+- `location ~ ^/api/candidate/exams/[^/]+/project/file$`: `client_max_body_size 110m` and `proxy_request_buffering off`, so project zips (API limit 100 MB) stream through instead of being spooled to disk. Every other route keeps the 6m cap.
 
 ## 6. First-time setup (run by you, in order)
 
@@ -98,7 +113,8 @@ The API validates all of these at startup and refuses to boot if any are missing
 5. Seed once: `docker exec exam_api_production node dist/infrastructure/db/seed.js` (7 roles, settings, Super Admin, empty integration rows).
 6. `./deploy/deploy-web.sh production`
 7. Install `deploy/nginx/exam.conf`, then run `nginx -t && systemctl reload nginx`.
-8. Add the cron entry for `backup-db.sh` (daily, e.g. 02:00). Dumps hold candidate PII: the script uses `umask 077`, a 700 directory, 600 files, and moves a dump into place only after `pg_dump` succeeds. Set `BACKUP_AGE_RECIPIENT` to encrypt with `age` (`.sql.gz.age`).
+8. Object storage. `STORAGE_NETWORK` is required by the compose file from this release on (it names the external network exam_api joins); the other `STORAGE_*` lines may be deleted until you want resume/project uploads. On the in-house RustFS create a private bucket `exam-private` (no public policy, no anonymous read) and an access key whose policy allows only `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on `exam-private/*`. Put the values and `STORAGE_NETWORK` in the env file (§4), then redeploy the API. Admins download through the API (audited); files are never served from the bucket directly.
+9. Add the cron entry for `backup-db.sh` (daily, e.g. 02:00). Dumps hold candidate PII: the script uses `umask 077`, a 700 directory, 600 files, and moves a dump into place only after `pg_dump` succeeds. Set `BACKUP_AGE_RECIPIENT` to encrypt with `age` (`.sql.gz.age`).
 
 ## 7. Go-live checklist (before candidates get the link)
 
@@ -172,7 +188,8 @@ row is changed or removed; existing questions become `WRITTEN`.
 ## 10. After the exam
 
 - Export results (XLSX) and take a final DB backup.
-- Data retention: candidate data, including location and IP, is personal data. Agree a retention period with HR. *Builder's suggestion:* 6 months, after which a `purge-candidates` script anonymises personal fields and keeps the marks.
+- Resumes and project zips live in the `exam-private` bucket, **not** in `pg_dump`. Back the bucket up with RustFS's own tooling (or `mc mirror`) if they must be kept; restoring only the DB leaves rows pointing at missing files (downloads then fail with a clear error).
+- Data retention: candidate data, including location and IP, is personal data. Agree a retention period with HR. *Builder's suggestion:* 6 months, after which a `purge-candidates` script anonymises personal fields and keeps the marks. It also deletes the purged candidates' project zips and the anonymised accounts' resumes from the bucket and nulls their columns; a failed object delete is counted and printed (delete it by hand), never fatal.
 - Switch the roles to closed, so no late logins can start an exam.
 
 ## 11. UAT first

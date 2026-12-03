@@ -51,6 +51,10 @@ export interface CandidateAccountRecord {
   mobile: string | null;
   /** Newest application first. */
   applications: AccountApplication[];
+  /** The stored resume (object storage), when there is one. */
+  resumeFileName?: string | null;
+  resumeSize?: number | null;
+  resumeUploadedAt?: Date | null;
 }
 
 export interface LocationEntry {
@@ -139,6 +143,10 @@ export function createCandidateAuthService(deps: CandidateAuthDeps) {
       locationCaptured,
       locationExempt: locationExemptOf(a),
       examCount: eligible.length,
+      resume:
+        a.resumeFileName && a.resumeSize != null && a.resumeUploadedAt
+          ? { fileName: a.resumeFileName, size: a.resumeSize, uploadedAt: a.resumeUploadedAt.toISOString() }
+          : null,
     };
   };
 

@@ -20,6 +20,10 @@ export function availabilityOf(exam: CandidateExamDto, nowMs: number): ExamAvail
 export function groupExams(exams: CandidateExamDto[], nowMs: number): ExamSections {
   const out: ExamSections = { inProgress: [], available: [], upcoming: [], closed: [], completed: [] };
   for (const e of exams) {
+    if (e.roundType === 'PROJECT') {
+      out[projectSection(e, nowMs)].push(e);
+      continue;
+    }
     if (e.progress === 'IN_PROGRESS') out.inProgress.push(e);
     else if (e.progress === 'SUBMITTED') out.completed.push(e);
     else {
@@ -32,8 +36,22 @@ export function groupExams(exams: CandidateExamDto[], nowMs: number): ExamSectio
   return out;
 }
 
+/**
+ * A project stays "available" while its window is open, even once submitted, so it can be
+ * replaced; it is "completed" once submitted and past the deadline or decided. A project
+ * round with no deadline is never open (the server refuses it too).
+ */
+function projectSection(e: CandidateExamDto, nowMs: number): keyof ExamSections {
+  const a = e.windowEnd === null ? 'NOT_OPEN' : availabilityOf(e, nowMs);
+  if (e.project && (a !== 'OPEN' || e.selectedForNextRound !== 'AWAITED')) return 'completed';
+  if (a === 'OPEN') return 'available';
+  if (a === 'BEFORE_WINDOW') return 'upcoming';
+  return 'closed';
+}
+
 export const examPaths = {
   detail: (applicationId: string) => `/exams/${applicationId}`,
   take: (applicationId: string) => `/exams/${applicationId}/take`,
   submitted: (applicationId: string) => `/exams/${applicationId}/submitted`,
+  project: (applicationId: string) => `/exams/${applicationId}/project`,
 };

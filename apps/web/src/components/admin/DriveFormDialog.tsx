@@ -7,7 +7,7 @@
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import type { DriveDto } from '@exam/shared';
+import type { DriveDto, RoundType } from '@exam/shared';
 import { DRIVE_BATCH_MAX } from '@exam/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -37,6 +37,8 @@ export interface DriveFormDialogProps {
   roundId: string;
   /** e.g. "Quant Analyst · Round 2", shown in the title. */
   roundLabel: string;
+  /** PROJECT: the window is the submission period and its end is the deadline (required to open). Default TEST. */
+  roundType?: RoundType;
   /** Editing this drive; omitted = add a new one. */
   drive?: DriveDto | null;
   /** Prefill for a new drive (e.g. the same college + batch as the Round 1 drive). */
@@ -45,7 +47,8 @@ export interface DriveFormDialogProps {
   onSaved?: (drive: DriveDto) => void;
 }
 
-export function DriveFormDialog({ open, roundId, roundLabel, drive, prefill, onClose, onSaved }: DriveFormDialogProps) {
+export function DriveFormDialog({ open, roundId, roundLabel, roundType = 'TEST', drive, prefill, onClose, onSaved }: DriveFormDialogProps) {
+  const isProject = roundType === 'PROJECT';
   const save = useSaveDrive();
   const colleges = useColleges();
   const editing = drive ?? null;
@@ -76,7 +79,11 @@ export function DriveFormDialog({ open, roundId, roundLabel, drive, prefill, onC
       <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle>{editing ? `Edit drive: ${editing.displayName}` : `Add drive to ${roundLabel}`}</DialogTitle>
-          <DialogDescription>One college, one batch. Times are in IST; candidates can only start inside the window while the drive is open.</DialogDescription>
+          <DialogDescription>
+            {isProject
+              ? 'One college, one batch. Times are in IST; candidates can submit their project inside the window while the drive is open. Uploads must finish before the deadline.'
+              : 'One college, one batch. Times are in IST; candidates can only start inside the window while the drive is open.'}
+          </DialogDescription>
         </DialogHeader>
         <form
           className="flex min-h-0 flex-1 flex-col"
@@ -84,6 +91,11 @@ export function DriveFormDialog({ open, roundId, roundLabel, drive, prefill, onC
           onSubmit={handleSubmit((v) => {
             if (!editing && !v.collegeId) {
               setError('collegeId', { message: 'Choose a college' });
+              return;
+            }
+            // Same rule the server enforces: a project's deadline is the window end, so an open project needs one.
+            if (isProject && v.isOpen && !v.windowEnd) {
+              setError('windowEnd', { message: 'Set a deadline before opening a project round.' });
               return;
             }
             const fields = {
@@ -133,16 +145,16 @@ export function DriveFormDialog({ open, roundId, roundLabel, drive, prefill, onC
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="df-start">Window start (IST)</Label>
+                <Label htmlFor="df-start">{isProject ? 'Submission opens (IST)' : 'Window start (IST)'}</Label>
                 <Input id="df-start" type="datetime-local" error={errors.windowStart?.message} {...register('windowStart')} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="df-end">Window end (IST)</Label>
+                <Label htmlFor="df-end">{isProject ? 'Deadline (IST)' : 'Window end (IST)'}</Label>
                 <Input id="df-end" type="datetime-local" error={errors.windowEnd?.message} {...register('windowEnd')} />
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="df-instr">Instructions shown before Start</Label>
+              <Label htmlFor="df-instr">{isProject ? 'Project brief shown to candidates' : 'Instructions shown before Start'}</Label>
               <Textarea id="df-instr" rows={6} {...register('instructions')} />
               {errors.instructions && <p className="text-xs text-destructive">{errors.instructions.message}</p>}
             </div>

@@ -8,6 +8,7 @@
 
 import { z } from 'zod';
 import { CompositeWeightsSchema, type CompositeWeights } from './aiEvaluation.js';
+import { RoundType } from '../enums.js';
 
 const uuid = z.string().uuid();
 
@@ -45,11 +46,14 @@ export interface CollegeDto {
 
 const roundName = z.string().trim().max(60).nullable().optional();
 
-export const RoundCreateSchema = z.object({ name: roundName });
+const roundType = z.enum([RoundType.TEST, RoundType.PROJECT]);
+export const RoundCreateSchema = z.object({ name: roundName, type: roundType.optional() });
 export type RoundCreateInput = z.infer<typeof RoundCreateSchema>;
 
 export const RoundSettingsSchema = z.object({
   name: roundName,
+  /** Omitted keeps the stored type. Changing it is refused once a candidate has started the round. */
+  type: roundType.optional(),
   durationMinutes: z.number().int().min(10).max(240),
   /** Marks deducted per wrong MCQ answer, steps of 0.25; 0 = off. Omitted keeps the stored value. */
   mcqNegativeMarks: z
@@ -128,6 +132,7 @@ export interface RoundDto {
   id: string;
   roundNumber: number;
   name: string | null;
+  type: RoundType;
   durationMinutes: number;
   questionsLocked: boolean;
   weights: CompositeWeights;

@@ -4,6 +4,7 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import bcrypt from 'bcrypt';
 import request from 'supertest';
 import type { Express } from 'express';
@@ -34,7 +35,7 @@ before(async () => {
   assert.match(env.DATABASE_URL, /\/exam_test(\?|$)/);
   assert.match(env.REDIS_URL, /\/15$/);
   await prisma.$executeRawUnsafe(
-    'TRUNCATE TABLE admin_audit_logs, candidates, candidate_accounts, drives, colleges, exam_rounds, job_roles, admin_users RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE admin_audit_logs, project_submissions, candidates, candidate_accounts, drives, colleges, exam_rounds, job_roles, admin_users RESTART IDENTITY CASCADE',
   );
   await getRedis().flushdb();
   const sa = await prisma.adminUser.create({
@@ -290,4 +291,60 @@ test('negative marking change racing the first start: re-checked under the round
   const res = await save;
   assert.equal(res.status, 423, JSON.stringify(res.body));
   assert.equal(Number((await prisma.examRound.findUniqueOrThrow({ where: { id: roundId } })).mcqNegativeMarks), 0);
+});
+
+// ---- round type TEST / PROJECT (spec 2026-12-02 §6) -----------------------------
+
+test('round type: add as PROJECT; switch while idle; locked once a candidate has an attempt or a project', async () => {
+  const role = await newRole('Project Type Role');
+  const college = await newCollege('Type College', 'TYPC');
+  const added = await saAgent.post(`/api/admin/roles/${role.id}/rounds`).send({ type: 'PROJECT' });
+  assert.equal(added.status, 201, JSON.stringify(added.body));
+  assert.equal(added.body.data.type, 'PROJECT');
+  const r1 = role.rounds[0]!.id;
+  const url = `/api/admin/rounds/${r1}`;
+  // Idle round (a drive with a promoted-but-idle candidate): the type can change.
+  const d1 = (await saAgent.post(`/api/admin/rounds/${r1}/drives`).send({ collegeId: college.id, batch: 'Dec 2026' })).body.data.id as string;
+  const accountId = crypto.randomUUID();
+  await prisma.candidateAccount.create({ data: { id: accountId, email: `type-${accountId}@x.test` } });
+  const cand = await prisma.candidate.create({
+    data: { id: accountId, accountId, candidateCode: `TY-${accountId.slice(0, 8)}`, fullName: 'Type Person', email: `type-${accountId}@x.test`, jobRoleId: role.id, driveId: d1 },
+  });
+  const toProject = await saAgent.put(url).send({ durationMinutes: 60, type: 'PROJECT' });
+  assert.equal(toProject.status, 200, JSON.stringify(toProject.body));
+  assert.equal(toProject.body.data.type, 'PROJECT');
+  // A project submission is activity: back to TEST is refused.
+  await prisma.projectSubmission.create({ data: { candidateId: cand.id, githubUrl: 'https://github.com/a/b', submittedAt: new Date() } });
+  const back = await saAgent.put(url).send({ durationMinutes: 60, type: 'TEST' });
+  assert.equal(back.status, 409, JSON.stringify(back.body));
+  assert.equal(back.body.error.message, "Candidates have already started this round, so its type can't change.");
+  // Re-sending the current type is not a change.
+  assert.equal((await saAgent.put(url).send({ durationMinutes: 60, type: 'PROJECT' })).status, 200);
+});
+
+test('a PROJECT-round drive cannot open without a deadline', async () => {
+  const role = await newRole('Deadline Role');
+  const college = await newCollege('Deadline College', 'DDLC');
+  const r = (await saAgent.post(`/api/admin/roles/${role.id}/rounds`).send({ type: 'PROJECT' })).body.data.id as string;
+  const open = await saAgent.post(`/api/admin/rounds/${r}/drives`).send({ collegeId: college.id, batch: 'Dec 2026', isOpen: true });
+  assert.equal(open.status, 400, JSON.stringify(open.body));
+  assert.equal(open.body.error.message, 'Set a deadline before opening a project round.');
+  const ok = await saAgent
+    .post(`/api/admin/rounds/${r}/drives`)
+    .send({ collegeId: college.id, batch: 'Dec 2026', isOpen: true, windowEnd: '2026-12-20T18:00:00+05:30' });
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  assert.equal((await saAgent.patch(`/api/admin/drives/${ok.body.data.id}`).send({ windowEnd: null })).status, 400);
+});
+
+test('a TEST round with an open, undated drive cannot switch to PROJECT until the drive has a deadline', async () => {
+  const role = await newRole('Switch Role');
+  const college = await newCollege('Switch College', 'SWTC');
+  const r1 = role.rounds[0]!.id;
+  const d = (await saAgent.post(`/api/admin/rounds/${r1}/drives`).send({ collegeId: college.id, batch: 'Dec 2026', isOpen: true })).body.data.id as string;
+  const refused = await saAgent.put(`/api/admin/rounds/${r1}`).send({ durationMinutes: 60, type: 'PROJECT' });
+  assert.equal(refused.status, 409, JSON.stringify(refused.body));
+  assert.match(refused.body.error.message, /^Set a deadline on these open drives before making this a project round: .*SWTC.*Dec 2026\.$/);
+  assert.equal((await saAgent.patch(`/api/admin/drives/${d}`).send({ windowEnd: '2026-12-20T18:00:00+05:30' })).status, 200);
+  const ok = await saAgent.put(`/api/admin/rounds/${r1}`).send({ durationMinutes: 60, type: 'PROJECT' });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
 });

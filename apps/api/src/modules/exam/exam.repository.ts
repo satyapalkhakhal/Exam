@@ -368,6 +368,7 @@ export const examRepository = {
         locationExempt: true,
         jobRole: { select: { id: true, name: true } },
         driveId: true,
+        project: { select: { githubUrl: true, fileKey: true, fileName: true, fileSize: true, fileUploadedAt: true, submittedAt: true, updatedAt: true } },
         attempts: {
           where: { status: { not: 'RESET' } },
           take: 1,
@@ -394,6 +395,7 @@ export const examRepository = {
         locationExempt: r.locationExempt,
         jobRole: r.jobRole,
         driveId: r.driveId,
+        project: r.project,
         attempt: a ? { ...a, ...(byAttempt.get(a.id) ?? { questionCount: 0, answeredCount: 0 }) } : null,
       };
     });

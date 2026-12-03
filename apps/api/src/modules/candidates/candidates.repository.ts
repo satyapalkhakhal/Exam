@@ -9,6 +9,7 @@
 // candidate rows (as the exam start does), so admin writes cannot deadlock
 // with a start.
 
+import { submissionSelect } from '../projects/projects.repository.js';
 import {
   CANDIDATE_BULK_MAX,
   driveDisplayName,
@@ -21,11 +22,12 @@ import { Prisma } from '../../generated/prisma/client.js';
 import { conflict } from '../../shared/errors.js';
 import { writeAudit } from '../audit/index.js';
 import { attemptCounts } from '../exam/attemptCounts.js';
-import type { CandidatesRepository, ListDocumentRow } from './candidates.service.js';
+import type { CandidatesRepository } from './candidates.service.js';
 import type { ExistingAccount } from './candidateImport.parser.js';
 
 const include = {
   jobRole: { select: { name: true, type: true } },
+  account: { select: { resumeKey: true } },
   drive: { select: { batch: true, roundId: true, round: { select: { roundNumber: true } }, college: { select: { shortCode: true, name: true } } } },
 } as const;
 /** The same select for a sibling/other entry, to build its drive display name. */
@@ -101,6 +103,7 @@ function listWhere(q: CandidateListQuery): Prisma.CandidateWhereInput {
       : {}),
     ...(q.jobProfileType ? { jobRole: { type: q.jobProfileType } } : {}),
     ...(q.status ? { status: q.status } : {}),
+    ...(q.hasResume !== undefined ? { account: { resumeKey: q.hasResume ? { not: null } : null } } : {}),
     ...resultWhere(q.result),
     // gte never matches NULL, so a set minimum also drops rows without a value.
     ...(q.xMin !== undefined ? { xPercentage: { gte: q.xMin } } : {}),
@@ -317,10 +320,9 @@ export const candidatesRepository: CandidatesRepository = {
   },
 
   async listExtras(rows) {
-    if (rows.length === 0) return { exams: new Map(), others: new Map(), documents: new Map() };
+    if (rows.length === 0) return { exams: new Map(), others: new Map() };
     const ids = rows.map((r) => r.id);
-    const accountIds = [...new Set(rows.map((r) => r.accountId))];
-    const [attempts, siblings, docs] = await Promise.all([
+    const [attempts, siblings] = await Promise.all([
       prisma.examAttempt.findMany({
         where: { candidateId: { in: ids }, status: { not: 'RESET' } },
         select: {
@@ -329,13 +331,9 @@ export const candidatesRepository: CandidatesRepository = {
         },
       }),
       prisma.candidate.findMany({
-        where: { accountId: { in: accountIds } },
+        where: { accountId: { in: [...new Set(rows.map((r) => r.accountId))] } },
         orderBy: [{ jobRole: { name: 'asc' } }, { drive: { round: { roundNumber: 'asc' } } }, { id: 'asc' }],
         select: { id: true, accountId: true, status: true, result: true, ...driveNameSelect },
-      }),
-      prisma.candidateDocument.findMany({
-        where: { accountId: { in: accountIds } },
-        select: { accountId: true, kind: true, fileName: true, mimeType: true, size: true, updatedAt: true },
       }),
     ]);
     const counts = await attemptCounts(attempts.map((a) => a.id));
@@ -351,13 +349,7 @@ export const candidatesRepository: CandidatesRepository = {
       list.push({ id: c.id, driveDisplayName: nameOf(c), status: c.status, result: c.result });
       others.set(c.accountId, list);
     }
-    const documents = new Map<string, ListDocumentRow[]>();
-    for (const d of docs) {
-      const list = documents.get(d.accountId) ?? [];
-      list.push(d);
-      documents.set(d.accountId, list);
-    }
-    return { exams, others, documents };
+    return { exams, others };
   },
 
   async matchingIds(q, ids) {
@@ -371,7 +363,7 @@ export const candidatesRepository: CandidatesRepository = {
   async detail(id, skip, take) {
     const candidate = await prisma.candidate.findUnique({ where: { id }, include });
     if (!candidate) return null;
-    const [loginLogs, attempt, rows, total, history, otherApplications] = await prisma.$transaction([
+    const [loginLogs, attempt, rows, total, history, otherApplications, account, project, drive] = await prisma.$transaction([
       prisma.candidateLoginLog.findMany({ where: { candidateId: id }, orderBy: { createdAt: 'desc' }, take: 200 }),
       prisma.examAttempt.findFirst({
         where: { candidateId: id, status: { not: 'RESET' } },
@@ -393,9 +385,19 @@ export const candidatesRepository: CandidatesRepository = {
           drive: driveNameSelect.drive,
         },
       }),
+      prisma.candidateAccount.findUnique({
+        where: { id: candidate.accountId },
+        select: { resumeKey: true, resumeFileName: true, resumeSize: true, resumeUploadedAt: true },
+      }),
+      prisma.projectSubmission.findUnique({ where: { candidateId: id }, select: submissionSelect }),
+      prisma.drive.findUnique({ where: { id: candidate.driveId }, select: { round: { select: { type: true } } } }),
     ]);
+    const hasResume = account?.resumeKey && account.resumeFileName && account.resumeSize !== null && account.resumeUploadedAt;
     return {
       candidate,
+      roundType: drive?.round.type ?? 'TEST',
+      resume: hasResume ? { fileName: account.resumeFileName!, size: account.resumeSize!, uploadedAt: account.resumeUploadedAt! } : null,
+      project,
       loginLogs,
       attempt: attempt ? { id: attempt.id, status: attempt.status, startedAt: attempt.startedAt, submittedAt: attempt.submittedAt, evaluated: attempt.evaluation?.status === 'SUBMITTED' } : null,
       otherApplications: otherApplications.map(({ drive, ...o }) => ({ ...o, driveDisplayName: nameOf({ jobRole: o.jobRole, drive }) })),

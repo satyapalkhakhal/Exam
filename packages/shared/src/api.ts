@@ -45,7 +45,9 @@ export type ErrorCode =
   | 'SAME_ROUND_BATCH'
   | 'BAD_GATEWAY'
   | 'STORAGE_NOT_CONFIGURED'
-  | 'PROJECT_NOT_ALLOWED';
+  | 'SUBMISSION_CLOSED'
+  | 'INVALID_FILE_TYPE'
+  | 'UPLOADS_BUSY';
 
 export interface ApiSuccess<T> {
   success: true;

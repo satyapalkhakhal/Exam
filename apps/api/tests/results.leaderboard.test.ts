@@ -12,7 +12,7 @@ import type { ResultDrive, ResultsRepository, ScoredAttempt } from '../src/modul
 /** The one drive the fakes use (id 'role'); weights come from its round. */
 const testDrive = (weights: CompositeWeights = DEFAULT_COMPOSITE_WEIGHTS): ResultDrive => ({
   id: 'role', jobRoleId: 'j', jobRoleName: 'Role', jobProfileType: 'PLACEMENT', roundId: 'r', roundNumber: 1,
-  collegeId: 'c1', collegeName: 'IIT Guwahati', collegeShortCode: 'IITG', batch: 'Nov 2026', refApplicantCount: 0, weights,
+  collegeId: 'c1', collegeName: 'IIT Guwahati', collegeShortCode: 'IITG', batch: 'Nov 2026', refApplicantCount: 0, weights, roundType: 'TEST',
 });
 
 interface Spec {
@@ -250,4 +250,49 @@ test('export of an MCQ-only drive has no per-question columns', async () => {
   const service = createResultsService({ repo, getFlagsBatch: async () => new Map(), emailReady: async () => true, sendEmails: async () => ({ batchId: 'b', queued: 0, skipped: [] }) });
   const headers = (await service.resultsExport({})).sheets[0]!.columns.map((c) => c.header);
   assert.deepEqual(headers.filter((h) => /^Q\d/.test(h)), []);
+});
+
+test('PROJECT drive: rows are the submitted projects (earliest first) with `project` filled and no marks or composite', async () => {
+  const sub = (code: string, at: string, github: string | null, file: boolean) => ({
+    candidate: {
+      id: `cand-${code}`, candidateCode: code, fullName: 'N', email: 'n@example.com', mobile: null, rollNumber: null,
+      xPercentage: 90, xiiPercentage: 90, majorCpi: 9, programme: null, discipline: null,
+      status: 'SUBMITTED', result: null, jobRoleId: 'role', driveId: 'role', jobRole: { name: 'R' },
+    },
+    githubUrl: github,
+    fileKey: file ? 'projects/x.zip' : null,
+    fileName: file ? 'app.zip' : null,
+    fileSize: file ? 2048 : null,
+    fileUploadedAt: file ? new Date(at) : null,
+    submittedAt: new Date(at),
+    updatedAt: new Date(at),
+  });
+  const calls: string[] = [];
+  const repo = {
+    leaderboard: async () => {
+      calls.push('exam');
+      return [];
+    },
+    projectLeaderboard: async () => [
+      sub('P', '2026-11-02T09:00:00Z', 'https://github.com/a/b', false),
+      sub('Q', '2026-11-03T09:00:00Z', null, true),
+    ],
+    drives: async () => [{ ...testDrive(), roundType: 'PROJECT' }],
+  } as unknown as ResultsRepository;
+  const service = createResultsService({
+    repo,
+    getFlagsBatch: async () => new Map(),
+    emailReady: async () => true,
+    sendEmails: async () => ({ batchId: 'b', queued: 0, skipped: [] }),
+  });
+  const { items } = await service.leaderboard('role', 'composite');
+  assert.deepEqual(calls, [], 'no exam attempts are read for a project round');
+  assert.equal(order(items), 'PQ');
+  assert.equal(items[0]!.compositeScore, null);
+  assert.equal(items[0]!.aiPercentage, null);
+  assert.deepEqual(items[0]!.questionMarks, []);
+  assert.equal(items[0]!.evaluated, true, 'a submitted project can be decided');
+  assert.equal(items[0]!.submittedAt, '2026-11-02T09:00:00.000Z');
+  assert.deepEqual(items[0]!.project, { githubUrl: 'https://github.com/a/b', file: null, submittedAt: '2026-11-02T09:00:00.000Z', updatedAt: '2026-11-02T09:00:00.000Z' });
+  assert.deepEqual(items[1]!.project!.file, { fileName: 'app.zip', size: 2048, uploadedAt: '2026-11-03T09:00:00.000Z' });
 });

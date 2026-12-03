@@ -10,6 +10,7 @@ const base = {
   locationCaptured: false,
   locationExempt: false,
   examCount: 2,
+  resume: null,
 };
 
 test('stores the account-level candidate and clears it', () => {

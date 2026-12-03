@@ -10,6 +10,7 @@ import type {
   DriveDto,
   PromoteResultDto,
   RoundDto,
+  RoundType,
 } from '@exam/shared';
 import { apiFetch } from '@/lib/api';
 import { rolesKey } from './roles';
@@ -58,6 +59,7 @@ export function useAddRound() {
 
 export interface RoundSettings {
   name?: string | null;
+  type?: RoundType;
   durationMinutes: number;
   weights?: CompositeWeights;
   /** Marks deducted per wrong MCQ answer; omitted keeps the stored value (locked once candidates start). */

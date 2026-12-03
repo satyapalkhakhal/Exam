@@ -12,7 +12,7 @@ import { Link, useLocation } from 'react-router';
 import { LinkedFiltersChip } from '@/components/admin/LinkedFiltersChip';
 import { LINK_FILTER_VALIDATORS, filtersFromSearch, linkedFilterLabel } from '@/lib/urlFilters';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, ArrowUpDown, Download, Eye, Info } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Info } from 'lucide-react';
 import { ImportWizard } from '@/components/import/ImportWizard';
 import { AddCandidateDialog } from '@/components/admin/AddCandidateDialog';
 import { SendEmailDialog } from '@/components/admin/SendEmailDialog';
@@ -34,7 +34,6 @@ import { JOB_PROFILE_TYPE_LABELS } from '@exam/shared';
 import {
   CANDIDATE_STATUSES,
   CANDIDATE_TEMPLATE_URL,
-  candidateDocumentUrl,
   candidateExportUrl,
   confirmCandidateImport,
   fetchMatchingCandidateIds,
@@ -47,7 +46,6 @@ import {
 } from '@/api/admin/candidates';
 import { EMPTY_CANDIDATE_FILTERS, FILTER_KEYS, marksText } from '@/lib/candidateQuery';
 import { timeTaken } from '@/lib/submissionReceipt';
-import { formatIst } from '@/lib/istTime';
 
 export const statusText = (s: string) => s.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 
@@ -55,32 +53,6 @@ export const statusText = (s: string) => s.replace(/_/g, ' ').toLowerCase().repl
 const PAGE_SIZES = [25, 50, 100];
 const CLEARED = Object.fromEntries(FILTER_KEYS.map((k) => [k, ''])) as Pick<CandidateFilters, (typeof FILTER_KEYS)[number]>;
 type MinKey = 'xMin' | 'xiiMin' | 'cpiMin' | 'marksPctMin';
-
-/** Resume / project cell: preview (PDF only) and download links, or "-" when not uploaded. */
-function DocumentLinks({ c }: { c: CandidateListItem }) {
-  const items = [
-    { kind: 'resume' as const, label: 'Resume', doc: c.documents.resume },
-    { kind: 'project' as const, label: 'Project', doc: c.documents.project },
-  ].filter((i) => i.doc);
-  if (items.length === 0) return <>-</>;
-  return (
-    <div className="space-y-1">
-      {items.map(({ kind, label, doc }) => (
-        <div key={kind} className="flex items-center gap-1 whitespace-nowrap text-xs" title={`${doc!.fileName} · uploaded ${formatIst(doc!.uploadedAt)}`}>
-          <span className="w-12 font-medium">{label}</span>
-          {doc!.mimeType === 'application/pdf' && (
-            <a href={candidateDocumentUrl(c.id, kind, true)} target="_blank" rel="noopener noreferrer" className="rounded p-1 text-primary hover:bg-muted" aria-label={`Preview ${label.toLowerCase()} of ${c.fullName}`}>
-              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-            </a>
-          )}
-          <a href={candidateDocumentUrl(c.id, kind)} className="rounded p-1 text-primary hover:bg-muted" aria-label={`Download ${label.toLowerCase()} of ${c.fullName}`}>
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-          </a>
-        </div>
-      ))}
-    </div>
-  );
-}
 
 /** A sortable column header, optionally with a "Min" filter box. */
 function SortHead({
@@ -383,7 +355,18 @@ export default function Candidates() {
                 </span>
               </TableHead>
               <TableHead title="Other candidates who started the exam within 100 m and 2 hours">Nearby</TableHead>
-              <TableHead>Documents</TableHead>
+              <TableHead>
+                <span className="inline-flex items-center gap-1.5">
+                  Resume
+                  <TableHeaderFilter active={Boolean(f.hasResume)} ariaLabel="Filter by resume">
+                    <TableHeaderFilterOptions
+                      value={f.hasResume}
+                      options={[{ value: 'true', label: 'Uploaded' }, { value: 'false', label: 'Not uploaded' }]}
+                      onChange={(v) => set({ hasResume: v as CandidateFilters['hasResume'] })}
+                    />
+                  </TableHeaderFilter>
+                </span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -422,7 +405,7 @@ export default function Candidates() {
                 <TableCell>{c.majorCpi ?? '-'}</TableCell>
                 <TableCell>{c.flagCount > 0 ? <Badge variant="default">{c.flagCount}</Badge> : '-'}</TableCell>
                 <TableCell>{c.nearbyCount ?? '-'}</TableCell>
-                <TableCell><DocumentLinks c={c} /></TableCell>
+                <TableCell>{c.hasResume ? 'Yes' : 'No'}</TableCell>
               </TableRow>
             ))}
           </TableBody>
