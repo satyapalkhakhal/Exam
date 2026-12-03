@@ -37,6 +37,15 @@ const EnvSchema = z
     SEED_ADMIN_PASSWORD: z.string().optional(),
     // Optional: the seeded Super Admin also gets login codes by SMS.
     SEED_ADMIN_MOBILE: z.string().optional(),
+    // Object storage (RustFS, bucket exam-private) for resumes and project zips.
+    // All optional: with STORAGE_ENDPOINT unset, uploads answer 503. Validated in
+    // infrastructure/storage/storageConfig.ts.
+    STORAGE_ENDPOINT: z.string().optional(),
+    STORAGE_REGION: z.string().optional(),
+    STORAGE_BUCKET: z.string().optional(),
+    STORAGE_ACCESS_KEY_ID: z.string().optional(),
+    STORAGE_SECRET_ACCESS_KEY: z.string().optional(),
+    STORAGE_FORCE_PATH_STYLE: z.string().optional(),
   })
   .refine((e) => e.JWT_ADMIN_SECRET !== e.JWT_CANDIDATE_SECRET, {
     message: 'JWT_CANDIDATE_SECRET must differ from JWT_ADMIN_SECRET',

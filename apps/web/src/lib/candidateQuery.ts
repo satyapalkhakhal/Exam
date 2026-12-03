@@ -22,6 +22,8 @@ export interface CandidateFilters {
   /** EVALUATED / NOT_EVALUATED = no decision yet, marks confirmed or not (NONE: either, old links). */
   result: '' | 'SHORTLISTED' | 'REJECTED' | 'EVALUATED' | 'NOT_EVALUATED' | 'NONE';
   flagged: '' | 'true' | 'false';
+  /** Spec 2026-12-02: whether the person has uploaded a resume. */
+  hasResume: '' | 'true' | 'false';
   xMin: string;
   xiiMin: string;
   cpiMin: string;
@@ -42,6 +44,7 @@ export const EMPTY_CANDIDATE_FILTERS: CandidateFilters = {
   status: '',
   result: '',
   flagged: '',
+  hasResume: '',
   xMin: '',
   xiiMin: '',
   cpiMin: '',
@@ -51,7 +54,7 @@ export const EMPTY_CANDIDATE_FILTERS: CandidateFilters = {
 };
 
 /** The filter keys that count toward "Clear filters". */
-export const FILTER_KEYS = ['search', 'jobRoleId', 'roundId', 'collegeId', 'driveId', 'batch', 'roundNumber', 'jobProfileType', 'status', 'result', 'flagged', 'xMin', 'xiiMin', 'cpiMin', 'marksPctMin'] as const;
+export const FILTER_KEYS = ['search', 'jobRoleId', 'roundId', 'collegeId', 'driveId', 'batch', 'roundNumber', 'jobProfileType', 'status', 'result', 'flagged', 'hasResume', 'xMin', 'xiiMin', 'cpiMin', 'marksPctMin'] as const;
 
 export function candidateQuery(f: CandidateFilters, page?: number, pageSize?: number): URLSearchParams {
   const q = new URLSearchParams({ sort: f.sort, dir: f.dir });

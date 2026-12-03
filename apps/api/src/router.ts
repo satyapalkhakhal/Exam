@@ -17,6 +17,8 @@ import { createEvaluationRouter, evaluation } from './modules/evaluation/index.j
 import { createResultsRouter, results } from './modules/results/index.js';
 import { aiEvaluation, createAiEvaluationRouter } from './modules/aiEvaluation/index.js';
 import { audit, createAuditRouter } from './modules/audit/index.js';
+import { createAdminResumeRouter, createCandidateResumeRouter, resumes } from './modules/resumes/index.js';
+import { createAdminProjectRouter, createCandidateProjectRouter, projects } from './modules/projects/index.js';
 import { createIntegrationsRouter, createIntegrationsService, integrationsRepository } from './modules/integrations/index.js';
 import { createEmailTemplatesRouter, createEmailsRouter, emails } from './modules/emails/index.js';
 import { sendEmail, sendSms } from './modules/messaging/index.js';
@@ -48,9 +50,14 @@ router.use('/admin/roles', authenticateAdmin, createJobRolesRouter(jobRoles));
 router.use('/admin/rounds', authenticateAdmin, createRoundQuestionsRouter(questions));
 router.use('/admin/questions', authenticateAdmin, createQuestionsRouter(questions));
 router.use('/admin/candidates', ...superAdminOnly, createCandidatesRouter(candidates));
+router.use('/admin/candidates', authenticateAdmin, createAdminResumeRouter(resumes));
+router.use('/admin/candidates', authenticateAdmin, createAdminProjectRouter(projects));
 router.use('/admin/submissions', authenticateAdmin, createEvaluationRouter(evaluation));
 // Last /admin mount: dashboard, leaderboard, decisions, exports (per-route roles).
 router.use('/admin', authenticateAdmin, createDrivesRouter(drives));
 router.use('/admin', authenticateAdmin, createResultsRouter(results));
 router.use('/candidate', createCandidateAuthRouter(candidateAuthService));
+router.use('/candidate/resume', createCandidateResumeRouter(resumes, candidateAuthService.isActive));
+// Before the exam router so its JSON-only body handling never sees the multipart upload.
+router.use('/candidate/exams/:applicationId/project', createCandidateProjectRouter(projects, candidateAuthService.isActive, ownsApplication));
 router.use('/candidate/exams', createExamRouter(examService, examAuth, ownsApplication));

@@ -10,7 +10,7 @@ const actor = { id: 'admin', ip: null };
 const drive = (over: Partial<DriveRow> = {}): DriveRow => ({
   id: 'd1', roundId: 'r1', roundNumber: 1, jobRoleId: 'j1', jobRoleName: 'Quant Analyst', jobProfileType: 'PLACEMENT',
   college: { id: 'c-iitg', name: 'IIT Guwahati', shortCode: 'IITG' }, batch: 'Nov 2026', windowStart: null, windowEnd: null,
-  isOpen: false, instructions: '', active: true, candidateCount: 0, startedCount: 0, ...over,
+  isOpen: false, instructions: '', active: true, candidateCount: 0, startedCount: 0, roundType: 'TEST', ...over,
 });
 
 function setup(over: Partial<DrivesRepository> = {}) {

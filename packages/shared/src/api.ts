@@ -42,7 +42,11 @@ export type ErrorCode =
   | 'TARGET_HAS_QUESTIONS'
   | 'MIXED_DRIVES'
   | 'SAME_ROUND_BATCH'
-  | 'BAD_GATEWAY';
+  | 'BAD_GATEWAY'
+  | 'STORAGE_NOT_CONFIGURED'
+  | 'SUBMISSION_CLOSED'
+  | 'INVALID_FILE_TYPE'
+  | 'UPLOADS_BUSY';
 
 export interface ApiSuccess<T> {
   success: true;

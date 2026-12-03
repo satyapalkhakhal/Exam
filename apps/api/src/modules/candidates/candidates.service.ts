@@ -14,6 +14,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import type {
+  RoundType,
   CandidateDetailDto,
   CandidateDetailQuery,
   CandidateExamStatsDto,
@@ -38,6 +39,7 @@ import { sha256 } from '../../shared/utils/hash.js';
 import { maskEmail, maskMobile } from '../../shared/utils/piiMask.js';
 import { readSheet } from '../../shared/utils/spreadsheet.js';
 import type { AuditRecord } from '../audit/index.js';
+import { toProjectDto, type SubmissionRow } from '../projects/projects.service.js';
 import { nextCandidateCodes } from './candidateCode.js';
 import {
   parseCandidateRows,
@@ -72,6 +74,7 @@ export interface CandidateExportRow {
   collegeName: string;
   collegeShortCode: string;
   batch: string;
+  hasResume: boolean;
 }
 
 export interface CandidateRow {
@@ -90,6 +93,7 @@ export interface CandidateRow {
   jobRoleId: string;
   driveId: string;
   jobRole: { name: string; type: CandidateRowDto['jobProfileType'] };
+  account: { resumeKey: string | null };
   drive: { batch: string; roundId: string; round: { roundNumber: number }; college: { shortCode: string; name: string } };
   status: CandidateRowDto['status'];
   result: CandidateRowDto['result'];
@@ -120,6 +124,9 @@ export interface ListSiblingRow {
 
 export interface CandidateDetailRows {
   candidate: CandidateRow;
+  roundType: RoundType;
+  resume: { fileName: string; size: number; uploadedAt: Date } | null;
+  project: SubmissionRow | null;
   loginLogs: {
     id: string; stage: 'LOGIN' | 'EXAM_START'; createdAt: Date; permission: string; latitude: Num; longitude: Num;
     accuracyM: number | null; ip: string; browser: string; os: string; deviceType: string;
@@ -252,6 +259,7 @@ export const toRowDto = (r: CandidateRow): CandidateRowDto => ({
   locationExempt: r.locationExempt,
   flagCount: 0,
   createdAt: r.createdAt.toISOString(),
+  hasResume: r.account.resumeKey !== null,
 });
 
 const toExamStats = (a: ListExamRow | undefined): CandidateExamStatsDto | null =>
@@ -337,6 +345,7 @@ export function createCandidatesService(repo: CandidatesRepository, deps: Candid
       collegeName: r.drive.college.name,
       collegeShortCode: r.drive.college.shortCode,
       batch: r.drive.batch,
+      hasResume: r.account.resumeKey !== null,
     }));
   }
 
@@ -346,6 +355,9 @@ export function createCandidatesService(repo: CandidatesRepository, deps: Candid
     const flags = await deps.getFlags(id);
     return {
       candidate: { ...toRowDto(d.candidate), flagCount: deps.flagScore(flags), extra: (d.candidate.extra ?? {}) as Record<string, string> },
+      roundType: d.roundType,
+      resume: d.resume ? { fileName: d.resume.fileName, size: d.resume.size, uploadedAt: d.resume.uploadedAt.toISOString() } : null,
+      project: d.project ? toProjectDto(d.project) : null,
       loginLogs: d.loginLogs.map((l) => ({
         id: l.id,
         kind: l.stage === 'EXAM_START' ? 'START' : 'LOGIN',

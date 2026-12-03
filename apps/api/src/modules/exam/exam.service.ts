@@ -14,9 +14,10 @@
 // checked under the account row lock.
 
 import crypto from 'node:crypto';
-import { countWords, examAvailability, type CandidateExamDetailDto, type CandidateExamDto, type CandidateExamListDto, type ExamEventsInput, type ExamStartInput, type ExamState, type ExamSummaryDto, type JobProfileType, type SaveAnswerInput, type SaveAnswerResult, type SaveChoiceInput } from '@exam/shared';
+import { countWords, examAvailability, type CandidateExamDetailDto, type CandidateExamDto, type CandidateExamListDto, type ExamEventsInput, type ExamStartInput, type ExamState, type ExamSummaryDto, type JobProfileType, type RoundType, type SaveAnswerInput, type SaveAnswerResult, type SaveChoiceInput } from '@exam/shared';
 import { logger } from '../../infrastructure/logger/logger.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../../shared/errors.js';
+import { toProjectDto } from '../projects/projects.service.js';
 import type { ClientInfo } from '../../shared/utils/clientInfo.js';
 import { SAVE_GRACE_MS } from '../../infrastructure/queue/autoSubmit.queue.js';
 import { assessSave } from './integrity.js';
@@ -59,6 +60,8 @@ export interface DriveExamSettings {
   jobProfileType: JobProfileType;
   /** Marks lost per wrong MCQ answer in the round (0 = none). */
   mcqNegativeMarks: number;
+  /** PROJECT rounds are submitted on the project page, never started as an exam. */
+  roundType: RoundType;
 }
 
 export interface IntegrityCounts {
@@ -173,6 +176,7 @@ export function createExamService(deps: ExamServiceDeps) {
     }
 
     const settings = await deps.getDriveSettings(candidate.driveId);
+    if (settings?.roundType === 'PROJECT') throw notFound('Exam not found.');
     const availability = examAvailability(settings ?? { isOpen: false, windowStart: null, windowEnd: null }, now());
     if (availability === 'AFTER_WINDOW') throw new AppError(403, 'EXAM_WINDOW_CLOSED', 'The exam window has closed.');
     if (availability !== 'OPEN') throw new AppError(403, 'EXAM_NOT_OPEN', 'The exam is not open yet.');
@@ -517,6 +521,8 @@ export function createExamService(deps: ExamServiceDeps) {
                 answeredCount: att.answeredCount,
               }
             : null,
+        roundType: s?.roundType ?? 'TEST',
+        project: s?.roundType === 'PROJECT' && a.project ? toProjectDto(a.project) : null,
       };
     });
   }

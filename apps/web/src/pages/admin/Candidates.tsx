@@ -355,11 +355,23 @@ export default function Candidates() {
                 </span>
               </TableHead>
               <TableHead title="Other candidates who started the exam within 100 m and 2 hours">Nearby</TableHead>
+              <TableHead>
+                <span className="inline-flex items-center gap-1.5">
+                  Resume
+                  <TableHeaderFilter active={Boolean(f.hasResume)} ariaLabel="Filter by resume">
+                    <TableHeaderFilterOptions
+                      value={f.hasResume}
+                      options={[{ value: 'true', label: 'Uploaded' }, { value: 'false', label: 'Not uploaded' }]}
+                      onChange={(v) => set({ hasResume: v as CandidateFilters['hasResume'] })}
+                    />
+                  </TableHeaderFilter>
+                </span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isPending && <TableRow><TableCell colSpan={16} className="text-muted-foreground">Loading…</TableCell></TableRow>}
-            {data?.items.length === 0 && <TableRow><TableCell colSpan={16} className="text-muted-foreground">No candidates match.</TableCell></TableRow>}
+            {isPending && <TableRow><TableCell colSpan={17} className="text-muted-foreground">Loading…</TableCell></TableRow>}
+            {data?.items.length === 0 && <TableRow><TableCell colSpan={17} className="text-muted-foreground">No candidates match.</TableCell></TableRow>}
             {data?.items.map((c) => (
               <TableRow key={c.id} data-state={selected.has(c.id) ? 'selected' : undefined}>
                 <TableCell>
@@ -393,6 +405,7 @@ export default function Candidates() {
                 <TableCell>{c.majorCpi ?? '-'}</TableCell>
                 <TableCell>{c.flagCount > 0 ? <Badge variant="default">{c.flagCount}</Badge> : '-'}</TableCell>
                 <TableCell>{c.nearbyCount ?? '-'}</TableCell>
+                <TableCell>{c.hasResume ? 'Yes' : 'No'}</TableCell>
               </TableRow>
             ))}
           </TableBody>

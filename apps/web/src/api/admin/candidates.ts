@@ -6,7 +6,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { apiFetch } from '@/lib/api';
 import type { ImportPreview, ImportResult } from '@/lib/importState';
 import type { Paged } from './users';
-import type { CandidateExamStatsDto, CandidateMatchingIdsDto, CandidateMoveResultDto } from '@exam/shared';
+import type { CandidateExamStatsDto, CandidateMatchingIdsDto, CandidateMoveResultDto, ProjectSubmissionDto, ResumeInfoDto, RoundType } from '@exam/shared';
 import { candidateQuery, type CandidateFilters } from '@/lib/candidateQuery';
 
 /** Exam progress only; shortlist / reject and "evaluated" live under Result. */
@@ -50,6 +50,8 @@ export interface CandidateListItem extends CandidateRow {
   exam: CandidateExamStatsDto | null;
   /** Other candidates who started within 100 m and ±2 h; null without a start location. */
   nearbyCount: number | null;
+  /** The person has a resume on file (spec 2026-12-02). */
+  hasResume: boolean;
   otherApplications: { driveDisplayName: string; status: CandidateStatus; result: CandidateResult | null }[];
 }
 
@@ -117,7 +119,15 @@ export interface CandidateDetailDto {
   history: HistoryRow[];
   /** The same person's applications under other job roles (docs/multi-exam.md). Optional until the API ships. */
   otherApplications?: { id: string; candidateCode: string; jobRole: { id: string; name: string }; driveDisplayName: string; status: string; result: CandidateResult | null }[];
+  /** Spec 2026-12-02: the drive's round type, the person's resume and (PROJECT rounds) the submission. */
+  roundType: RoundType;
+  resume: ResumeInfoDto | null;
+  project: ProjectSubmissionDto | null;
 }
+
+/** Downloads go through plain links so the browser streams them with the admin cookie (audited server-side). */
+export const resumeDownloadUrl = (candidateId: string) => `/api/admin/candidates/${encodeURIComponent(candidateId)}/resume`;
+export const projectDownloadUrl = (candidateId: string) => `/api/admin/candidates/${encodeURIComponent(candidateId)}/project.zip`;
 
 export interface CandidateEdit {
   fullName?: string;

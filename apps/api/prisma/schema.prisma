@@ -73,6 +73,13 @@ enum QuestionType {
   MCQ
 }
 
+// TEST rounds are timed exams with questions; PROJECT rounds collect a project
+// (zip and/or GitHub URL) until the drive's windowEnd.
+enum RoundType {
+  TEST
+  PROJECT
+}
+
 enum CandidateStatus {
   NOT_STARTED
   IN_PROGRESS
@@ -200,6 +207,7 @@ model ExamRound {
   jobRoleId       String   @map("job_role_id") @db.Uuid
   roundNumber     Int      @map("round_number")
   name            String?
+  type            RoundType @default(TEST)
   durationMinutes Int      @default(60) @map("duration_minutes")
   questionsLocked Boolean  @default(false) @map("questions_locked")
   // Composite-score weights (docs/ai-evaluation.md); the four add up to 100.
@@ -308,6 +316,12 @@ model CandidateAccount {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   email     String   @unique
   mobile    String?  @unique
+  // Resume file in object storage (resumes/<accountId>/<uuid>.<ext>); one per person.
+  resumeKey        String?   @map("resume_key")
+  resumeFileName   String?   @map("resume_file_name")
+  resumeMimeType   String?   @map("resume_mime_type")
+  resumeSize       Int?      @map("resume_size")
+  resumeUploadedAt DateTime? @map("resume_uploaded_at") @db.Timestamptz(6)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -358,6 +372,7 @@ model Candidate {
   loginLogs    CandidateLoginLog[]
   history      CandidateStatusHistory[]
   emails       EmailDispatch[]
+  project      ProjectSubmission?
 
   @@unique([accountId, driveId])
   @@index([jobRoleId, status])
@@ -713,4 +728,23 @@ model AiQuestionScore {
   @@index([attemptQuestionId, completedAt])
   @@index([runId, status])
   @@map("ai_question_scores")
+}
+
+// A PROJECT-round application's submission: a zip in object storage
+// (projects/<candidateId>/<uuid>.zip) and/or a GitHub URL, at least one.
+model ProjectSubmission {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  candidateId    String    @unique @map("candidate_id") @db.Uuid
+  githubUrl      String?   @map("github_url")
+  fileKey        String?   @map("file_key")
+  fileName       String?   @map("file_name")
+  fileSize       Int?      @map("file_size")
+  fileUploadedAt DateTime? @map("file_uploaded_at") @db.Timestamptz(6)
+  /** First time the submission had a part. */
+  submittedAt    DateTime  @map("submitted_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  candidate Candidate @relation(fields: [candidateId], references: [id], onDelete: Restrict)
+
+  @@map("project_submissions")
 }

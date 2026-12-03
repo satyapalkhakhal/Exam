@@ -9,7 +9,7 @@ import { conflict } from '../../shared/errors.js';
 import { writeAudit } from '../audit/index.js';
 import { nextCandidateCodes } from '../candidates/candidateCode.js';
 import { siblingEntry } from '../candidates/candidates.repository.js';
-import type { PromoteResultDto } from '@exam/shared';
+import { driveDisplayName, type PromoteResultDto } from '@exam/shared';
 import type { CollegeRow, DriveRow, DrivesRepository, RoundRow } from './drives.service.js';
 
 const isUnique = (err: unknown): boolean => err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
@@ -37,6 +37,7 @@ export const toRoundRow = (r: RoundRecord): RoundRow => ({
   jobRoleId: r.jobRoleId,
   roundNumber: r.roundNumber,
   name: r.name,
+  type: r.type,
   durationMinutes: r.durationMinutes,
   questionsLocked: r.questionsLocked,
   weightExam: r.weightExam,
@@ -48,7 +49,7 @@ export const toRoundRow = (r: RoundRecord): RoundRow => ({
 });
 
 const driveInclude = {
-  round: { select: { roundNumber: true, jobRoleId: true, jobRole: { select: { name: true, type: true } } } },
+  round: { select: { roundNumber: true, type: true, jobRoleId: true, jobRole: { select: { name: true, type: true } } } },
   college: { select: { id: true, name: true, shortCode: true } },
   _count: { select: { candidates: true } },
 } as const;
@@ -82,6 +83,7 @@ async function toDrives(records: DriveRecord[]): Promise<DriveRow[]> {
     jobRoleId: d.round.jobRoleId,
     jobRoleName: d.round.jobRole.name,
     jobProfileType: d.round.jobRole.type,
+    roundType: d.round.type,
     college: d.college,
     batch: d.batch,
     windowStart: d.windowStart,
@@ -135,12 +137,12 @@ export const drivesRepository: DrivesRepository = {
     return (await prisma.jobRole.count({ where: { id: jobRoleId } })) > 0;
   },
 
-  addRound(jobRoleId, name, audit) {
+  addRound(jobRoleId, { name, type }, audit) {
     return prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM job_roles WHERE id = ${jobRoleId}::uuid FOR UPDATE`;
       const max = await tx.examRound.aggregate({ where: { jobRoleId }, _max: { roundNumber: true } });
       const roundNumber = (max._max.roundNumber ?? 0) + 1;
-      const row = await tx.examRound.create({ data: { jobRoleId, roundNumber, name }, include: roundInclude });
+      const row = await tx.examRound.create({ data: { jobRoleId, roundNumber, name, type }, include: roundInclude });
       await writeAudit(tx, audit(row.id, roundNumber));
       return toRoundRow(row);
     });
@@ -157,14 +159,31 @@ export const drivesRepository: DrivesRepository = {
     return prisma.$transaction(async (tx) => {
       if (guard) {
         // FOR UPDATE waits for any start holding the row (FOR SHARE) and then reads its lock.
-        const rows = await tx.$queryRaw<{ questions_locked: boolean; mcq_negative_marks: Prisma.Decimal }[]>`
-          SELECT questions_locked, mcq_negative_marks FROM exam_rounds WHERE id = ${id}::uuid FOR UPDATE`;
+        const rows = await tx.$queryRaw<{ questions_locked: boolean; mcq_negative_marks: Prisma.Decimal; type: 'TEST' | 'PROJECT' }[]>`
+          SELECT questions_locked, mcq_negative_marks, type::text AS type FROM exam_rounds WHERE id = ${id}::uuid FOR UPDATE`;
         if (rows[0]) {
           const agg = await tx.question.aggregate({ where: { roundId: id, type: 'MCQ', active: true }, _min: { maxMarks: true } });
+          // Activity = anyone in the round's drives has started an attempt or handed in a project.
+          const [activity] = await tx.$queryRaw<{ any: boolean }[]>`
+            SELECT EXISTS (
+              SELECT 1 FROM exam_attempts a JOIN candidates c ON c.id = a.candidate_id JOIN drives d ON d.id = c.drive_id WHERE d.round_id = ${id}::uuid
+            ) OR EXISTS (
+              SELECT 1 FROM project_submissions p JOIN candidates c ON c.id = p.candidate_id JOIN drives d ON d.id = c.drive_id WHERE d.round_id = ${id}::uuid
+            ) AS any`;
+          const undated = await tx.drive.findMany({
+            where: { roundId: id, isOpen: true, active: true, windowEnd: null },
+            orderBy: [{ college: { shortCode: 'asc' } }, { batch: 'asc' }],
+            select: { batch: true, college: { select: { shortCode: true } }, round: { select: { roundNumber: true, jobRole: { select: { name: true } } } } },
+          });
           guard({
             questionsLocked: rows[0].questions_locked,
             mcqNegativeMarks: Number(rows[0].mcq_negative_marks),
             minMcqMarks: agg._min.maxMarks === null ? null : Number(agg._min.maxMarks),
+            type: rows[0].type,
+            hasActivity: activity?.any ?? false,
+            openDrivesWithoutDeadline: undated.map((d) =>
+              driveDisplayName({ jobRoleName: d.round.jobRole.name, roundNumber: d.round.roundNumber, collegeShortCode: d.college.shortCode, batch: d.batch }),
+            ),
           });
         }
       }
@@ -299,7 +318,7 @@ export async function driveExamSettings(driveId: string) {
       isOpen: true,
       instructions: true,
       roundId: true,
-      round: { select: { roundNumber: true, durationMinutes: true, mcqNegativeMarks: true, jobRole: { select: { type: true, _count: { select: { rounds: true } } } } } },
+      round: { select: { roundNumber: true, type: true, durationMinutes: true, mcqNegativeMarks: true, jobRole: { select: { type: true, _count: { select: { rounds: true } } } } } },
     },
   });
   if (!d) return null;
@@ -314,5 +333,6 @@ export async function driveExamSettings(driveId: string) {
     roundCount: d.round.jobRole._count.rounds,
     jobProfileType: d.round.jobRole.type,
     mcqNegativeMarks: Number(d.round.mcqNegativeMarks),
+    roundType: d.round.type,
   };
 }

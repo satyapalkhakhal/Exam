@@ -46,8 +46,9 @@ export function createCandidatesController(service: CandidatesService) {
             { header: 'College', width: 36 },
             { header: 'College code', width: 14 },
             { header: 'Batch', width: 16 },
+            { header: 'Resume uploaded', width: 16 },
           ],
-          rows: rows.map((r) => [r.fullName, r.email, r.rollNumber, r.jobRole, r.roundNumber, r.collegeName, r.collegeShortCode, r.batch]),
+          rows: rows.map((r) => [r.fullName, r.email, r.rollNumber, r.jobRole, r.roundNumber, r.collegeName, r.collegeShortCode, r.batch, r.hasResume ? 'Yes' : 'No']),
         },
       ]);
     }),

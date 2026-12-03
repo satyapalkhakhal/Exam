@@ -7,6 +7,8 @@
 # deploy-api.sh does this for you. Manual runs need EXAM_ENV=<uat|production> exported
 # and `-p exam_<env>`. Container, network and volume names carry the env suffix so UAT
 # and production can share a host; API_HOST_PORT (env file) sets the loopback port.
+# exam_api also joins STORAGE_NETWORK, the existing docker network the in-house
+# RustFS (S3) container is on, so STORAGE_ENDPOINT can name it (resume/project files).
 
 services:
   exam_postgres:
@@ -57,11 +59,14 @@ services:
         condition: service_healthy
       exam_redis:
         condition: service_healthy
-    networks: [exam_net]
+    networks: [exam_net, storage_net]
 
 networks:
   exam_net:
     name: exam_net_${EXAM_ENV}
+  storage_net:
+    external: true
+    name: ${STORAGE_NETWORK:?set STORAGE_NETWORK to the RustFS docker network}
 
 volumes:
   exam_pgdata:

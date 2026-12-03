@@ -118,6 +118,7 @@ test('verify with 123456 returns CandidateSelf, sets cand cookies (httpOnly, Str
       locationCaptured: false,
       locationExempt: false,
       examCount: 1,
+      resume: null,
     },
   });
   for (const name of ['exam_cand_at', 'exam_cand_rt']) {

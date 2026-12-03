@@ -47,3 +47,8 @@ test('candidate query string carries batch and roundNumber', () => {
   assert.deepEqual([q.get('batch'), q.get('roundNumber')], ['Nov 2026', '1']);
   assert.equal(candidateQuery(f()).has('batch'), false);
 });
+
+test('candidateQuery passes hasResume through; blank is left out', () => {
+  assert.equal(candidateQuery(f({ hasResume: 'false' })).get('hasResume'), 'false');
+  assert.equal(candidateQuery(f()).has('hasResume'), false);
+});

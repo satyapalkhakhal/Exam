@@ -34,7 +34,7 @@ test('resolveApplication: an application that is not the account\'s own or not e
 
 const settings: DriveExamSettings = {
   durationMinutes: 60, isOpen: true, windowStart: null, windowEnd: null, instructions: 'Read.',
-  roundId: 'round-b', roundNumber: 1, roundCount: 1, jobProfileType: 'PLACEMENT', mcqNegativeMarks: 0,
+  roundId: 'round-b', roundNumber: 1, roundCount: 1, jobProfileType: 'PLACEMENT', mcqNegativeMarks: 0, roundType: 'TEST',
 };
 
 interface FakeApp {

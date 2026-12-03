@@ -5,6 +5,9 @@
 
 import { z } from 'zod';
 import { JOB_PROFILE_TYPES, type JobProfileType } from './drives.js';
+import type { RoundType } from '../enums.js';
+import type { ResumeInfoDto } from './auth.js';
+import type { ProjectSubmissionDto } from './candidateExams.js';
 
 /**
  * Exam progress, the only statuses written. Being evaluated (marks confirmed) is not a
@@ -146,6 +149,8 @@ export const CandidateListQuerySchema = z.object({
   status: z.enum(CANDIDATE_PROGRESS_STATUSES).optional(),
   result: z.enum(CANDIDATE_RESULT_FILTERS).optional(),
   flagged: bool.optional(),
+  /** The person has a resume in our storage (true) or not (false). */
+  hasResume: bool.optional(),
   /** Minimums: a row with no value in that column is excluded once a minimum is set. */
   xMin: pctMin,
   xiiMin: pctMin,
@@ -189,6 +194,8 @@ export interface CandidateRowDto {
   locationExempt: boolean;
   flagCount: number;
   createdAt: string;
+  /** The person (account) has a resume in our storage. */
+  hasResume: boolean;
 }
 
 /** The current (non-reset) attempt of a list row. Marks stay null until its evaluation is submitted. */
@@ -247,6 +254,12 @@ export interface CandidateFlagsDto {
 
 export interface CandidateDetailDto {
   candidate: CandidateRowDto & { extra: Record<string, string> };
+  /** The round type of this application's drive: a PROJECT round has a submission instead of an attempt. */
+  roundType: RoundType;
+  /** The person's resume (one per account); downloaded through GET /admin/candidates/:id/resume. */
+  resume: ResumeInfoDto | null;
+  /** PROJECT rounds: the submission; zip downloaded through GET /admin/candidates/:id/project.zip. */
+  project: ProjectSubmissionDto | null;
   loginLogs: CandidateLoginLogDto[];
   attempt: { id: string; status: string; startedAt: string; submittedAt: string | null; evaluated: boolean } | null;
   activity: { items: { id: string; type: string; createdAt: string; detail: unknown }[]; total: number; page: number; pageSize: number };

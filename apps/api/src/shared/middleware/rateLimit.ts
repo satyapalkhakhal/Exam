@@ -193,6 +193,22 @@ export const adminUploadLimiter = lazyLimiter({
   key: (req) => req.admin?.id ?? ipOf(req),
 });
 
+/** Resume uploads: 10 per hour per signed-in candidate account (mount after authenticateCandidate). */
+export const candidateResumeLimiter = lazyLimiter({
+  name: 'candResume',
+  windowMs: 60 * 60_000,
+  limit: 10,
+  key: (req) => req.candidate?.id ?? ipOf(req),
+});
+
+/** Project uploads and link changes: 20 per hour per application (mount after resolveApplication). */
+export const projectUploadLimiter = lazyLimiter({
+  name: 'projectUpload',
+  windowMs: 60 * 60_000,
+  limit: 20,
+  key: (req) => req.applicationId ?? req.candidate?.id ?? ipOf(req),
+});
+
 /** Exam saves, beacons and event batches: EXAM_WRITE_LIMIT per 10 min per candidate (autosave runs every few seconds). */
 export const candidateExamWriteLimiter = lazyLimiter({
   name: 'candExamWrite',

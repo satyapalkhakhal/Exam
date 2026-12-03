@@ -7,6 +7,7 @@
 
 import { z } from 'zod';
 import type { JobProfileType } from './drives.js';
+import type { RoundType } from '../enums.js';
 
 export const ApplicationParamsSchema = z.object({ applicationId: z.string().uuid() });
 export const ApplicationQuestionParamsSchema = ApplicationParamsSchema.extend({ attemptQuestionId: z.string().uuid() });
@@ -53,6 +54,19 @@ export interface CandidateExamDto {
   instructions: string;
   /** The current (non-RESET) attempt, if any. An expired IN_PROGRESS attempt is settled before it is returned. */
   attempt: CandidateExamAttemptDto | null;
+  /** TEST rounds are taken as an exam; PROJECT rounds are submitted on the project page. */
+  roundType: RoundType;
+  /** PROJECT rounds only: the current submission, or null. Always null for TEST rounds. */
+  project: ProjectSubmissionDto | null;
+}
+
+/** A project submission: zip and/or GitHub URL, at least one. */
+export interface ProjectSubmissionDto {
+  githubUrl: string | null;
+  file: { fileName: string; size: number; uploadedAt: string } | null;
+  /** First time the submission had a part. */
+  submittedAt: string;
+  updatedAt: string;
 }
 
 export interface CandidateExamListDto {

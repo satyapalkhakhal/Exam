@@ -8,6 +8,7 @@ import { CANDIDATE_BULK_MAX, type CandidateResult } from './candidates.js';
 import { NextRoundSchema, type EmailSendResultDto } from './emails.js';
 import { LEADERBOARD_SORTS, type AiAttemptSummaryDto, type AiQuestionScoreDto } from './aiEvaluation.js';
 import { JOB_PROFILE_TYPES, type JobProfileType } from './drives.js';
+import type { ProjectSubmissionDto } from './candidateExams.js';
 
 /** Submissions filter on the AI roll-up; NEEDS_REVIEW = AI done with concerns or LOW confidence. */
 export const AI_FILTERS = ['NONE', 'PARTIAL', 'DONE', 'NEEDS_REVIEW'] as const;
@@ -88,7 +89,8 @@ export const CandidateDecisionBulkSchema = z.object({
 });
 export type CandidateDecisionBulkInput = z.infer<typeof CandidateDecisionBulkSchema>;
 
-export type DecisionSkipReason = 'NOT_FOUND' | 'NOT_EVALUATED' | 'ALREADY_DECIDED';
+/** NOT_SUBMITTED: a PROJECT-round candidate who has not submitted the project. */
+export type DecisionSkipReason = 'NOT_FOUND' | 'NOT_EVALUATED' | 'NOT_SUBMITTED' | 'ALREADY_DECIDED';
 
 export interface CandidateDecisionBulkResultDto {
   updated: number;
@@ -211,6 +213,8 @@ export interface LeaderboardRowDto extends CandidatePiiDto {
   compositeProvisional: boolean;
   flagCounts: Record<string, number>;
   nearbyCount: number | null;
+  /** PROJECT drives only: the submission (marks, AI and composite are empty there). */
+  project?: ProjectSubmissionDto | null;
 }
 
 /**

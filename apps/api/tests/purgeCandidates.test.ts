@@ -74,3 +74,27 @@ test('AI_SCORE_SCRUB blanks the free text derived from the answers and nothing e
   assert.deepEqual(AI_SCORE_SCRUB, { rationale: null, strengths: [], improvements: [] });
   assert.deepEqual(Object.keys(AI_SCORE_SCRUB).sort(), ['improvements', 'rationale', 'strengths']);
 });
+
+test('file scrub payloads null every resume column and the project file + link', async () => {
+  const { RESUME_SCRUB, PROJECT_SCRUB } = await import('../src/scripts/purge-candidates.js');
+  assert.deepEqual(RESUME_SCRUB, { resumeKey: null, resumeFileName: null, resumeMimeType: null, resumeSize: null, resumeUploadedAt: null });
+  assert.deepEqual(PROJECT_SCRUB, { githubUrl: null, fileKey: null, fileName: null, fileSize: null, fileUploadedAt: null });
+});
+
+test('deleteStoredObjects deletes every key, counts failures and keeps going', async () => {
+  const { deleteStoredObjects } = await import('../src/scripts/purge-candidates.js');
+  const deleted: string[] = [];
+  const store = {
+    delete: async (key: string) => {
+      if (key === 'resumes/b/2.pdf') throw new Error('boom');
+      deleted.push(key);
+    },
+  };
+  const warnings: string[] = [];
+  const out = await deleteStoredObjects(store, ['projects/a/1.zip', 'resumes/b/2.pdf', 'resumes/c/3.pdf'], (m) => warnings.push(m));
+  assert.deepEqual(deleted, ['projects/a/1.zip', 'resumes/c/3.pdf']);
+  assert.deepEqual(out, { deleted: 2, failed: 1 });
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0]!, /resumes\/b\/2\.pdf/);
+  assert.deepEqual(await deleteStoredObjects(null, ['x'], () => undefined), { deleted: 0, failed: 1 }, 'no store configured: every key counts as failed');
+});

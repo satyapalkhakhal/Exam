@@ -15,6 +15,7 @@ import CandidateDashboard from '@/pages/candidate/Dashboard';
 import CandidateExamDetail from '@/pages/candidate/ExamDetail';
 import CandidateExam from '@/pages/candidate/Exam';
 import CandidateSubmitted from '@/pages/candidate/Submitted';
+import CandidateProject from '@/pages/candidate/Project';
 
 const AdminLayout = lazy(() => import('@/components/layout/AdminLayout').then((m) => ({ default: m.AdminLayout })));
 const Login = lazy(() => import('@/pages/admin/Login'));
@@ -49,6 +50,7 @@ export function App() {
           <Route path="/exams/:applicationId" element={<CandidateExamDetail />} />
           <Route path="/exams/:applicationId/take" element={<CandidateExam />} />
           <Route path="/exams/:applicationId/submitted" element={<CandidateSubmitted />} />
+          <Route path="/exams/:applicationId/project" element={<CandidateProject />} />
           <Route path="/exam" element={<Navigate to="/dashboard" replace />} />
           <Route path="/submitted" element={<Navigate to="/dashboard" replace />} />
         </Route>

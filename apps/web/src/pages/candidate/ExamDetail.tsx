@@ -111,6 +111,8 @@ export default function CandidateExamDetail() {
   }, [alertShown, retryLocation]);
 
   if (!candidate) return null;
+  // A project round has its own page (no timer, no Start).
+  if (exam?.roundType === 'PROJECT') return <Navigate to={examPaths.project(applicationId)} replace />;
   if (detail.error instanceof ApiError && (detail.error.code === 'NOT_FOUND' || detail.error.status === 404)) {
     return <Navigate to="/dashboard" replace />;
   }

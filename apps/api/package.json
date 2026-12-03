@@ -19,11 +19,14 @@
     "purge-candidates": "tsx src/scripts/purge-candidates.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1183.0",
+    "@aws-sdk/lib-storage": "^3.1183.0",
     "@exam/shared": "workspace:^",
     "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "^7.8.0",
     "bcrypt": "^5.1.1",
     "bullmq": "^5.34.0",
+    "busboy": "^1.6.0",
     "compression": "^1.8.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
@@ -48,6 +51,7 @@
   },
   "devDependencies": {
     "@types/bcrypt": "^5.0.2",
+    "@types/busboy": "^1.5.5",
     "@types/compression": "^1.7.5",
     "@types/cookie-parser": "^1.4.8",
     "@types/cors": "^2.8.17",

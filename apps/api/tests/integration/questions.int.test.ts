@@ -389,3 +389,17 @@ test('no question write can make an active MCQ worth less than the round negativ
   const w = await sa.post('/api/admin/questions').send({ roundId: r, questionText: 'Explain the CAP theorem briefly.', maxMarks: 0.5 });
   assert.equal(w.status, 201, JSON.stringify(w.body));
 });
+
+// ---- PROJECT rounds have no questions (spec 2026-12-02 §6) ----------------------
+
+test('a PROJECT round refuses question create, import preview and copy with 409', async () => {
+  const project = await newRound('Project Round Role');
+  await prisma.examRound.update({ where: { id: project }, data: { type: 'PROJECT' } });
+  const create = await sa.post('/api/admin/questions').send({ roundId: project, questionText: 'Describe your project', maxMarks: 5, evaluatorGuidance: null });
+  assert.equal(create.status, 409, JSON.stringify(create.body));
+  assert.equal(create.body.error.message, 'This is a project round; it has no questions.');
+  const prev = await preview(sa, csv(['Explain X,5,']), project);
+  assert.equal(prev.status, 409);
+  const copy = await sa.post(`/api/admin/rounds/${project}/questions/copy`).send({ fromRoundId: roundId });
+  assert.equal(copy.status, 409);
+});
