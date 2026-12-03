@@ -85,6 +85,9 @@ async function signIn(key: string) {
   const rt = (Array.isArray(raw) ? (raw as string[]) : []).find((c) => c.startsWith('exam_cand_rt='));
   assert.ok(rt);
   refreshCookies[key] = rt.split(';')[0] ?? '';
+  // The onboarding gate: these accounts have a mobile; share the LOGIN location for this login.
+  const loc = await agent.post('/api/candidate/location').send({ stage: 'LOGIN', permission: 'GRANTED', latitude: 26.14, longitude: 91.73 });
+  assert.equal(loc.status, 200, JSON.stringify(loc.body));
   agents[key] = agent;
   return agent;
 }
@@ -490,7 +493,11 @@ async function mintCookies(candidateId: string): Promise<string> {
   const rt = await issueRefreshToken('candidate', candidateId);
   const fam = await peekRefreshFamily('candidate', rt);
   assert.ok(fam);
-  return `exam_cand_at=${signAccess('candidate', { sub: candidateId, fam })}; exam_cand_rt=${rt}`;
+  const cookie = `exam_cand_at=${signAccess('candidate', { sub: candidateId, fam })}; exam_cand_rt=${rt}`;
+  // The onboarding gate: share the LOGIN location for this login.
+  const loc = await request(app).post('/api/candidate/location').set('Cookie', cookie).send({ stage: 'LOGIN', permission: 'GRANTED', latitude: 26.14, longitude: 91.73 });
+  assert.equal(loc.status, 200, JSON.stringify(loc.body));
+  return cookie;
 }
 
 test('a superseded tab cannot submit; the attempt stays in progress', async () => {

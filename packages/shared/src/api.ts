@@ -24,6 +24,7 @@ export type ErrorCode =
   | 'EXAM_NOT_OPEN'
   | 'EXAM_WINDOW_CLOSED'
   | 'LOCATION_REQUIRED'
+  | 'MOBILE_REQUIRED'
   | 'ALREADY_ATTEMPTED'
   | 'ANOTHER_EXAM_IN_PROGRESS'
   | 'EMAIL_NOT_CONFIGURED'
@@ -42,7 +43,9 @@ export type ErrorCode =
   | 'TARGET_HAS_QUESTIONS'
   | 'MIXED_DRIVES'
   | 'SAME_ROUND_BATCH'
-  | 'BAD_GATEWAY';
+  | 'BAD_GATEWAY'
+  | 'STORAGE_NOT_CONFIGURED'
+  | 'PROJECT_NOT_ALLOWED';
 
 export interface ApiSuccess<T> {
   success: true;

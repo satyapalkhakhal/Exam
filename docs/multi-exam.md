@@ -22,7 +22,8 @@ Decided by the user: **one exam per job role, a person may hold several roles; H
 - Candidate tokens, refresh tokens, OTP subjects, session-valid-after and the exam family binding are keyed by **account id**. Revoking a candidate (deactivation, reset, etc.) revokes its account's sessions.
 - `isActive(accountId)` = the account has at least one eligible application.
 - Sign-in by email → account by email; by mobile → account by mobile. Unknown / no eligible application → same silent `{sent:true}` / `OTP_INVALID` as today.
-- Mobile self-registration: account by email, with an eligible application whose roll number matches, and account mobile empty → link on the account and all its rows in one transaction. OTP subject `${accountId}:${mobile}`.
+- Mobile self-registration: account by email, with an eligible application whose roll number matches, and account mobile empty → link on the account and all its rows in one transaction. OTP subject `${accountId}:${mobile}`. The same endpoints serve a **signed-in** candidate with no mobile (body without `email`: `{ mobile }`, then `{ mobile, code }`; the session picks the account, rate limits are per account, and verifying keeps the current login instead of minting a new one).
+- **Onboarding gate** (after sign-in, in this order): (1) the account must have a mobile (`mobileLinked`), verified by OTP as above; (2) unless every eligible application is location-exempt, a GRANTED LOGIN location for this login (`locationCaptured`). Until then `/exams/*` (except the unload beacon and events routes, which only write to a started attempt) and `/documents/*` answer `403 MOBILE_REQUIRED` / `403 LOCATION_REQUIRED` (`authenticateCandidate(isActive, readiness)`). Sign-in, refresh, logout, register-mobile, `/me` and `/location` stay open.
 - LOGIN-stage location is recorded once per eligible application of the account (so per-application review flags work unchanged). `locationCaptured` = a GRANTED LOGIN row for any of the account's applications with this login family. EXAM_START is recorded on the application being started.
 - **One exam at a time**: starting application B while another application of the same account has an unexpired IN_PROGRESS attempt → `409 ANOTHER_EXAM_IN_PROGRESS` (checked under a `candidate_accounts` row lock in the start transaction).
 
@@ -49,7 +50,8 @@ Removed: `GET /exam/info` and everything under `/candidate/exam/*`. An applicati
 
 ## Candidate web
 
-- `/dashboard` — **My exams**: header (name, email, sign out), the location banner when `!locationCaptured && !locationExempt`, then sections: *In progress* (Resume), *Available now* (Open), *Upcoming* (opens at…), *Closed / not open*, *Completed* (submitted at…, View receipt). Empty state when there are no exams.
+- Onboarding: `CandidateRoute` holds a signed-in candidate on `/verify-mobile` (the Register page in signed-in mode: mobile + SMS code only) while `!mobileLinked`, then on `/location` (no skip) while `!locationCaptured && !locationExempt` (`src/lib/candidateOnboarding.ts`). A 403 from the gate updates the stored profile so the redirect follows.
+- `/dashboard` — **My exams**: header (name, email, sign out), then sections: *In progress* (Resume), *Available now* (Open), *Upcoming* (opens at…), *Closed / not open*, *Completed* (submitted at…, View receipt). Empty state when there are no exams.
 - `/exams/:applicationId` — the former dashboard for one exam: code, role, duration, window, instructions, rules, "I have read" checkbox, Start / Resume; back to My exams.
 - `/exams/:applicationId/take` — the exam screen. `/exams/:applicationId/submitted` — the receipt, with "Back to my exams".
 - Old `/exam` and `/submitted` redirect to `/dashboard`.

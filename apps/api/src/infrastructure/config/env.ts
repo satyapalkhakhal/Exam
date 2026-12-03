@@ -37,6 +37,14 @@ const EnvSchema = z
     SEED_ADMIN_PASSWORD: z.string().optional(),
     // Optional: the seeded Super Admin also gets login codes by SMS.
     SEED_ADMIN_MOBILE: z.string().optional(),
+    // MinIO (S3-compatible) for student resume / project uploads. Unset endpoint =
+    // uploads are off and the portal says so; everything else keeps working.
+    MINIO_ENDPOINT: z.string().optional(),
+    MINIO_PORT: z.coerce.number().int().positive().default(9000),
+    MINIO_USE_SSL: bool(false),
+    MINIO_ACCESS_KEY: z.string().default(''),
+    MINIO_SECRET_KEY: z.string().default(''),
+    MINIO_BUCKET: z.string().default('exam-candidate-documents'),
   })
   .refine((e) => e.JWT_ADMIN_SECRET !== e.JWT_CANDIDATE_SECRET, {
     message: 'JWT_CANDIDATE_SECRET must differ from JWT_ADMIN_SECRET',

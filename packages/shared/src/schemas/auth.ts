@@ -49,6 +49,19 @@ export const CandidateMobileLinkVerifySchema = CandidateMobileLinkRequestSchema.
 });
 export type CandidateMobileLinkVerifyInput = z.infer<typeof CandidateMobileLinkVerifySchema>;
 
+/**
+ * The same registration for a candidate who is already signed in (by email OTP)
+ * and has no mobile on file: the session identifies the account, so only the
+ * mobile (and then the code) is sent.
+ */
+export const CandidateMobileLinkSessionRequestSchema = z.object({ mobile: linkMobile });
+export type CandidateMobileLinkSessionRequestInput = z.infer<typeof CandidateMobileLinkSessionRequestSchema>;
+
+export const CandidateMobileLinkSessionVerifySchema = CandidateMobileLinkSessionRequestSchema.extend({
+  code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code'),
+});
+export type CandidateMobileLinkSessionVerifyInput = z.infer<typeof CandidateMobileLinkSessionVerifySchema>;
+
 export const LocationStageSchema = z.enum(['LOGIN', 'EXAM_START']);
 export const LocationPermissionSchema = z.enum(['GRANTED', 'DENIED', 'UNAVAILABLE', 'TIMEOUT', 'UNSUPPORTED']);
 
@@ -77,6 +90,8 @@ export interface CandidateSelf {
   /** From the most recently created eligible application. */
   fullName: string;
   email: string;
+  /** The account has a verified mobile (candidate_accounts.mobile is set). Required before any other candidate page. */
+  mobileLinked: boolean;
   /** A GRANTED LOGIN location exists for this login session. */
   locationCaptured: boolean;
   /** True when every eligible application is location-exempt (the location step can be skipped). */

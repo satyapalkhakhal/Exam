@@ -4,6 +4,7 @@
 // form accept exactly the same mobile formats (design §6.1).
 
 import { z } from 'zod';
+import type { CandidateDocumentDto } from './candidateDocuments.js';
 import { JOB_PROFILE_TYPES, type JobProfileType } from './drives.js';
 
 /**
@@ -210,6 +211,8 @@ export interface CandidateListItemDto extends CandidateRowDto {
   nearbyCount: number | null;
   /** The same person's other entries (other drives). */
   otherApplications: { driveDisplayName: string; status: CandidateStatus; result: CandidateResult | null }[];
+  /** The person's uploaded resume / project (account-wide, so the same on every entry). */
+  documents: { resume: CandidateDocumentDto | null; project: CandidateDocumentDto | null };
 }
 
 /** Every candidate matching the list filters (for "select all matching"), capped at CANDIDATE_BULK_MAX. */
