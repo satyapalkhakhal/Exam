@@ -104,6 +104,19 @@ async function unwrap<T>(res: Response): Promise<T> {
   throw new ApiError(res.status, res.status === 401 ? 'UNAUTHORIZED' : 'INTERNAL_ERROR', 'Unexpected server response');
 }
 
+/**
+ * The candidate onboarding gate answered 403 MOBILE_REQUIRED / LOCATION_REQUIRED: the
+ * stored profile is stale (another tab, an expired login location), so correct it and
+ * CandidateRoute sends the candidate to that step.
+ */
+function noteOnboardingGate(err: unknown): void {
+  if (!(err instanceof ApiError) || err.status !== 403) return;
+  const { candidate, setCandidate } = useCandidateAuth.getState();
+  if (!candidate) return;
+  if (err.code === 'MOBILE_REQUIRED') setCandidate({ ...candidate, mobileLinked: false });
+  else if (err.code === 'LOCATION_REQUIRED') setCandidate({ ...candidate, locationCaptured: false });
+}
+
 export async function apiFetch<T>(area: ApiArea, path: string, init: ApiInit = {}): Promise<T> {
   let res = await request(area, path, init);
   // The credential endpoints return 401 for bad input; refreshing there is pointless. /me is not one of them.
@@ -119,5 +132,10 @@ export async function apiFetch<T>(area: ApiArea, path: string, init: ApiInit = {
       throw new ApiError(401, 'UNAUTHORIZED', 'Your session has expired. Please sign in again.');
     }
   }
-  return unwrap<T>(res);
+  try {
+    return await unwrap<T>(res);
+  } catch (err) {
+    if (area === 'candidate') noteOnboardingGate(err);
+    throw err;
+  }
 }

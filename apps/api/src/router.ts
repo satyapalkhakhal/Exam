@@ -55,5 +55,5 @@ router.use('/admin/submissions', authenticateAdmin, createEvaluationRouter(evalu
 router.use('/admin', authenticateAdmin, createDrivesRouter(drives));
 router.use('/admin', authenticateAdmin, createResultsRouter(results));
 router.use('/candidate', createCandidateAuthRouter(candidateAuthService));
-router.use('/candidate/documents', createCandidateDocumentsRouter(candidateDocuments, candidateAuthService.isActive));
+router.use('/candidate/documents', createCandidateDocumentsRouter(candidateDocuments, candidateAuthService.isActive, candidateAuthService.readiness));
 router.use('/candidate/exams', createExamRouter(examService, examAuth, ownsApplication));

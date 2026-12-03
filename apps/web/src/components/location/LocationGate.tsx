@@ -19,7 +19,8 @@ type Phase =
   | { kind: 'saveFailed' }
   | { kind: 'granted'; result: Extract<LocationResult, { permission: 'GRANTED' }>; meta: LocationRecorded };
 
-export function LocationGate({ onContinue, onSkip }: { onContinue: () => void; onSkip: () => void }) {
+/** Without `onSkip` there is no way past the step but capturing a location (the onboarding gate). */
+export function LocationGate({ onContinue, onSkip }: { onContinue: () => void; onSkip?: () => void }) {
   const record = useRecordLocation();
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const busy = useRef(false);
@@ -142,14 +143,20 @@ export function LocationGate({ onContinue, onSkip }: { onContinue: () => void; o
             <Button className="w-full sm:w-auto" onClick={() => void capture()} disabled={phase.kind === 'capturing'}>
               {phase.kind === 'failed' || phase.kind === 'saveFailed' ? 'Try again' : 'Allow location'}
             </Button>
-            <Button variant="ghost" className="w-full sm:w-auto" onClick={onSkip}>
-              Skip for now
-            </Button>
+            {onSkip && (
+              <Button variant="ghost" className="w-full sm:w-auto" onClick={onSkip}>
+                Skip for now
+              </Button>
+            )}
           </>
         )}
       </div>
       {phase.kind === 'failed' && (
-        <p className="text-xs text-muted-foreground">You can continue without it, but you will not be able to start the exam.</p>
+        <p className="text-xs text-muted-foreground">
+          {onSkip
+            ? 'You can continue without it, but you will not be able to start the exam.'
+            : 'Location is required to continue. Allow it using the steps above, then try again.'}
+        </p>
       )}
     </div>
   );

@@ -71,6 +71,12 @@ async function signIn(identifier = EMAIL) {
   return { agent, verify: r2 };
 }
 
+/** Clears the onboarding gate's location step for this login (the account must already have a mobile). */
+async function shareLocation(agent: ReturnType<typeof request.agent>) {
+  const r = await agent.post('/api/candidate/location').send({ stage: 'LOGIN', permission: 'GRANTED', latitude: 26.14, longitude: 91.73 });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+}
+
 const cookies = (res: request.Response): string[] => {
   const raw = res.headers['set-cookie'] as unknown;
   return Array.isArray(raw) ? (raw as string[]) : [];
@@ -115,6 +121,7 @@ test('verify with 123456 returns CandidateSelf, sets cand cookies (httpOnly, Str
       id: candidateId,
       fullName: 'Asha Rao',
       email: MASKED_EMAIL,
+      mobileLinked: true,
       locationCaptured: false,
       locationExempt: false,
       examCount: 1,
@@ -258,6 +265,7 @@ test('/exams lists the eligible applications of the account ordered by role name
   await createApplication(candidateId, { candidateCode: 'C-102', fullName: 'Asha Rao', driveId: drv[role3.id]!, eligible: false });
   try {
     const { agent } = await signIn();
+    await shareLocation(agent);
     const list = await agent.get('/api/candidate/exams');
     assert.equal(list.status, 200, JSON.stringify(list.body));
     assert.deepEqual(list.body.data.exams.map((e: { jobRole: { name: string } }) => e.jobRole.name), ['Analyst', 'Auditor']);
@@ -288,6 +296,9 @@ test('/exams lists the eligible applications of the account ordered by role name
     assert.equal((await agent.get('/api/candidate/exams/not-a-uuid')).status, 400);
     assert.equal((await request(app).get('/api/candidate/exams')).status, 401);
   } finally {
+    const extra = { candidate: { candidateCode: { in: ['C-101', 'C-102'] } } };
+    await prisma.candidateLoginLog.deleteMany({ where: extra });
+    await prisma.activityLog.deleteMany({ where: extra });
     await prisma.candidate.deleteMany({ where: { candidateCode: { in: ['C-101', 'C-102'] } } });
   }
 });
@@ -309,6 +320,7 @@ test('login by mobile and by email reach the same account, and LOGIN location is
     assert.equal(await prisma.candidateLoginLog.count({ where: { candidate: { accountId: candidateId }, stage: 'LOGIN' } }), 2);
   } finally {
     await prisma.candidateLoginLog.deleteMany({ where: { candidate: { accountId: candidateId } } });
+    await prisma.activityLog.deleteMany({ where: { candidate: { candidateCode: 'C-201' } } });
     await prisma.candidate.deleteMany({ where: { candidateCode: 'C-201' } });
   }
 });
@@ -479,6 +491,45 @@ test('register-mobile: verify links the mobile, signs in, logs it; the mobile th
   assert.ok(refused);
 });
 
+test('onboarding gate: no mobile is 403 MOBILE_REQUIRED, registering it while signed in keeps the login, then 403 LOCATION_REQUIRED until location is shared', async () => {
+  await clearMobile(regId);
+  const { agent, verify } = await signIn(REG_EMAIL);
+  assert.equal(verify.body.data.candidate.mobileLinked, false);
+  for (const path of ['/api/candidate/exams', '/api/candidate/documents']) {
+    const res = await agent.get(path);
+    assert.equal(res.status, 403, path);
+    assert.equal(res.body.error.code, 'MOBILE_REQUIRED', path);
+  }
+  // The steps that get the candidate through stay open.
+  assert.equal((await agent.get('/api/candidate/me')).status, 200);
+
+  // Signed in: only the mobile (then the code) is sent; the session picks the account.
+  const sent = await agent.post('/api/candidate/auth/register-mobile/request').send({ mobile: '9123456790' });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  assert.deepEqual(await linkKeys(), [`exam:otp:candidate_mobile_link:${regId}:9123456790`]);
+  const linked = await agent.post('/api/candidate/auth/register-mobile/verify').send({ mobile: '9123456790', code: '123456' });
+  assert.equal(linked.status, 200, JSON.stringify(linked.body));
+  assert.equal(linked.body.data.candidate.mobileLinked, true);
+  assert.equal(cookies(linked).length, 0, 'the current login is kept');
+  assert.equal((await prisma.candidateAccount.findUniqueOrThrow({ where: { id: regId } })).mobile, '9123456790');
+
+  const noLoc = await agent.get('/api/candidate/exams');
+  assert.equal(noLoc.status, 403);
+  assert.equal(noLoc.body.error.code, 'LOCATION_REQUIRED');
+  await shareLocation(agent);
+  assert.equal((await agent.get('/api/candidate/exams')).status, 200);
+
+  // Without a session the signed-in branch is a 401, not the signed-out flow.
+  assert.equal((await request(app).post('/api/candidate/auth/register-mobile/request').send({ mobile: '9123456791' })).status, 401);
+});
+
+test('onboarding gate: an exempt account needs no location, only the mobile', async () => {
+  const c = await createCandidate({ candidateCode: 'EX-1', fullName: 'Exempt', email: 'exempt-gate@int.test', mobile: '9000000105', driveId: drv[roleId]!, locationExempt: true });
+  const { agent } = await signIn('exempt-gate@int.test');
+  assert.equal((await agent.get('/api/candidate/exams')).status, 200);
+  assert.ok(c);
+});
+
 test('register-mobile/request is limited to 5 per email per window', async () => {
   await clearMobile(regId);
   const statuses: number[] = [];
@@ -493,8 +544,9 @@ test('register-mobile/request is limited to 5 per email per window', async () =>
 
 test('/exams tells the candidate whether they were selected for the next round: YES, NO or AWAITED', async () => {
   const email = 'selection@int.test';
-  const c = await createCandidate({ candidateCode: 'SEL-1', fullName: 'Sel Person', email, driveId: drv[roleId]!, status: 'EVALUATED' });
+  const c = await createCandidate({ candidateCode: 'SEL-1', fullName: 'Sel Person', email, mobile: '9000000101', driveId: drv[roleId]!, status: 'EVALUATED' });
   const { agent } = await signIn(email);
+  await shareLocation(agent);
   const selection = async () => {
     const r = await agent.get('/api/candidate/exams');
     assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -511,19 +563,21 @@ test('/exams tells the candidate whether they were selected for the next round: 
 
 test('/exams carries nearbyCount for the candidate: a number with a start location, null without', async () => {
   const at = new Date('2026-09-02T04:00:00Z');
-  const near = await createCandidate({ candidateCode: 'NBC-1', fullName: 'Near One', email: 'near-one@int.test', driveId: drv[roleId]! });
-  const me = await createCandidate({ candidateCode: 'NBC-2', fullName: 'Near Two', email: 'near-two@int.test', driveId: drv[roleId]! });
+  const near = await createCandidate({ candidateCode: 'NBC-1', fullName: 'Near One', email: 'near-one@int.test', mobile: '9000000102', driveId: drv[roleId]! });
+  const me = await createCandidate({ candidateCode: 'NBC-2', fullName: 'Near Two', email: 'near-two@int.test', mobile: '9000000103', driveId: drv[roleId]! });
   for (const [id, lat] of [[near.id, 22.57260], [me.id, 22.57265]] as const) {
     await prisma.candidateLoginLog.create({
       data: { candidateId: id, stage: 'EXAM_START', permission: 'GRANTED', latitude: lat, longitude: 88.36390, createdAt: at, ip: '203.0.113.7', userAgent: 'ua', browser: 'x', os: 'x', deviceType: 'desktop' },
     });
   }
   const { agent } = await signIn('near-two@int.test');
+  await shareLocation(agent);
   const list = await agent.get('/api/candidate/exams');
   assert.equal(list.status, 200, JSON.stringify(list.body));
   assert.equal(list.body.data.exams[0].nearbyCount, 1);
-  const lone = await createCandidate({ candidateCode: 'NBC-3', fullName: 'No Loc', email: 'no-loc@int.test', driveId: drv[roleId]! });
+  const lone = await createCandidate({ candidateCode: 'NBC-3', fullName: 'No Loc', email: 'no-loc@int.test', mobile: '9000000104', driveId: drv[roleId]! });
   const other = await signIn('no-loc@int.test');
+  await shareLocation(other.agent);
   assert.equal((await other.agent.get('/api/candidate/exams')).body.data.exams[0].nearbyCount, null);
   assert.ok(lone);
 });

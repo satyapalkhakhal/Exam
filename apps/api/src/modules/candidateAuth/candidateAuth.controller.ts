@@ -37,12 +37,29 @@ export function createCandidateAuthController(service: CandidateAuthService) {
     verifyOtp: wrap(async (req, res) =>
       respondSignedIn(res, await service.verifyOtp({ ...req.body, client: clientInfo(req) })),
     ),
-    requestMobileLink: wrap(async (req, res) =>
-      ok(res, await service.requestMobileLink({ ...req.body, client: clientInfo(req) })),
-    ),
-    verifyMobileLink: wrap(async (req, res) =>
-      respondSignedIn(res, await service.verifyMobileLink({ ...req.body, client: clientInfo(req) })),
-    ),
+    // req.candidate is set only on the signed-in branch (see the routes).
+    requestMobileLink: wrap(async (req, res) => {
+      const client = clientInfo(req);
+      if (req.candidate) return ok(res, await service.requestMobileLink({ accountId: req.candidate.id, mobile: req.body.mobile, client }));
+      return ok(res, await service.requestMobileLink({ ...req.body, client }));
+    }),
+    verifyMobileLink: wrap(async (req, res) => {
+      const client = clientInfo(req);
+      if (req.candidate) {
+        // Keeps the current login (its cookies and its location step) rather than starting a new one.
+        return ok(
+          res,
+          await service.verifyMobileLinkForSession({
+            accountId: req.candidate.id,
+            sessionFamily: req.candidate.sessionFamily,
+            mobile: req.body.mobile,
+            code: req.body.code,
+            client,
+          }),
+        );
+      }
+      return respondSignedIn(res, await service.verifyMobileLink({ ...req.body, client }));
+    }),
     refresh: wrap(async (req, res) => {
       try {
         return respondSignedIn(res, await service.refresh(refreshCookie(req)));

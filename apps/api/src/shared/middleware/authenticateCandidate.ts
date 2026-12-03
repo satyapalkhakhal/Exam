@@ -7,10 +7,14 @@
 // family was revoked (logout, refresh-token reuse). Sets
 // req.candidate = {id, sessionFamily}; every candidate query is scoped by this
 // id, never by anything in the URL.
+// With `ready` (every candidate route except sign-in, /me, location and mobile
+// registration), the account must also have finished onboarding: a linked
+// mobile (403 MOBILE_REQUIRED), then a location for this login unless exempt
+// (403 LOCATION_REQUIRED). `ready` replaces the isActive lookup, not adds to it.
 
 import type { NextFunction, Request, Response } from 'express';
 import { COOKIES, assertSessionLive, verifyAccess } from '../../modules/adminAuth/tokens.js';
-import { unauthorized } from '../errors.js';
+import { AppError, unauthorized } from '../errors.js';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -21,7 +25,18 @@ declare global {
   }
 }
 
-export function authenticateCandidate(isActive: (accountId: string) => Promise<boolean>) {
+export type CandidateReadinessCheck = (
+  accountId: string,
+  sessionFamily: string,
+) => Promise<'inactive' | 'mobile_required' | 'location_required' | 'ready'>;
+
+const assertReady = (state: Awaited<ReturnType<CandidateReadinessCheck>>): void => {
+  if (state === 'inactive') throw unauthorized();
+  if (state === 'mobile_required') throw new AppError(403, 'MOBILE_REQUIRED', 'Add and verify your mobile number to continue.');
+  if (state === 'location_required') throw new AppError(403, 'LOCATION_REQUIRED', 'Enable location to continue.');
+};
+
+export function authenticateCandidate(isActive: (accountId: string) => Promise<boolean>, ready?: CandidateReadinessCheck) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     const token: unknown = req.cookies?.[COOKIES.candidate.access];
     if (typeof token !== 'string' || token === '') {
@@ -41,9 +56,9 @@ export function authenticateCandidate(isActive: (accountId: string) => Promise<b
       return;
     }
     assertSessionLive('candidate', payload)
-      .then(() => isActive(payload.sub))
-      .then((active) => {
-        if (!active) throw unauthorized();
+      .then(async () => {
+        if (ready) assertReady(await ready(payload.sub, family));
+        else if (!(await isActive(payload.sub))) throw unauthorized();
         req.candidate = { id: payload.sub, sessionFamily: family };
         next();
       })
