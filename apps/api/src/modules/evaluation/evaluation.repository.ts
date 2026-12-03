@@ -37,7 +37,7 @@ const candidateSelect = {
   programme: true,
   discipline: true,
   jobRole: { select: { name: true, type: true } },
-  drive: { select: { batch: true, round: { select: { roundNumber: true } }, college: { select: { shortCode: true } } } },
+  drive: { select: { batch: true, round: { select: { roundNumber: true } }, college: { select: { name: true, shortCode: true } } } },
 } as const;
 
 // Newest first; the mapper shows the latest DONE one, else the latest of any status.

@@ -129,6 +129,9 @@ export interface SubmissionViewDto extends Partial<CandidatePiiDto> {
   roundNumber: number;
   /** Super Admin only (never sent to Evaluators). */
   driveDisplayName?: string;
+  /** Super Admin only, like driveDisplayName: the drive's college (for the College column). */
+  collegeName?: string;
+  collegeShortCode?: string;
   submittedAt: string | null;
   timeTakenSec: number | null;
   submitType: 'MANUAL' | 'AUTO' | null;

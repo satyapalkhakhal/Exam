@@ -36,7 +36,7 @@ const candidate = {
   longitude: 91.69,
   ip: '203.0.113.7',
   jobRole: { name: 'Backend Engineer', type: 'INTERNSHIP' },
-  drive: { batch: 'Nov 2026', round: { roundNumber: 2 }, college: { shortCode: 'IITG' } },
+  drive: { batch: 'Nov 2026', round: { roundNumber: 2 }, college: { name: 'IIT Guwahati', shortCode: 'IITG' } },
 };
 
 const t0 = new Date('2026-10-01T10:00:00Z');
@@ -265,7 +265,10 @@ test('evaluator DTO has round and type, no college; Super Admin also gets the dr
     const text = JSON.stringify(out);
     assert.ok(!/IITG|Nov 2026|driveDisplayName|college/i.test(text), text);
   }
-  assert.equal(toSubmissionView(submission, 'SUPER_ADMIN').driveDisplayName, 'Backend Engineer · Round 2 · IITG · Nov 2026');
+  const sa = toSubmissionView(submission, 'SUPER_ADMIN');
+  assert.equal(sa.driveDisplayName, 'Backend Engineer · Round 2 · IITG · Nov 2026');
+  assert.equal(sa.collegeShortCode, 'IITG');
+  assert.equal(sa.collegeName, 'IIT Guwahati');
 });
 
 test('marking view shows MCQ choice, correct and auto mark read-only', () => {

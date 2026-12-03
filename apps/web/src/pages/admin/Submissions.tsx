@@ -54,13 +54,13 @@ export default function Submissions() {
     setSelected([]);
   };
   const activeCount = [f.jobRoleId, f.roundId, f.driveId, f.collegeId, f.batch, f.jobProfileType, f.roundNumber, f.evaluation, f.ai, f.search].filter(Boolean).length;
+  // College has its own column filter now, so the linked chip no longer carries it.
   const linkedLabel = linkedFilterLabel({
-    collegeName: f.collegeId ? (colleges.data?.find((c) => c.id === f.collegeId)?.shortCode ?? 'Selected college') : undefined,
     batch: f.batch,
     roundNumber: f.roundNumber,
     jobProfileType: f.jobProfileType,
   });
-  const cols = isSa ? 14 : 10;
+  const cols = isSa ? 15 : 10;
   const rowsIds = data?.items.map((s) => s.attemptId) ?? [];
   const allSelected = rowsIds.length > 0 && rowsIds.every((id) => selected.includes(id));
   const toggle = (id: string) => setSelected((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
@@ -70,8 +70,8 @@ export default function Submissions() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold text-foreground">Submissions</h1>
         <div className="flex flex-wrap items-center gap-2">
-          {/* College, batch, round number and programme have no column filter here. */}
-          <LinkedFiltersChip label={linkedLabel} onClear={() => set({ collegeId: '', batch: '', jobProfileType: '', roundNumber: '' })} />
+          {/* Batch, round number and programme have no column filter here. */}
+          <LinkedFiltersChip label={linkedLabel} onClear={() => set({ batch: '', jobProfileType: '', roundNumber: '' })} />
           <ClearFiltersButton count={activeCount} onClear={() => set(EMPTY)} />
         </div>
       </div>
@@ -103,6 +103,21 @@ export default function Submissions() {
                 </span>
               </TableHead>
               {isSa && <TableHead>Candidate</TableHead>}
+              {/* Blind marking: the college column and its filter are Super Admin only. */}
+              {isSa && (
+                <TableHead>
+                  <span className="inline-flex items-center gap-1.5">
+                    College
+                    <TableHeaderFilter active={Boolean(f.collegeId)} ariaLabel="Filter by college" className="w-72">
+                      <TableHeaderFilterOptions
+                        value={f.collegeId}
+                        options={(colleges.data ?? []).map((c) => ({ value: c.id, label: `${c.shortCode} · ${c.name}` }))}
+                        onChange={(v) => set({ collegeId: v })}
+                      />
+                    </TableHeaderFilter>
+                  </span>
+                </TableHead>
+              )}
               <TableHead>
                 <span className="inline-flex items-center gap-1.5">
                   Job profile
@@ -174,6 +189,7 @@ export default function Submissions() {
                     <div className="text-xs text-muted-foreground">{s.email}</div>
                   </TableCell>
                 )}
+                {isSa && <TableCell title={s.collegeName}>{s.collegeShortCode ?? '-'}</TableCell>}
                 <TableCell>
                   {s.jobRole}
                   {s.jobProfileType === 'INTERNSHIP' && <Badge variant="secondary" className="ml-1">Internship</Badge>}
