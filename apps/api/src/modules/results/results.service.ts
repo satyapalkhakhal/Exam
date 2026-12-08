@@ -13,6 +13,7 @@ import {
   DEFAULT_COMPOSITE_WEIGHTS,
   compositeScore,
   type CompositeWeights,
+  toSeconds,
   type LeaderboardSort,
 } from '@exam/shared';
 import type {
@@ -31,7 +32,7 @@ import { logger } from '../../infrastructure/logger/logger.js';
 import type { CandidateFlags } from '../exam/index.js';
 import { flagBreakdown, flagScore } from '../exam/index.js';
 import { toProjectDto } from '../projects/projects.service.js';
-import { combinedTotals, num, percentageOf, toCandidatePii } from '../evaluation/index.js';
+import { attemptQuestionTimes, combinedTotals, num, percentageOf, toCandidatePii } from '../evaluation/index.js';
 import type { Cell, SheetSpec } from './exports.js';
 import { displayNameOf, type CandidateStatusValue, type DriveFilter, type LiveAttemptRow, type ResultDrive, type ResultsRepository, type ScoredAttempt } from './results.repository.js';
 
@@ -303,10 +304,17 @@ export function createResultsService(deps: ResultsDeps) {
   const DRIVE_COLUMNS = [{ header: 'Job profile', width: 24 }, { header: 'Type' }, { header: 'Round', width: 8 }, { header: 'College' }, { header: 'Batch', width: 16 }];
   const driveCells = (d: ResultDrive): Cell[] => [d.jobRoleName, JOB_PROFILE_TYPE_LABELS[d.jobProfileType], d.roundNumber, d.collegeShortCode, d.batch];
 
-  function resultsSheet(drive: ResultDrive | null, rows: ScoredAttempt[], flags: Map<string, CandidateFlags>): SheetSpec {
+  function resultsSheet(
+    drive: ResultDrive | null,
+    rows: ScoredAttempt[],
+    flags: Map<string, CandidateFlags>,
+    times: Map<string, Map<string, number>> = new Map(),
+  ): SheetSpec {
     const weights: CompositeWeights = drive?.weights ?? DEFAULT_COMPOSITE_WEIGHTS;
     // Per-question columns for written questions only (by the order the candidate saw them).
     const orders = [...new Set(rows.flatMap((r) => writtenOf(r).map((q) => q.order)))].sort((a, b) => a - b);
+    // Time columns for every question, MCQ included (BRD 2.0: question-wise response time).
+    const allOrders = [...new Set(rows.flatMap((r) => r.questions.map((q) => q.order)))].sort((a, b) => a - b);
     let rank = 0;
     const weightsText = `${weights.exam}/${weights.x}/${weights.xii}/${weights.cpi}`;
     return {
@@ -340,6 +348,9 @@ export function createResultsService(deps: ResultsDeps) {
         { header: 'MCQ wrong' },
         { header: 'MCQ unanswered' },
         ...orders.map((o) => ({ header: `Q${o} AI marks` })),
+        ...allOrders.map((o) => ({ header: `Q${o} time (s)` })),
+        { header: 'Questions answered' },
+        { header: 'Attempted all' },
         { header: 'AI %' },
         { header: 'Composite' },
         { header: 'Composite basis' },
@@ -356,6 +367,9 @@ export function createResultsService(deps: ResultsDeps) {
         const breakdown = flagBreakdown(f);
         const byOrder = new Map(writtenOf(r).map((q) => [q.order, q]));
         const sc = scoreRow(r, weights);
+        const tm = times.get(r.id) ?? new Map<string, number>();
+        const idByOrder = new Map(r.questions.map((q) => [q.order, q.id]));
+        const answered = r.questions.filter((q) => (q.typeSnapshot === 'MCQ' ? q.answer?.selectedOption != null : (q.answer?.wordCount ?? 0) > 0)).length;
         // MCQ marks are automatic (set at submit), so they are exported whatever the evaluation state.
         const mcqs = r.questions.filter((q) => q.typeSnapshot === 'MCQ');
         const picked = mcqs.filter((q) => q.answer?.selectedOption != null);
@@ -387,6 +401,12 @@ export function createResultsService(deps: ResultsDeps) {
           evaluated ? num(r.percentage) : null,
           ...mcqCells,
           ...orders.map((o) => sc.aiMarksByOrder.get(o) ?? null),
+          ...allOrders.map((o) => {
+            const id = idByOrder.get(o);
+            return id === undefined ? null : toSeconds(tm.get(id));
+          }),
+          answered,
+          r.questions.length > 0 && answered === r.questions.length ? 'Yes' : 'No',
           sc.aiPercentage,
           sc.composite,
           sc.composite === null ? null : sc.provisional ? 'AI (provisional)' : 'Human',
@@ -407,7 +427,9 @@ export function createResultsService(deps: ResultsDeps) {
     const drives = await drivesFor(filter);
     const attempts = await repo.submittedAttempts(drives.map((d) => d.id));
     const flags = await deps.getFlagsBatch(attempts.map((a) => a.candidate.id));
-    const sheets = drives.map((d) => resultsSheet(d, attempts.filter((a) => a.candidate.driveId === d.id), flags));
+    const events = await repo.questionTimeEvents(attempts.map((a) => a.id));
+    const times = new Map(attempts.map((a) => [a.id, attemptQuestionTimes(a, events.get(a.id) ?? [])]));
+    const sheets = drives.map((d) => resultsSheet(d, attempts.filter((a) => a.candidate.driveId === d.id), flags, times));
     return { label: labelOf(filter, drives), sheets: sheets.length > 0 ? sheets : [resultsSheet(null, [], flags)] };
   }
 

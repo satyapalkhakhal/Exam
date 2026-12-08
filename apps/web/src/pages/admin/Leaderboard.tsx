@@ -23,7 +23,7 @@ import { ResultBadge } from '@/components/admin/ResultBadge';
 import { TableHeaderFilter, TableHeaderFilterText } from '@/components/ui/table-header-filter';
 import { matchesCandidateSearch } from '@/lib/candidateSearch';
 import { useRoles } from '@/api/admin/roles';
-import { activityExportUrl, resultsExportUrl, useLeaderboard, type Decision, type LeaderboardRow } from '@/api/admin/results';
+import { activityCsvUrl, activityExportUrl, resultsCsvUrl, resultsExportUrl, useLeaderboard, type Decision, type LeaderboardRow } from '@/api/admin/results';
 import { templateForResult } from '@/lib/emailTemplates';
 import { totalFlags, flagTitle } from '@/pages/admin/Submissions';
 import { projectDownloadUrl } from '@/api/admin/candidates';
@@ -65,6 +65,8 @@ export default function Leaderboard() {
             )}
             <Button asChild variant="outline"><a href={resultsExportUrl(driveId)}>Export results XLSX</a></Button>
             <Button asChild variant="outline"><a href={activityExportUrl(driveId)}>Export activity XLSX</a></Button>
+            <Button asChild variant="outline"><a href={resultsCsvUrl(driveId)}>Results CSV</a></Button>
+            <Button asChild variant="outline"><a href={activityCsvUrl(driveId)}>Activity CSV</a></Button>
           </div>
         )}
       </div>

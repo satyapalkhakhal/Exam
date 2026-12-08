@@ -7,7 +7,7 @@
 // type) or MCQ: option_a..option_d and correct_option (A–D) are required for an
 // MCQ and refused on a written row; an MCQ's duplicate key covers its options.
 
-import { MCQ_LETTERS, type QuestionType } from '@exam/shared';
+import { MCQ_LETTERS, QUESTION_DIFFICULTIES, type QuestionDifficulty, type QuestionType } from '@exam/shared';
 import { hashFor } from '../../shared/utils/questionHash.js';
 
 export interface QuestionDraft {
@@ -19,6 +19,7 @@ export interface QuestionDraft {
   correctOption: number | null;
   maxMarks: number;
   evaluatorGuidance: string | null;
+  difficulty: QuestionDifficulty | null;
   displayOrder: number | null;
 }
 
@@ -50,6 +51,7 @@ export const TEMPLATE_COLUMNS = [
   'option_c',
   'option_d',
   'correct_option',
+  'difficulty',
 ] as const;
 const OPTION_COLUMNS = ['option_a', 'option_b', 'option_c', 'option_d'] as const;
 
@@ -58,13 +60,13 @@ const OPTION_COLUMNS = ['option_a', 'option_b', 'option_c', 'option_d'] as const
 // one MCQ (type MCQ, options A–D, correct_option letter).
 export const SAMPLE_CSV = [
   TEMPLATE_COLUMNS.join(','),
-  'WRITTEN,"Explain how you would design an idempotent order-placement API for a trading platform.",10,"Look for idempotency keys, safe retries, and exactly-once side effects.",1,,,,,',
-  'WRITTEN,"Describe how you would find and fix a slow PostgreSQL query in production.",10,"Look for EXPLAIN ANALYZE, indexing, and awareness of locks on a live table.",2,,,,,',
-  'WRITTEN,"What is the difference between optimistic and pessimistic locking? When would you use each?",7.5,"Version column vs SELECT ... FOR UPDATE; trade-off is contention vs retries.",3,,,,,',
-  'WRITTEN,"How would you design a rate limiter for a public REST API?",7.5,"Token bucket or sliding window, a shared store such as Redis, per-key limits.",4,,,,,',
-  'WRITTEN,"How would you make a webhook receiver safe against duplicate deliveries?",5,"Dedup on the event id, return 2xx fast, process asynchronously.",5,,,,,',
-  'WRITTEN,"Explain what happens, step by step, when a client calls an HTTPS endpoint on your service.",5,,,,,,,',
-  'MCQ,"Which HTTP method is idempotent by definition?",1,,7,POST,PATCH,PUT,CONNECT,C',
+  'WRITTEN,"Explain how you would design an idempotent order-placement API for a trading platform.",10,"Look for idempotency keys, safe retries, and exactly-once side effects.",1,,,,,,MEDIUM',
+  'WRITTEN,"Describe how you would find and fix a slow PostgreSQL query in production.",10,"Look for EXPLAIN ANALYZE, indexing, and awareness of locks on a live table.",2,,,,,,HARD',
+  'WRITTEN,"What is the difference between optimistic and pessimistic locking? When would you use each?",7.5,"Version column vs SELECT ... FOR UPDATE; trade-off is contention vs retries.",3,,,,,,MEDIUM',
+  'WRITTEN,"How would you design a rate limiter for a public REST API?",7.5,"Token bucket or sliding window, a shared store such as Redis, per-key limits.",4,,,,,,HARD',
+  'WRITTEN,"How would you make a webhook receiver safe against duplicate deliveries?",5,"Dedup on the event id, return 2xx fast, process asynchronously.",5,,,,,,EASY',
+  'WRITTEN,"Explain what happens, step by step, when a client calls an HTTPS endpoint on your service.",5,,,,,,,,',
+  'MCQ,"Which HTTP method is idempotent by definition?",1,,7,POST,PATCH,PUT,CONNECT,C,EASY',
   '',
 ].join('\n');
 export const TEXT_MIN = 10;
@@ -128,6 +130,14 @@ export function parseQuestionRows(
       if (extra) rowErrors.push({ row, field: extra, message: 'A written question has no options; set type to MCQ' });
     }
 
+    // Optional; EASY, MEDIUM or HARD (any case), blank = not set.
+    const difficultyRaw = (r.difficulty ?? '').trim().toUpperCase();
+    let difficulty: QuestionDifficulty | null = null;
+    if (difficultyRaw !== '') {
+      if ((QUESTION_DIFFICULTIES as readonly string[]).includes(difficultyRaw)) difficulty = difficultyRaw as QuestionDifficulty;
+      else rowErrors.push({ row, field: 'difficulty', message: 'Difficulty must be EASY, MEDIUM or HARD (or blank)' });
+    }
+
     const orderRaw = (r.display_order ?? '').trim();
     let displayOrder: number | null = null;
     if (orderRaw !== '') {
@@ -158,6 +168,7 @@ export function parseQuestionRows(
       correctOption,
       maxMarks: marks,
       evaluatorGuidance: guidance === '' ? null : guidance,
+      difficulty,
       displayOrder,
     });
   });

@@ -127,3 +127,14 @@ test('an unknown type is an error on type', () => {
   const r = parseQuestionRows([{ ...q('Explain idempotency in HTTP'), type: 'ESSAY' }], new Set());
   assert.deepEqual(r.errors.map((e) => e.field), ['type']);
 });
+
+// ---- difficulty (BRD 2.0) ---------------------------------------------------------
+
+test('difficulty: optional, any case; anything else is an error', () => {
+  const r = parseQuestionRows(
+    [q('Explain the CAP theorem', '5', { difficulty: 'hard' }), q('Explain eventual consistency', '5'), q('Explain database sharding', '5', { difficulty: 'tricky' })],
+    new Set(),
+  );
+  assert.deepEqual(r.valid.map((v) => v.difficulty), ['HARD', null]);
+  assert.deepEqual(r.errors.map((e) => [e.row, e.field]), [[4, 'difficulty']]);
+});

@@ -23,5 +23,7 @@ export function createResultsRouter(service: ResultsService): Router {
   r.post('/candidates/:id/decision', superAdmin, validate({ params: IdParamsSchema, body: DecisionSchema }), c.decide);
   r.get('/exports/results.xlsx', superAdmin, validate({ query: ExportQuerySchema }), c.resultsExport);
   r.get('/exports/activity.xlsx', superAdmin, validate({ query: ExportQuerySchema }), c.activityExport);
+  r.get('/exports/results.csv', superAdmin, validate({ query: ExportQuerySchema }), c.resultsCsv);
+  r.get('/exports/activity.csv', superAdmin, validate({ query: ExportQuerySchema }), c.activityCsv);
   return r;
 }
