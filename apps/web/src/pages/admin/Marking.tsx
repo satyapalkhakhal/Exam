@@ -20,6 +20,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { ReasonDialog } from '@/components/admin/ReasonDialog';
 import { ExamTimeline } from '@/components/admin/ExamTimeline';
+import { formatDuration } from '@/lib/examTimeline';
 import { AiPanel } from '@/components/admin/AiPanel';
 import { countAiUsable, fillDraftsFromAi } from '@/lib/aiEvaluation';
 import { ApiError } from '@/lib/api';
@@ -55,6 +56,11 @@ function lockHolder(e: unknown): string {
   return 'another evaluator';
 }
 
+/** Time on the question, from the exam events (BRD 2.0 question-wise response time). */
+function TimeSpent({ sec }: { sec: number | null }) {
+  return <span title="Time the candidate spent on this question">{sec === null ? 'Not opened' : `Time: ${formatDuration(sec * 1000)}`}</span>;
+}
+
 /** One MCQ, read-only: the candidate's choice against the correct answer, and the auto mark. */
 function McqReview({ q }: { q: MarkingQuestion }) {
   const right = q.selectedOption !== null && q.selectedOption === q.correctOption;
@@ -66,6 +72,9 @@ function McqReview({ q }: { q: MarkingQuestion }) {
         <Badge variant={q.selectedOption === null ? 'outline' : right ? 'default' : 'destructive'} className="shrink-0">
           {outcome} · {q.autoMarks ?? 0} / {q.maxMarks}
         </Badge>
+      </div>
+      <div className="text-xs text-muted-foreground">
+        <TimeSpent sec={q.timeSpentSec} />
       </div>
       <ul className="grid gap-1 text-sm sm:grid-cols-2">
         {q.options.map((o, i) => {
@@ -101,6 +110,7 @@ function QuestionPanel({ q, draft, readOnly, onChange, onUseAi }: { q: MarkingQu
         <h2 className="text-sm font-semibold text-foreground">Q{q.order}. <span className="whitespace-pre-wrap font-normal">{q.text}</span></h2>
         <div className="flex shrink-0 items-center gap-2">
           {q.acceptedFromAi && <Badge variant="default">Accepted from AI</Badge>}
+          <Badge variant="outline"><TimeSpent sec={q.timeSpentSec} /></Badge>
           <Badge variant="outline">{q.maxMarks} marks</Badge>
         </div>
       </div>

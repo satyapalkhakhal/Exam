@@ -840,7 +840,9 @@ test('MCQ drive: leaderboard row and results.xlsx carry the MCQ subtotal; per-qu
 
   const ws = (await workbook(await binary(agents.sa.get(`/api/admin/exports/results.xlsx?driveId=${s.driveId}`)))).worksheets[0]!;
   const h = (ws.getRow(1).values as unknown[]).slice(1);
-  assert.deepEqual(h.filter((x) => /^Q\d/.test(String(x))), ['Q3 marks', 'Q3 AI marks']);
+  assert.deepEqual(h.filter((x) => /^Q\d+ (marks|AI marks)$/.test(String(x))), ['Q3 marks', 'Q3 AI marks']);
+  // Time per question (BRD 2.0) is written for every question, MCQ included.
+  assert.deepEqual(h.filter((x) => /^Q\d+ time \(s\)$/.test(String(x))), ['Q1 time (s)', 'Q2 time (s)', 'Q3 time (s)']);
   const cell = (col: string) => ws.getRow(2).getCell(h.indexOf(col) + 1).value;
   assert.deepEqual(['Total', 'MCQ marks', 'MCQ max', 'MCQ correct', 'MCQ wrong', 'MCQ unanswered'].map(cell), [4.5, 1.5, 3, 1, 1, 0]);
 });

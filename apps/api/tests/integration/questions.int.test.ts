@@ -82,7 +82,7 @@ test('sample.csv is served as a CSV attachment', async () => {
   assert.equal(res.status, 200);
   assert.match(res.headers['content-type'] ?? '', /text\/csv/);
   assert.match(res.headers['content-disposition'] ?? '', /questions-sample\.csv/);
-  assert.match(res.text, /^type,question_text,max_marks,evaluator_guidance,display_order,option_a,option_b,option_c,option_d,correct_option\n/);
+  assert.match(res.text, /^type,question_text,max_marks,evaluator_guidance,display_order,option_a,option_b,option_c,option_d,correct_option,difficulty\n/);
 });
 
 test('import: preview then confirm inserts N rows; the same file again is 409 until forced', async () => {

@@ -1,5 +1,5 @@
 // modules/results/exports.ts
-// The two Super Admin XLSX exports, streamed with exceljs so a large role never
+// The two Super Admin exports (XLSX, or one CSV for BRD 2.0), streamed with exceljs so a large role never
 // builds the whole file in memory. Every string cell goes through csvEscape
 // (formula injection, design §13). Coordinates are never exported; location
 // flags appear as plain-language findings.
@@ -33,11 +33,68 @@ export function sheetNames(names: string[]): string[] {
   });
 }
 
-/** `results-<role>-<YYYY-MM-DD>.xlsx`, the date in India time. */
-export function exportFileName(kind: 'results' | 'activity' | 'candidates', roleName: string | null, at: Date): string {
+export type ExportFormat = 'xlsx' | 'csv';
+
+/** `results-<role>-<YYYY-MM-DD>.xlsx` (or .csv), the date in India time. */
+export function exportFileName(kind: 'results' | 'activity' | 'candidates', roleName: string | null, at: Date, format: ExportFormat = 'xlsx'): string {
   const slug = roleName ? roleName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'role' : 'all';
   const ist = new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);
-  return `${kind}-${slug}-${ist}.xlsx`;
+  return `${kind}-${slug}-${ist}.${format}`;
+}
+
+/**
+ * One CSV for all the sheets. The header is the union of the sheets' columns in
+ * first-seen order (a column a later sheet adds goes right after the one before it
+ * in that sheet), with a leading "Sheet" column when there is more than one sheet.
+ */
+export function toCsvTable(sheets: SheetSpec[]): { header: string[]; rows: Cell[][] } {
+  const header: string[] = [];
+  for (const s of sheets) {
+    let after = -1;
+    for (const c of s.columns) {
+      const at = header.indexOf(c.header);
+      if (at >= 0) after = at;
+      else header.splice(++after, 0, c.header);
+    }
+  }
+  const multi = sheets.length > 1;
+  const names = sheetNames(sheets.map((s) => s.name));
+  const rows = sheets.flatMap((s, i) => {
+    const pos = s.columns.map((c) => header.indexOf(c.header));
+    return s.rows.map((r) => {
+      const out: Cell[] = header.map(() => null);
+      r.forEach((v, k) => {
+        const at = pos[k];
+        if (at !== undefined && at >= 0) out[at] = v;
+      });
+      return multi ? [names[i]!, ...out] : out;
+    });
+  });
+  return { header: multi ? ['Sheet', ...header] : header, rows };
+}
+
+/** RFC 4180 field: formula-guarded, quoted when it holds a comma, quote or line break. Dates as ISO. */
+export function csvField(v: Cell): string {
+  if (v === null || v === undefined) return '';
+  const raw = v instanceof Date ? v.toISOString() : String(csvEscape(v));
+  return /[",\r\n]/.test(raw) ? `"${raw.replace(/"/g, '""')}"` : raw;
+}
+
+/** Writes the sheets as one UTF-8 CSV (with a BOM so Excel reads Indian names correctly). */
+export async function writeCsv(out: Writable, sheets: SheetSpec[]): Promise<void> {
+  const { header, rows } = toCsvTable(sheets);
+  const line = (cells: Cell[]) => `${cells.map(csvField).join(',')}\r\n`;
+  const write = (chunk: string) =>
+    new Promise<void>((resolve, reject) => {
+      if (out.write(chunk)) resolve();
+      else {
+        out.once('drain', resolve);
+        out.once('error', reject);
+      }
+    });
+  await write(`\uFEFF${line(header)}`);
+  for (const r of rows) await write(line(r));
+  await new Promise<void>((resolve) => out.end(resolve));
 }
 
 export async function writeWorkbook(out: Writable, sheets: SheetSpec[]): Promise<void> {

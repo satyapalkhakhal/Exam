@@ -75,6 +75,13 @@ enum QuestionType {
 
 // TEST rounds are timed exams with questions; PROJECT rounds collect a project
 // (zip and/or GitHub URL) until the drive's windowEnd.
+// Optional question difficulty (BRD 2.0 MCQ management); null = not set.
+enum QuestionDifficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
 enum RoundType {
   TEST
   PROJECT
@@ -268,6 +275,7 @@ model Question {
   normalizedTextHash String   @map("normalized_text_hash")
   maxMarks           Decimal  @map("max_marks") @db.Decimal(8, 2)
   evaluatorGuidance  String?  @map("evaluator_guidance")
+  difficulty         QuestionDifficulty?
   displayOrder       Int      @default(0) @map("display_order")
   active             Boolean  @default(true)
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)

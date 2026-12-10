@@ -6,7 +6,7 @@
 
 import { prisma } from '../../infrastructure/db/prisma.js';
 import type { Prisma } from '../../generated/prisma/client.js';
-import { driveDisplayName, type CandidateDecisionBulkResultDto, type CandidateResult, type CompositeWeights, type JobProfileType, type RoundType } from '@exam/shared';
+import { EXAM_EVENT_TYPES, driveDisplayName, type CandidateDecisionBulkResultDto, type CandidateResult, type CompositeWeights, type JobProfileType, type RoundType } from '@exam/shared';
 import { writeAudit, type AuditRecord } from '../audit/index.js';
 import { submissionSelect } from '../projects/projects.repository.js';
 
@@ -48,12 +48,13 @@ const scoredAttemptSelect = {
   questions: {
     orderBy: { order: 'asc' },
     select: {
+      id: true,
       order: true,
       typeSnapshot: true,
       maxMarksSnapshot: true,
       // MCQ: the correct index (shown order) and the candidate's pick, for the export's counts.
       correctSnapshot: true,
-      answer: { select: { selectedOption: true } },
+      answer: { select: { selectedOption: true, wordCount: true } },
       evaluation: { select: { marks: true, comment: true } },
       // Latest DONE AI score only.
       aiScores: { where: { status: 'DONE' }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 1, select: { marks: true } },
@@ -200,6 +201,28 @@ export const resultsRepository = {
       orderBy: rankOrder,
       select: scoredAttemptSelect,
     });
+  },
+
+  /**
+   * The candidate-sent exam events of the attempts (time per question), in id
+   * chunks so a large export never builds one huge IN list.
+   */
+  async questionTimeEvents(attemptIds: string[]): Promise<Map<string, { eventType: string; questionId: string | null; createdAt: Date; metadata: unknown }[]>> {
+    const out = new Map<string, { eventType: string; questionId: string | null; createdAt: Date; metadata: unknown }[]>();
+    for (let i = 0; i < attemptIds.length; i += 500) {
+      const rows = await prisma.activityLog.findMany({
+        where: { attemptId: { in: attemptIds.slice(i, i + 500) }, eventType: { in: [...EXAM_EVENT_TYPES] } },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { attemptId: true, eventType: true, questionId: true, createdAt: true, metadata: true },
+      });
+      for (const { attemptId, ...e } of rows) {
+        if (!attemptId) continue;
+        const list = out.get(attemptId) ?? [];
+        list.push(e);
+        out.set(attemptId, list);
+      }
+    }
+    return out;
   },
 
   /** Every live (not reset) attempt of the drives, for the integrity export. */

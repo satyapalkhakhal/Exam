@@ -12,7 +12,7 @@
 
 import { maskEmail } from '../../shared/utils/piiMask.js';
 import { percentageOf } from './marks.js';
-import { AI_CONCERNS, driveDisplayName, type JobProfileType } from '@exam/shared';
+import { AI_CONCERNS, driveDisplayName, eventTimeMs, questionTimesMs, toSeconds, type JobProfileType } from '@exam/shared';
 import type {
   AdminRole,
   AiAttemptSummaryDto,
@@ -229,7 +229,7 @@ export function toSubmissionView(row: SubmissionSource, viewerRole: AdminRole): 
   };
 }
 
-function toMarkingQuestion(q: MarkingQuestionSource, activity: ActivitySource[]): MarkingQuestionDto {
+function toMarkingQuestion(q: MarkingQuestionSource, activity: ActivitySource[], timeMs: Map<string, number>): MarkingQuestionDto {
   const mine = activity.filter((a) => a.questionId === q.id);
   const mcq = q.typeSnapshot === 'MCQ';
   return {
@@ -243,6 +243,7 @@ function toMarkingQuestion(q: MarkingQuestionSource, activity: ActivitySource[])
     correctOption: mcq ? (q.correctSnapshot ?? null) : null,
     autoMarks: mcq ? num(q.autoMarks ?? null) : null,
     maxMarks: num(q.maxMarksSnapshot) ?? 0,
+    timeSpentSec: toSeconds(timeMs.get(q.id)),
     evaluatorGuidance: q.question.evaluatorGuidance,
     answer: {
       text: q.answer?.text ?? '',
@@ -283,11 +284,21 @@ export function toTimeline(activity: ActivitySource[], questions: MarkingQuestio
     });
 }
 
+/** Time on each question (ms by attempt question id) from the exam events, start to submit. */
+export function attemptQuestionTimes(attempt: { startedAt: Date; submittedAt: Date | null }, activity: ActivitySource[]): Map<string, number> {
+  if (!attempt.submittedAt) return new Map();
+  return questionTimesMs(
+    activity.map((a) => ({ type: a.eventType, questionId: a.questionId, at: eventTimeMs(a.createdAt, a.metadata) })),
+    { start: attempt.startedAt.getTime(), end: attempt.submittedAt.getTime() },
+  );
+}
+
 export function toMarkingView(attempt: MarkingSource, viewerRole: AdminRole): MarkingViewDto {
+  const timeMs = attemptQuestionTimes(attempt, attempt.activity);
   return {
     ...toSubmissionView(attempt, viewerRole),
     startedAt: attempt.startedAt.toISOString(),
-    questions: [...attempt.questions].sort((a, b) => a.order - b.order).map((q) => toMarkingQuestion(q, attempt.activity)),
+    questions: [...attempt.questions].sort((a, b) => a.order - b.order).map((q) => toMarkingQuestion(q, attempt.activity, timeMs)),
     timeline: toTimeline(attempt.activity, attempt.questions),
   };
 }

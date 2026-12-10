@@ -6,7 +6,7 @@ import type { LeaderboardSort } from '@exam/shared';
 import type { NextFunction, Request, Response } from 'express';
 import { ok } from '../../shared/http.js';
 import { unauthorized } from '../../shared/errors.js';
-import { exportFileName, writeWorkbook, type SheetSpec } from './exports.js';
+import { exportFileName, writeCsv, writeWorkbook, type ExportFormat, type SheetSpec } from './exports.js';
 import type { Actor, ResultsService } from './results.service.js';
 import type { DriveFilter } from './results.repository.js';
 
@@ -24,12 +24,13 @@ const actorOf = (req: Request): Actor => {
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-async function stream(res: Response, kind: 'results' | 'activity', data: { label: string | null; sheets: SheetSpec[] }) {
+async function stream(res: Response, kind: 'results' | 'activity', data: { label: string | null; sheets: SheetSpec[] }, format: ExportFormat = 'xlsx') {
   res.status(200);
-  res.setHeader('Content-Type', XLSX);
-  res.setHeader('Content-Disposition', `attachment; filename="${exportFileName(kind, data.label, new Date())}"`);
+  res.setHeader('Content-Type', format === 'csv' ? 'text/csv; charset=utf-8' : XLSX);
+  res.setHeader('Content-Disposition', `attachment; filename="${exportFileName(kind, data.label, new Date(), format)}"`);
   res.setHeader('Cache-Control', 'no-store');
-  await writeWorkbook(res, data.sheets);
+  if (format === 'csv') await writeCsv(res, data.sheets);
+  else await writeWorkbook(res, data.sheets);
 }
 
 export function createResultsController(service: ResultsService) {
@@ -43,5 +44,7 @@ export function createResultsController(service: ResultsService) {
     dashboard: wrap(async (req, res) => ok(res, await service.dashboard(req.admin?.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'EVALUATOR'))),
     resultsExport: wrap(async (req, res) => stream(res, 'results', await service.resultsExport(req.query as DriveFilter))),
     activityExport: wrap(async (req, res) => stream(res, 'activity', await service.activityExport(req.query as DriveFilter))),
+    resultsCsv: wrap(async (req, res) => stream(res, 'results', await service.resultsExport(req.query as DriveFilter), 'csv')),
+    activityCsv: wrap(async (req, res) => stream(res, 'activity', await service.activityExport(req.query as DriveFilter), 'csv')),
   };
 }

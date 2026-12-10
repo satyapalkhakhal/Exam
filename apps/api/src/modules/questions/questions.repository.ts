@@ -205,6 +205,7 @@ export const questionsRepository: QuestionsRepository = {
           correctOption: q.correctOption,
           maxMarks: q.maxMarks,
           evaluatorGuidance: q.evaluatorGuidance,
+          difficulty: q.difficulty,
           displayOrder: base + i + 1,
           active: true,
         };

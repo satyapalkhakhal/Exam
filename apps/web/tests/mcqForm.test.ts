@@ -7,6 +7,7 @@ const base: QuestionFormValues = {
   questionText: 'Which of these is prime?',
   maxMarks: 2,
   evaluatorGuidance: '  ',
+  difficulty: '',
   options: [' 4 ', '6', ' 7', '9 '],
   correctOption: 2,
 };
@@ -17,11 +18,12 @@ test('mcqForm: payload for MCQ has 4 trimmed options and correctOption; written 
     questionText: 'Which of these is prime?',
     maxMarks: 2,
     evaluatorGuidance: null,
+    difficulty: null,
     options: ['4', '6', '7', '9'],
     correctOption: 2,
   });
-  const written = toQuestionPayload({ ...base, type: 'WRITTEN', evaluatorGuidance: ' Mentions X ' }, false);
-  assert.deepEqual(written, { type: 'WRITTEN', questionText: 'Which of these is prime?', maxMarks: 2, evaluatorGuidance: 'Mentions X' });
+  const written = toQuestionPayload({ ...base, type: 'WRITTEN', evaluatorGuidance: ' Mentions X ', difficulty: 'HARD' }, false);
+  assert.deepEqual(written, { type: 'WRITTEN', questionText: 'Which of these is prime?', maxMarks: 2, evaluatorGuidance: 'Mentions X', difficulty: 'HARD' });
   assert.ok(!('options' in written) && !('correctOption' in written));
   // Editing never sends the type (it cannot change).
   assert.ok(!('type' in toQuestionPayload(base, true)));

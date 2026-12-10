@@ -20,6 +20,7 @@ import type {
   QuestionDto,
   QuestionImportRow,
   QuestionListQuery,
+  QuestionDifficulty,
   QuestionType,
   QuestionUpdateInput,
 } from '@exam/shared';
@@ -39,6 +40,7 @@ export interface QuestionRow {
   correctOption: number | null;
   maxMarks: { toNumber(): number } | number;
   evaluatorGuidance: string | null;
+  difficulty: QuestionDifficulty | null;
   displayOrder: number;
   active: boolean;
 }
@@ -53,6 +55,7 @@ export interface NewQuestion {
   normalizedTextHash: string;
   maxMarks: number;
   evaluatorGuidance: string | null;
+  difficulty: QuestionDifficulty | null;
   displayOrder: number;
 }
 
@@ -126,6 +129,7 @@ const toDto = (r: QuestionRow): QuestionDto => ({
   correctOption: r.correctOption,
   maxMarks: typeof r.maxMarks === 'number' ? r.maxMarks : r.maxMarks.toNumber(),
   evaluatorGuidance: r.evaluatorGuidance,
+  difficulty: r.difficulty,
   displayOrder: r.displayOrder,
   active: r.active,
 });
@@ -161,6 +165,7 @@ export function createQuestionsService(repo: QuestionsRepository, deps: Question
         normalizedTextHash: hashFor({ type: input.type, text: input.questionText, options: input.options ?? [] }),
         maxMarks: input.maxMarks,
         evaluatorGuidance: input.evaluatorGuidance,
+        difficulty: input.difficulty,
         displayOrder,
       },
       (id) => ({
@@ -191,6 +196,7 @@ export function createQuestionsService(repo: QuestionsRepository, deps: Question
     }
     if (input.maxMarks !== undefined) data.maxMarks = input.maxMarks;
     if (input.evaluatorGuidance !== undefined) data.evaluatorGuidance = input.evaluatorGuidance === '' ? null : input.evaluatorGuidance;
+    if (input.difficulty !== undefined) data.difficulty = input.difficulty;
     if (input.displayOrder !== undefined) data.displayOrder = input.displayOrder;
     const row = await repo.update(id, existing.roundId, data, {
       adminId: actorId,
@@ -267,6 +273,7 @@ export function createQuestionsService(repo: QuestionsRepository, deps: Question
       correctOption: d.correctOption,
       maxMarks: d.maxMarks,
       evaluatorGuidance: d.evaluatorGuidance,
+      difficulty: d.difficulty,
       displayOrder: d.displayOrder ?? next++,
     }));
     const previewId = randomUUID();
@@ -318,6 +325,8 @@ export function createQuestionsService(repo: QuestionsRepository, deps: Question
         normalizedTextHash: hashFor({ type: r.type, text: r.questionText, options: r.options }),
         maxMarks: r.maxMarks,
         evaluatorGuidance: r.evaluatorGuidance,
+        // Previews cached before difficulty existed have no field.
+        difficulty: r.difficulty ?? null,
         displayOrder: r.displayOrder,
       })),
       errors: [...cached.errors, ...cached.duplicates],

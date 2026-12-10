@@ -20,6 +20,11 @@ const guidance = z
   .optional()
   .transform((v) => (v === undefined || v === null || v === '' ? null : v));
 
+export const QUESTION_DIFFICULTIES = ['EASY', 'MEDIUM', 'HARD'] as const;
+export type QuestionDifficulty = (typeof QUESTION_DIFFICULTIES)[number];
+export const QUESTION_DIFFICULTY_LABELS: Record<QuestionDifficulty, string> = { EASY: 'Easy', MEDIUM: 'Medium', HARD: 'Hard' };
+const difficulty = z.enum(QUESTION_DIFFICULTIES).nullable();
+
 export const QUESTION_TYPES = ['WRITTEN', 'MCQ'] as const;
 export type QuestionType = (typeof QUESTION_TYPES)[number];
 export const MCQ_OPTION_COUNT = 4;
@@ -44,6 +49,7 @@ export const QuestionCreateSchema = z
     questionText: text,
     maxMarks: marks,
     evaluatorGuidance: guidance,
+    difficulty: difficulty.optional().transform((v) => v ?? null),
     options: McqOptionsSchema.optional(),
     correctOption: correctOption.optional(),
   })
@@ -63,6 +69,7 @@ export const QuestionUpdateSchema = z
     questionText: text.optional(),
     maxMarks: marks.optional(),
     evaluatorGuidance: z.string().trim().max(5000).nullable().optional(),
+    difficulty: difficulty.optional(),
     displayOrder: z.number().int().min(0).max(100_000).optional(),
     /** MCQ only (the API refuses them on a written question). The type itself never changes. */
     options: McqOptionsSchema.optional(),
@@ -107,6 +114,7 @@ export interface QuestionDto {
   correctOption: number | null;
   maxMarks: number;
   evaluatorGuidance: string | null;
+  difficulty: QuestionDifficulty | null;
   displayOrder: number;
   active: boolean;
 }
@@ -153,6 +161,7 @@ export interface QuestionImportRow {
   correctOption: number | null;
   maxMarks: number;
   evaluatorGuidance: string | null;
+  difficulty: QuestionDifficulty | null;
   displayOrder: number;
 }
 

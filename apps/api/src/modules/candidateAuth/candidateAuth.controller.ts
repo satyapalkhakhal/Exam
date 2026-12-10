@@ -69,7 +69,7 @@ export function createCandidateAuthController(service: CandidateAuthService) {
       }
     }),
     logout: wrap(async (req, res) => {
-      await service.logout(refreshCookie(req));
+      await service.logout(refreshCookie(req), clientInfo(req));
       clearAuthCookies(res, 'candidate');
       return ok(res, { loggedOut: true });
     }),

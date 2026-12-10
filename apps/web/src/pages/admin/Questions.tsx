@@ -47,7 +47,7 @@ import {
   type Question,
 } from '@/api/admin/questions';
 import { useQueryClient } from '@tanstack/react-query';
-import { MCQ_LETTERS } from '@exam/shared';
+import { MCQ_LETTERS, QUESTION_DIFFICULTIES, QUESTION_DIFFICULTY_LABELS } from '@exam/shared';
 import { QUESTION_TYPE_LABELS, optionsSummary, questionFormSchema, toQuestionPayload, type QuestionFormValues } from '@/lib/mcqForm';
 
 const EMPTY_OPTIONS = ['', '', '', ''];
@@ -61,6 +61,7 @@ function QuestionDialog({ roundId, editing, open, onClose }: { roundId: string; 
       questionText: editing?.questionText ?? '',
       maxMarks: editing?.maxMarks ?? 10,
       evaluatorGuidance: editing?.evaluatorGuidance ?? '',
+      difficulty: editing?.difficulty ?? '',
       options: editing?.type === 'MCQ' ? [...editing.options] : [...EMPTY_OPTIONS],
       correctOption: editing?.correctOption ?? null,
     },
@@ -103,9 +104,18 @@ function QuestionDialog({ roundId, editing, open, onClose }: { roundId: string; 
               <Label htmlFor="q-text">Question</Label>
               <Textarea id="q-text" rows={6} error={errors.questionText?.message} {...register('questionText')} />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="q-marks">Max marks</Label>
-              <Input id="q-marks" type="number" step={0.5} min={0.5} max={100} error={errors.maxMarks?.message} {...register('maxMarks', { valueAsNumber: true })} />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="q-marks">Max marks</Label>
+                <Input id="q-marks" type="number" step={0.5} min={0.5} max={100} error={errors.maxMarks?.message} {...register('maxMarks', { valueAsNumber: true })} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="q-difficulty">Difficulty (optional)</Label>
+                <Select id="q-difficulty" error={errors.difficulty?.message} {...register('difficulty')}>
+                  <option value="">Not set</option>
+                  {QUESTION_DIFFICULTIES.map((d) => <option key={d} value={d}>{QUESTION_DIFFICULTY_LABELS[d]}</option>)}
+                </Select>
+              </div>
             </div>
             {type === 'MCQ' && (
               <fieldset className="space-y-2">
@@ -207,6 +217,7 @@ function SortableRow({ q, index, locked, onEdit, onToggle }: { q: Question; inde
         {q.type === 'MCQ' && <p className="text-xs text-foreground/80">{optionsSummary(q.options, q.correctOption)}</p>}
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <Badge variant={q.type === 'MCQ' ? 'secondary' : 'outline'}>{QUESTION_TYPE_LABELS[q.type]}</Badge>
+          {q.difficulty && <Badge variant="outline">{QUESTION_DIFFICULTY_LABELS[q.difficulty]}</Badge>}
           {q.maxMarks} marks{q.evaluatorGuidance ? ' · has guidance' : ''}
         </p>
       </div>
