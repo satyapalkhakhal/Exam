@@ -34,6 +34,7 @@ const CandidateDetail = lazy(() => import('@/pages/admin/CandidateDetail'));
 const Submissions = lazy(() => import('@/pages/admin/Submissions'));
 const Marking = lazy(() => import('@/pages/admin/Marking'));
 const Leaderboard = lazy(() => import('@/pages/admin/Leaderboard'));
+const Feedback = lazy(() => import('@/pages/admin/Feedback'));
 const EmailTemplates = lazy(() => import('@/pages/admin/EmailTemplates'));
 
 const { SA, DASH, SA_HOD, MARKERS } = ROLE_GROUPS;
@@ -74,6 +75,7 @@ export function App() {
               <Route path="/admin/questions" element={<Questions />} />
               <Route path="/admin/settings" element={<Roles />} />
               <Route path="/admin/leaderboard" element={<Leaderboard />} />
+              <Route path="/admin/feedback" element={<Feedback />} />
             </Route>
             <Route element={<AdminRoute roles={SA} />}>
               <Route path="/admin/candidates" element={<Candidates />} />

@@ -11,6 +11,7 @@ import { ArihantPlusBanner } from '@/components/auth/ArihantPlusBanner';
 import { CandidateSignOut } from '@/components/layout/CandidateSignOut';
 import { CandidateNavBar } from '@/components/layout/CandidateNavBar';
 import { Button } from '@/components/ui/button';
+import { FeedbackCard } from '@/components/candidate/FeedbackCard';
 import { useCandidateExam, useExamSummary } from '@/api/candidate/exam';
 import { mcqResultRows, receiptRows } from '@/lib/submissionReceipt';
 import { examPaths } from '@/lib/examSections';
@@ -73,6 +74,8 @@ export default function CandidateSubmitted() {
                 )}
               </section>
             )}
+
+            {summary.data && <FeedbackCard applicationId={applicationId} feedbackGiven={summary.data.feedbackGiven} />}
 
             <p className="text-sm text-muted-foreground">
               Your answers will be reviewed by our team, and HR will contact you about the next steps. You can close this window.
