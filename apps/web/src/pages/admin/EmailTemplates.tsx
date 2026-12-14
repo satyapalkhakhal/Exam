@@ -16,7 +16,7 @@ import { EmailDispatchTable } from '@/components/admin/EmailDispatchTable';
 import { EmailErrorNote } from '@/components/admin/EmailErrorNote';
 import { EmailPreviewFrame } from '@/components/admin/EmailPreviewFrame';
 import { NextRoundFields } from '@/components/admin/NextRoundFields';
-import { EMPTY_NEXT_ROUND, insertAtCursor, nextRoundLinkError, nextRoundPayload, placeholderText, unknownPlaceholders } from '@/lib/emailTemplates';
+import { EMPTY_NEXT_ROUND, insertAtCursor, nextRoundFor, nextRoundLinkError, nextRoundVariant, placeholderText, unknownPlaceholders } from '@/lib/emailTemplates';
 import { formatIst } from '@/lib/istTime';
 import { useDebounced } from '@/lib/useDebounced';
 
@@ -35,8 +35,9 @@ function TemplateEditor({ t }: { t: EmailTemplateDto }) {
   const allowed = t.placeholders.map((p) => p.token);
   const unknown = unknownPlaceholders(`${subject}\n${body}`, allowed);
   const dirty = subject !== t.subject || body !== t.body;
-  const nextRound = t.key === 'SHORTLISTED' ? nextRoundPayload(round) : undefined;
-  const linkBad = t.key === 'SHORTLISTED' && nextRoundLinkError(round.link) !== null;
+  const variant = nextRoundVariant(t.key);
+  const nextRound = nextRoundFor(t.key, round);
+  const linkBad = (variant === 'shortlist' || variant === 'interview') && nextRoundLinkError(round.link) !== null;
   const previewInput = useDebounced({ subject, body, nextRound }, 400);
   const preview = useEmailPreview(t.key, previewInput, !linkBad);
 
@@ -78,9 +79,9 @@ function TemplateEditor({ t }: { t: EmailTemplateDto }) {
         {unknown.length > 0 && (
           <p role="alert" className="text-sm text-destructive">Unknown placeholder{unknown.length === 1 ? '' : 's'}: {unknown.join(', ')}. Saving will be rejected.</p>
         )}
-        {t.key === 'SHORTLISTED' && (
+        {variant && (
           <div className="space-y-1">
-            <NextRoundFields idPrefix={`et-${t.key}`} value={round} onChange={setRound} />
+            <NextRoundFields idPrefix={`et-${t.key}`} value={round} onChange={setRound} variant={variant} />
             <p className="text-xs text-muted-foreground">Sample values for the preview only. They are entered when sending.</p>
           </div>
         )}
@@ -126,7 +127,7 @@ export default function EmailTemplates() {
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold text-foreground">Email templates</h1>
-      <p className="text-sm text-muted-foreground">Emails are sent manually from Candidates, the Leaderboard or a candidate's page. Nothing is sent automatically.</p>
+      <p className="text-sm text-muted-foreground">Emails are sent manually from Candidates, the Leaderboard or a candidate's page. Exam details and Interview invite go to candidates in that kind of round. Nothing is sent automatically.</p>
       <Tabs defaultValue={data[0]?.key ?? 'sent'}>
         <TabsList>
           {data.map((t) => <TabsTrigger key={t.key} value={t.key}>{t.name}</TabsTrigger>)}

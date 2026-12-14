@@ -5,7 +5,7 @@
 
 import { prisma } from '../../infrastructure/db/prisma.js';
 import { Prisma } from '../../generated/prisma/client.js';
-import { conflict } from '../../shared/errors.js';
+import { badRequest, conflict } from '../../shared/errors.js';
 import { writeAudit } from '../audit/index.js';
 import type { AdminUsersRepository } from './adminUsers.service.js';
 
@@ -19,6 +19,7 @@ const select = {
   lastLoginAt: true,
   lockedUntil: true,
   createdAt: true,
+  department: { select: { id: true, name: true } },
 } as const;
 
 const LAST_SUPER_ADMIN = 'There must be at least one active Super Admin.';
@@ -36,6 +37,11 @@ export const adminUsersRepository: AdminUsersRepository = {
     return prisma.adminUser.findUnique({ where: { id }, select });
   },
 
+  async departmentActive(id) {
+    const d = await prisma.department.findUnique({ where: { id }, select: { active: true } });
+    return d ? d.active : null;
+  },
+
   async findByEmail(email) {
     return prisma.adminUser.findUnique({ where: { email }, select });
   },
@@ -51,6 +57,7 @@ export const adminUsersRepository: AdminUsersRepository = {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         throw conflict('An admin with this email already exists.');
       }
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') throw badRequest('Department not found');
       throw err;
     }
   },

@@ -22,7 +22,7 @@ const attemptIdOf = (req: Request): string => (req.params as { attemptId: string
 
 export function createEvaluationController(service: EvaluationService) {
   return {
-    list: wrap(async (req, res) => ok(res, await service.list(req.query as never, actorOf(req).role))),
+    list: wrap(async (req, res) => ok(res, await service.list(req.query as never, actorOf(req).role, req.admin?.departmentId ?? null))),
     marking: wrap(async (req, res) => ok(res, await service.marking(attemptIdOf(req), actorOf(req).role))),
     lock: wrap(async (req, res) => ok(res, await service.lock(attemptIdOf(req), actorOf(req)))),
     unlock: wrap(async (req, res) => {

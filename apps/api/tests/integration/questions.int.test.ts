@@ -397,7 +397,7 @@ test('a PROJECT round refuses question create, import preview and copy with 409'
   await prisma.examRound.update({ where: { id: project }, data: { type: 'PROJECT' } });
   const create = await sa.post('/api/admin/questions').send({ roundId: project, questionText: 'Describe your project', maxMarks: 5, evaluatorGuidance: null });
   assert.equal(create.status, 409, JSON.stringify(create.body));
-  assert.equal(create.body.error.message, 'This is a project round; it has no questions.');
+  assert.equal(create.body.error.message, 'Project and interview rounds have no questions.');
   const prev = await preview(sa, csv(['Explain X,5,']), project);
   assert.equal(prev.status, 409);
   const copy = await sa.post(`/api/admin/rounds/${project}/questions/copy`).send({ fromRoundId: roundId });

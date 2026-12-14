@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useRoles } from '@/api/admin/roles';
 import { useCopyQuestions } from '@/api/admin/drives';
 import { ApiError } from '@/lib/api';
-import { copyResultText, roundOptions } from '@/lib/drivePicker';
+import { copyResultText, questionRoundOptions } from '@/lib/drivePicker';
 import type { CopyQuestionsResultDto } from '@exam/shared';
 
 export function CopyQuestionsDialog({ target, onClose }: { target: { roundId: string; label: string } | null; onClose: () => void }) {
@@ -21,7 +21,7 @@ export function CopyQuestionsDialog({ target, onClose }: { target: { roundId: st
   const [from, setFrom] = useState('');
   const [replace, setReplace] = useState(false);
   const [done, setDone] = useState<CopyQuestionsResultDto | null>(null);
-  const options = roundOptions(roles.data ?? []).filter((o) => o.id !== target?.roundId);
+  const options = questionRoundOptions(roles.data ?? []).filter((o) => o.id !== target?.roundId);
   const needsReplace = copy.error instanceof ApiError && copy.error.code === 'TARGET_HAS_QUESTIONS';
   const close = () => {
     setFrom('');

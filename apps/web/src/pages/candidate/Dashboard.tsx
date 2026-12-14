@@ -20,7 +20,9 @@ import { createServerClock } from '@/lib/serverClock';
 import { useCandidateAuth } from '@/stores/candidateAuth';
 import { ResumeBanner } from '@/components/resume/ResumeBanner';
 
-function ExamRow({ exam, action, note }: { exam: CandidateExamDto; action: { label: string; to: string }; note: string }) {
+const INTERVIEW_NOTE = 'Face-to-face interview — details will be sent by email';
+
+function ExamRow({ exam, action, note }: { exam: CandidateExamDto; action?: { label: string; to: string }; note: string }) {
   return (
     <li>
       <Card>
@@ -28,15 +30,17 @@ function ExamRow({ exam, action, note }: { exam: CandidateExamDto; action: { lab
           <div className="min-w-0 space-y-0.5">
             <h3 className="truncate text-base font-semibold">{examTitle(exam)}</h3>
             <p className="text-xs text-muted-foreground">
-              {exam.candidateCode} · {exam.roundType === 'PROJECT' ? 'Project' : `${exam.durationMinutes} minutes`}
+              {exam.candidateCode} · {exam.roundType === 'PROJECT' ? 'Project' : exam.roundType === 'INTERVIEW' ? 'Face-to-face interview' : `${exam.durationMinutes} minutes`}
             </p>
             <p className="text-sm text-muted-foreground">{note}</p>
           </div>
-          <Button asChild variant="outline" className="w-full sm:w-auto">
-            <Link to={action.to} aria-label={`${action.label}: ${examTitle(exam)}`}>
-              {action.label}
-            </Link>
-          </Button>
+          {action && (
+            <Button asChild variant="outline" className="w-full sm:w-auto">
+              <Link to={action.to} aria-label={`${action.label}: ${examTitle(exam)}`}>
+                {action.label}
+              </Link>
+            </Button>
+          )}
         </CardContent>
       </Card>
     </li>
@@ -102,6 +106,11 @@ export default function CandidateDashboard() {
 
         {sections && (
           <>
+            <Section title="Interview">
+              {sections.interview.map((e) => (
+                <ExamRow key={e.applicationId} exam={e} note={INTERVIEW_NOTE} />
+              ))}
+            </Section>
             <Section title="In progress">
               {sections.inProgress.map((e) => (
                 <ExamRow key={e.applicationId} exam={e} action={{ label: 'Resume', to: examPaths.detail(e.applicationId) }} note="Your timer is running." />

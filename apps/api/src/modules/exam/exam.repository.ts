@@ -431,12 +431,31 @@ export const examRepository = {
   },
 
   async loadSummary(attemptId: string) {
-    const [attempt, questionCount, answeredCount] = await Promise.all([
-      prisma.examAttempt.findUnique({ where: { id: attemptId }, select: { status: true, submitType: true, startedAt: true, submittedAt: true } }),
+    const [attempt, questionCount, answeredCount, questions] = await Promise.all([
+      prisma.examAttempt.findUnique({
+        where: { id: attemptId },
+        select: { status: true, submitType: true, startedAt: true, submittedAt: true, mcqMarks: true, mcqMaxMarks: true },
+      }),
       prisma.attemptQuestion.count({ where: { attemptId } }),
       prisma.answer.count({ where: { attemptQuestion: { attemptId }, OR: [{ wordCount: { gt: 0 } }, { selectedOption: { not: null } }] } }),
+      prisma.attemptQuestion.findMany({ where: { attemptId }, select: { typeSnapshot: true, correctSnapshot: true, answer: { select: { selectedOption: true } } } }),
     ]);
-    return attempt ? { ...attempt, questionCount, answeredCount } : null;
+    if (!attempt) return null;
+    const mcqs = questions.filter((q) => q.typeSnapshot === 'MCQ');
+    const selected = mcqs.map((q) => q.answer?.selectedOption ?? null);
+    const mcqCounts = {
+      total: mcqs.length,
+      correct: mcqs.filter((q, i) => selected[i] !== null && selected[i] === q.correctSnapshot).length,
+      unanswered: selected.filter((s) => s === null).length,
+      hasWritten: questions.some((q) => q.typeSnapshot === 'WRITTEN'),
+    };
+    const { mcqMarks, mcqMaxMarks, ...rest } = attempt;
+    return {
+      ...rest,
+      questionCount,
+      answeredCount,
+      mcq: { ...mcqCounts, marks: mcqMarks === null ? null : Number(mcqMarks), maxMarks: Number(mcqMaxMarks) },
+    };
   },
 
   async attemptQuestionIds(attemptId: string): Promise<Set<string>> {

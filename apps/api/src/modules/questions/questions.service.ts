@@ -118,7 +118,7 @@ export const previewKey = (id: string): string => `exam:import:${id}`;
 const ENTITY = 'question';
 
 const locked = () => new AppError(423, 'QUESTIONS_LOCKED', 'Questions are locked for this round. A Super Admin can unlock them.');
-const projectRound = () => conflict('This is a project round; it has no questions.');
+const projectRound = () => conflict('Project and interview rounds have no questions.');
 
 const toDto = (r: QuestionRow): QuestionDto => ({
   id: r.id,

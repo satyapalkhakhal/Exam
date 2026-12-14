@@ -65,10 +65,12 @@ export function createEvaluationService(deps: EvaluationDeps) {
   const now = deps.now ?? (() => new Date());
   const cutoffFrom = (at: Date) => new Date(at.getTime() - LOCK_TTL_MS);
 
-  async function list(q: SubmissionListQuery, role: AdminRole): Promise<Paginated<SubmissionViewDto>> {
-    // Blind marking: filtering by college would tell an Evaluator where a script comes from.
+  /** departmentId: an HOD sees only their department's submissions. */
+  async function list(q: SubmissionListQuery, role: AdminRole, departmentId: string | null = null): Promise<Paginated<SubmissionViewDto>> {
+    // Blind marking: filtering by college would tell an Evaluator (or an HOD marking) where a script comes from.
     if (role !== 'SUPER_ADMIN' && (q.driveId || q.collegeId || q.batch)) throw forbidden("Evaluators can't filter by college.");
-    const { rows, total } = await repo.listSubmissions(q, role === 'SUPER_ADMIN');
+    if (role === 'HOD' && !departmentId) return { items: [], total: 0, page: q.page, pageSize: q.pageSize };
+    const { rows, total } = await repo.listSubmissions(q, role === 'SUPER_ADMIN', role === 'HOD' ? departmentId : null);
     const flags = await deps.flagCounts(rows.map((r) => r.candidate.id));
     return {
       items: rows.map((r) => {

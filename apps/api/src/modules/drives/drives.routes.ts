@@ -3,8 +3,8 @@
 // Super Admin only, applied per route (a router-level guard would also catch
 // the other /admin routers' requests passing through) (colleges and drives are hidden from Evaluators: blind marking).
 //   /admin/colleges            GET, POST; /admin/colleges/:id PATCH
-//   /admin/roles/:id/rounds    POST (next round number)
-//   /admin/rounds/:id          PUT (duration, name, weights)
+//   /admin/roles/:id/rounds    POST (next round number)      also HOD, own department
+//   /admin/rounds/:id          PUT (duration, name, weights) also HOD, own department
 //   /admin/rounds/:id/drives   POST
 //   /admin/drives              GET (filters); /admin/drives/:id PATCH
 //   /admin/drives/:id/promote  POST (move shortlisted to round n+1, same college + batch)
@@ -22,6 +22,7 @@ import {
 } from '@exam/shared';
 import { authorize } from '../../shared/middleware/authorize.js';
 import { validate } from '../../shared/middleware/validate.js';
+import { ownDepartment, param } from '../../shared/middleware/departmentScope.js';
 import { createDrivesController } from './drives.controller.js';
 import type { DrivesService } from './drives.service.js';
 
@@ -34,8 +35,9 @@ export function createDrivesRouter(service: DrivesService): Router {
   r.get('/colleges', sa, c.listColleges);
   r.post('/colleges', sa, validate({ body: CollegeCreateSchema }), c.createCollege);
   r.patch('/colleges/:id', sa, validate({ params: IdParams, body: CollegeUpdateSchema }), c.updateCollege);
-  r.post('/roles/:id/rounds', sa, validate({ params: IdParams, body: RoundCreateSchema }), c.addRound);
-  r.put('/rounds/:id', sa, validate({ params: IdParams, body: RoundSettingsSchema }), c.updateRound);
+  const setup = authorize('SUPER_ADMIN', 'HOD');
+  r.post('/roles/:id/rounds', setup, validate({ params: IdParams, body: RoundCreateSchema }), ownDepartment('jobRole', param('id')), c.addRound);
+  r.put('/rounds/:id', setup, validate({ params: IdParams, body: RoundSettingsSchema }), ownDepartment('round', param('id')), c.updateRound);
   r.post('/rounds/:id/drives', sa, validate({ params: IdParams, body: DriveCreateSchema }), c.createDrive);
   r.get('/drives', sa, validate({ query: DriveListQuerySchema }), c.listDrives);
   r.patch('/drives/:id', sa, validate({ params: IdParams, body: DriveUpdateSchema }), c.updateDrive);

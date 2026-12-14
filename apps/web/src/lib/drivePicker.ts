@@ -3,7 +3,7 @@
 // 2026-11-10): job profile -> round -> drive (college · batch). Kept free of React
 // so they are unit-tested.
 
-import type { DriveDto, JobRoleDto } from '@exam/shared';
+import type { DriveDto, JobRoleDto, RoundType } from '@exam/shared';
 
 /** The round's drives, inactive ones only when asked (history filters). */
 export function drivesForRound(drives: DriveDto[], roundId: string, includeInactive: boolean): DriveDto[] {
@@ -20,12 +20,13 @@ export interface RoundOption {
   id: string;
   jobRoleId: string;
   label: string;
+  type: RoundType;
 }
 
 /** Every round of every job profile, in list order (job profiles as given, rounds by number). */
 export function roundOptions(roles: JobRoleDto[]): RoundOption[] {
   return roles.flatMap((r) =>
-    [...r.rounds].sort((a, b) => a.roundNumber - b.roundNumber).map((round) => ({ id: round.id, jobRoleId: r.id, label: `${jobProfileLabel(r)} · Round ${round.roundNumber}` })),
+    [...r.rounds].sort((a, b) => a.roundNumber - b.roundNumber).map((round) => ({ id: round.id, jobRoleId: r.id, label: `${jobProfileLabel(r)} · Round ${round.roundNumber}`, type: round.type })),
   );
 }
 
@@ -55,3 +56,6 @@ export function copyResultText(r: { copied: number; skippedDuplicates?: number }
   if (r.copied === 0) return 'The source round has no active questions; nothing was copied.';
   return `${r.copied} question${r.copied === 1 ? '' : 's'} copied.`;
 }
+
+/** Rounds that can hold questions: a face-to-face interview round has none. */
+export const questionRoundOptions = (roles: JobRoleDto[]): RoundOption[] => roundOptions(roles).filter((o) => o.type !== 'INTERVIEW');

@@ -14,7 +14,7 @@ import { useEmailPreview, useSendEmails, useUploadEmailAttachment } from '@/api/
 import { EmailErrorNote } from '@/components/admin/EmailErrorNote';
 import { EmailPreviewFrame } from '@/components/admin/EmailPreviewFrame';
 import { NextRoundFields } from '@/components/admin/NextRoundFields';
-import { EMPTY_NEXT_ROUND, attachmentFileError, formatFileSize, nextRoundLinkError, nextRoundPayload, skipReasonLabel } from '@/lib/emailTemplates';
+import { EMPTY_NEXT_ROUND, attachmentFileError, formatFileSize, nextRoundFor, nextRoundLinkError, nextRoundMissing, nextRoundVariant, skipReasonLabel } from '@/lib/emailTemplates';
 import { useDebounced } from '@/lib/useDebounced';
 
 const TEMPLATE_LABEL: Record<EmailTemplateKey, string> = {
@@ -22,6 +22,8 @@ const TEMPLATE_LABEL: Record<EmailTemplateKey, string> = {
   SHORTLISTED: 'Shortlisted for next round',
   REJECTED: 'Not selected',
   ASSIGNMENT: 'Round 2 assignment',
+  EXAM_DETAILS: 'Exam details (test or project round)',
+  INTERVIEW_INVITE: 'Interview invite (face-to-face)',
 };
 const ACCEPT = Object.keys(EMAIL_ATTACHMENT_TYPES).join(',');
 
@@ -47,8 +49,11 @@ export function SendEmailDialog({
   const [attachment, setAttachment] = useState<EmailAttachmentDto | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const needsFile = ATTACHMENT_TEMPLATES.includes(template);
-  const nextRound = useMemo(() => (template === 'SHORTLISTED' ? nextRoundPayload(round) : undefined), [template, round]);
-  const linkBad = template === 'SHORTLISTED' && nextRoundLinkError(round.link) !== null;
+  const variant = nextRoundVariant(template);
+  const nextRound = useMemo(() => nextRoundFor(template, round), [template, round]);
+  const linkBad = (variant === 'shortlist' || variant === 'interview') && nextRoundLinkError(round.link) !== null;
+  // An interview invite needs its date and venue before it can be sent.
+  const missing = nextRoundMissing(template, round);
   const debounced = useDebounced({ nextRound, attachmentName: needsFile ? attachment?.fileName : undefined }, 400);
   const preview = useEmailPreview(template, debounced, open && !linkBad);
   const result = send.data;
@@ -106,7 +111,10 @@ export function SendEmailDialog({
                   {(Object.keys(TEMPLATE_LABEL) as EmailTemplateKey[]).map((k) => <option key={k} value={k}>{TEMPLATE_LABEL[k]}</option>)}
                 </Select>
               </div>
-              {template === 'SHORTLISTED' && <NextRoundFields idPrefix="se" value={round} onChange={setRound} />}
+              {variant && <NextRoundFields idPrefix="se" value={round} onChange={setRound} variant={variant} />}
+              {template === 'EXAM_DETAILS' && <p className="text-xs text-muted-foreground">The window and login link come from each candidate&apos;s drive. Only candidates in a test or project round are sent this.</p>}
+              {template === 'INTERVIEW_INVITE' && <p className="text-xs text-muted-foreground">Only candidates in a face-to-face interview round are sent this.</p>}
+              {missing && <p role="status" className="text-sm text-muted-foreground">{missing}.</p>}
               {needsFile && (
                 <div className="space-y-1.5">
                   <Label htmlFor="se-file">Assignment file</Label>
@@ -147,7 +155,7 @@ export function SendEmailDialog({
                 <Button type="button" variant="outline" onClick={close}>Cancel</Button>
                 <Button
                   type="button"
-                  disabled={n === 0 || linkBad || send.isPending || (needsFile && !attachment)}
+                  disabled={n === 0 || linkBad || missing !== null || send.isPending || (needsFile && !attachment)}
                   onClick={() =>
                     send.mutate(
                       { template, candidateIds, nextRound, resend: resend || undefined, attachmentId: needsFile ? attachment?.id : undefined },

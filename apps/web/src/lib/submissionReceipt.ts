@@ -2,7 +2,7 @@
 // Why: the rows of the candidate's submission receipt (who, what, when, how many answered, and
 // whether HR selected them for the next round). Pure so it is unit tested; never marks or answers.
 
-import type { CandidateSelection, ExamSummaryDto, JobProfileType } from '@exam/shared';
+import type { CandidateSelection, ExamSummaryDto, JobProfileType, McqResultDto } from '@exam/shared';
 import { formatIst } from '@/lib/istTime';
 
 export interface ReceiptCandidate {
@@ -65,5 +65,20 @@ export function receiptRows(c: ReceiptCandidate, s: ExamSummaryDto): { label: st
     { label: 'Questions', value: `${s.answeredCount} of ${s.questionCount} answered` },
     { label: 'Candidates near you', value: nearbyLabel(c.nearbyCount) },
     { label: 'Selected for next round', value: selectionLabel(c.selectedForNextRound) },
+  ];
+}
+
+const fmtMarks = (n: number): string => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0$/, ''));
+
+/**
+ * MCQ instant result (BRD 2.0): the rows shown right after submitting when the exam has MCQs.
+ * Written answers are marked later, so the note says so when there are any.
+ */
+export function mcqResultRows(r: McqResultDto): { label: string; value: string }[] {
+  return [
+    { label: 'MCQ score', value: `${fmtMarks(r.marks)} / ${fmtMarks(r.maxMarks)} (${r.percentage}%)` },
+    { label: 'Correct', value: `${r.correct} of ${r.total}` },
+    { label: 'Wrong', value: String(r.wrong) },
+    { label: 'Not answered', value: String(r.unanswered) },
   ];
 }

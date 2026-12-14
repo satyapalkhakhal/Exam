@@ -17,6 +17,7 @@ import {
   type LeaderboardSort,
 } from '@exam/shared';
 import type {
+  AdminRole,
   CandidateDecisionBulkInput,
   CandidateDecisionBulkResultDto,
   CandidateResult,
@@ -27,7 +28,7 @@ import type {
   LeaderboardRowDto,
 } from '@exam/shared';
 import { JOB_PROFILE_TYPE_LABELS } from '@exam/shared';
-import { conflict, notFound } from '../../shared/errors.js';
+import { badRequest, conflict, forbidden, notFound } from '../../shared/errors.js';
 import { logger } from '../../infrastructure/logger/logger.js';
 import type { CandidateFlags } from '../exam/index.js';
 import { flagBreakdown, flagScore } from '../exam/index.js';
@@ -51,7 +52,14 @@ const EMAIL_QUEUE_FAILED = 'Results saved, but the emails could not be queued. U
 export interface Actor {
   id: string;
   ip: string | null;
+  /** Omitted = Super Admin. An HOD decides only their department's candidates (and sends no emails: HR does). */
+  role?: AdminRole;
+  departmentId?: string | null;
 }
+
+const scopeOf = (actor: Actor) => ({ role: actor.role ?? 'SUPER_ADMIN', departmentId: actor.departmentId ?? null });
+const HOD_DECIDES = "Only the department's HOD can qualify this candidate.";
+const OTHER_DEPARTMENT = 'This candidate belongs to another department.';
 
 const EMPTY_FLAGS: CandidateFlags = { integrity: { pasteAttempts: 0, bulkInsert: 0, tabHidden: 0, blur: 0, ipChanges: 0 }, location: [], nearbyCount: null };
 
@@ -132,9 +140,11 @@ export function createResultsService(deps: ResultsDeps) {
   /** Leaderboard's single decision, no email: the old 404/409 replies are kept. */
   async function decide(candidateId: string, input: DecisionInput, actor: Actor): Promise<{ candidateId: string; result: CandidateResult }> {
     const comment = input.comment ? input.comment : null;
-    const r = await repo.decideMany([candidateId], input.decision, actor.id, comment, decisionAudit(actor, input.decision, comment, false));
+    const r = await repo.decideMany([candidateId], input.decision, actor.id, comment, decisionAudit(actor, input.decision, comment, false), scopeOf(actor));
     const skip = r.skipped[0];
     if (skip?.reason === 'NOT_FOUND') throw notFound('Candidate not found');
+    if (skip?.reason === 'HOD_DECIDES') throw forbidden(HOD_DECIDES);
+    if (skip?.reason === 'OTHER_DEPARTMENT') throw forbidden(OTHER_DEPARTMENT);
     if (skip?.reason === 'ALREADY_DECIDED') throw conflict(`The candidate is already ${input.decision.toLowerCase()}`);
     if (skip?.reason === 'NOT_SUBMITTED') throw conflict('A decision can only be made after the project is submitted');
     if (skip) throw conflict('A decision can only be made after the evaluation is submitted');
@@ -147,9 +157,17 @@ export function createResultsService(deps: ResultsDeps) {
    * re-send. A queue failure after the commit keeps the results and is reported.
    */
   async function decideMany(input: CandidateDecisionBulkInput, actor: Actor): Promise<CandidateDecisionBulkResultDto> {
+    if (input.sendEmail && actor.role === 'HOD') throw badRequest('HR sends the candidate emails. Qualify without sending an email.');
     if (input.sendEmail && !(await deps.emailReady())) throw conflict(EMAIL_NOT_CONFIGURED, 'EMAIL_NOT_CONFIGURED');
     const comment = input.comment ? input.comment : null;
-    const { decided, skipped } = await repo.decideMany(input.candidateIds, input.decision, actor.id, comment, decisionAudit(actor, input.decision, comment, true));
+    const { decided, skipped } = await repo.decideMany(
+      input.candidateIds,
+      input.decision,
+      actor.id,
+      comment,
+      decisionAudit(actor, input.decision, comment, true),
+      scopeOf(actor),
+    );
     const result: CandidateDecisionBulkResultDto = { updated: decided.length, emailsQueued: 0, emailError: null, skipped, emailSkipped: [] };
     if (!input.sendEmail || decided.length === 0) return result;
     try {
@@ -164,6 +182,33 @@ export function createResultsService(deps: ResultsDeps) {
       result.emailError = EMAIL_QUEUE_FAILED;
     }
     return result;
+  }
+
+  /** A face-to-face interview round has no marks: rows are the drive's candidates; the HOD records the outcome. */
+  async function interviewLeaderboard(driveId: string): Promise<{ items: LeaderboardRowDto[] }> {
+    const rows = await repo.interviewLeaderboard(driveId);
+    return {
+      items: rows.map((c, i) => ({
+        rank: i + 1,
+        candidateCode: c.candidateCode,
+        ...toCandidatePii(c),
+        status: c.status,
+        result: c.result,
+        evaluated: true,
+        submittedAt: null,
+        totalMarks: 0,
+        maxMarks: 0,
+        percentage: 0,
+        mcqMarks: null,
+        mcqMaxMarks: 0,
+        questionMarks: [],
+        aiPercentage: null,
+        compositeScore: null,
+        compositeProvisional: false,
+        flagCounts: {},
+        nearbyCount: null,
+      })),
+    };
   }
 
   /** A project round has no marks: rows are its submissions, earliest first; decisions follow submission. */
@@ -198,6 +243,7 @@ export function createResultsService(deps: ResultsDeps) {
     const drive = (await repo.drives({ driveId }))[0];
     if (!drive) throw notFound('Drive not found');
     if (drive.roundType === 'PROJECT') return projectLeaderboard(driveId);
+    if (drive.roundType === 'INTERVIEW') return interviewLeaderboard(driveId);
     const rows = await repo.leaderboard(driveId, sort !== 'human');
     const weights = drive.weights;
     const flags = await deps.getFlagsBatch(rows.map((r) => r.candidate.id));

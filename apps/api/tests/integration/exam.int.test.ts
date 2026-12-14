@@ -468,6 +468,7 @@ test('GET /exam/summary after submit: receipt fields and counts only, never answ
     submittedAt: attempt.submittedAt!.toISOString(),
     questionCount: total,
     answeredCount: answered,
+    mcqResult: null,
   });
   assert.ok(!JSON.stringify(res.body).includes('after submit'), 'no answer text in the summary');
 });
@@ -826,6 +827,9 @@ test('submit auto-marks MCQs in a mixed test and leaves it for the evaluator', a
   assert.deepEqual(marks, { 'McqMixed prime?': 2, 'McqMixed even?': -0.5, 'McqMixed explain.': null });
   assert.equal(attempt.evaluation, null, 'written answers still need an evaluator');
   assert.equal(attempt.totalMarks, null);
+  // MCQ instant result: the candidate sees the MCQ score at once; written marks come later.
+  const summary = await request(app).get(`/api/candidate/exams/${who.id}/summary`).set('Cookie', cookie);
+  assert.deepEqual(summary.body.data.mcqResult, { marks: 1.5, maxMarks: 3, percentage: 50, total: 2, correct: 1, wrong: 1, unanswered: 0, hasWritten: true });
   assert.equal((await prisma.candidate.findUniqueOrThrow({ where: { id: who.id } })).status, 'SUBMITTED');
 });
 

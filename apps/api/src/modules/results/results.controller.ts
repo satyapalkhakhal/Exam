@@ -19,7 +19,7 @@ const wrap = (fn: Handler) => (req: Request, res: Response, next: NextFunction) 
 
 const actorOf = (req: Request): Actor => {
   if (!req.admin) throw unauthorized();
-  return { id: req.admin.id, ip: req.ip ?? null };
+  return { id: req.admin.id, ip: req.ip ?? null, role: req.admin.role, departmentId: req.admin.departmentId };
 };
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

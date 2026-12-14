@@ -9,7 +9,7 @@ import { conflict } from '../../shared/errors.js';
 import { writeAudit } from '../audit/index.js';
 import { nextCandidateCodes } from '../candidates/candidateCode.js';
 import { siblingEntry } from '../candidates/candidates.repository.js';
-import { driveDisplayName, type PromoteResultDto } from '@exam/shared';
+import { driveDisplayName, type PromoteResultDto, type RoundType } from '@exam/shared';
 import type { CollegeRow, DriveRow, DrivesRepository, RoundRow } from './drives.service.js';
 
 const isUnique = (err: unknown): boolean => err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
@@ -159,7 +159,7 @@ export const drivesRepository: DrivesRepository = {
     return prisma.$transaction(async (tx) => {
       if (guard) {
         // FOR UPDATE waits for any start holding the row (FOR SHARE) and then reads its lock.
-        const rows = await tx.$queryRaw<{ questions_locked: boolean; mcq_negative_marks: Prisma.Decimal; type: 'TEST' | 'PROJECT' }[]>`
+        const rows = await tx.$queryRaw<{ questions_locked: boolean; mcq_negative_marks: Prisma.Decimal; type: RoundType }[]>`
           SELECT questions_locked, mcq_negative_marks, type::text AS type FROM exam_rounds WHERE id = ${id}::uuid FOR UPDATE`;
         if (rows[0]) {
           const agg = await tx.question.aggregate({ where: { roundId: id, type: 'MCQ', active: true }, _min: { maxMarks: true } });
