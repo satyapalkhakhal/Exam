@@ -5,7 +5,8 @@
 // of when the 15 min token expires. A token issued before
 // revokeAllSessions('admin', id) (password reset, deactivation, role change,
 // logout-all) is refused, and so is one whose login family was revoked
-// (logout, refresh-token reuse). Sets req.admin = {id, role}.
+// (logout, refresh-token reuse). Sets req.admin = {id, role, departmentId}
+// (departmentId: an HOD's department, read fresh like the role; else null).
 
 import type { NextFunction, Request, Response } from 'express';
 import type { AdminRole } from '@exam/shared';
@@ -17,7 +18,7 @@ declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
     interface Request {
-      admin?: { id: string; role: AdminRole };
+      admin?: { id: string; role: AdminRole; departmentId: string | null };
     }
   }
 }
@@ -39,7 +40,7 @@ export function authenticateAdmin(req: Request, _res: Response, next: NextFuncti
     .then(() => adminAuthRepository.findById(payload.sub))
     .then((admin) => {
       if (!admin || !admin.active) throw unauthorized();
-      req.admin = { id: admin.id, role: admin.role };
+      req.admin = { id: admin.id, role: admin.role, departmentId: admin.department?.id ?? null };
       next();
     })
     .catch(next);

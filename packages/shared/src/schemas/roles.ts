@@ -12,6 +12,8 @@ export const JobRoleCreateSchema = z.object({
   name: roleName,
   type: z.enum(JOB_PROFILE_TYPES).default('PLACEMENT'),
   refApplicantCount: refCount.optional(),
+  /** Super Admin: optional. An HOD's job profile always goes to their own department (this is ignored). */
+  departmentId: z.string().uuid().optional(),
 });
 export type JobRoleCreateInput = z.infer<typeof JobRoleCreateSchema>;
 
@@ -21,6 +23,8 @@ export const JobRoleUpdateSchema = z
     type: z.enum(JOB_PROFILE_TYPES).optional(),
     refApplicantCount: refCount.optional(),
     active: z.boolean().optional(),
+    /** Super Admin only; null removes the department. */
+    departmentId: z.string().uuid().nullable().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'Nothing to update' });
 export type JobRoleUpdateInput = z.infer<typeof JobRoleUpdateSchema>;
@@ -31,6 +35,8 @@ export interface JobRoleDto {
   type: JobProfileType;
   refApplicantCount: number;
   active: boolean;
+  /** null = no department: the Super Admin qualifies its candidates. Otherwise only the department's HOD does. */
+  department: { id: string; name: string } | null;
   /** Round 1 first. Evaluators get rounds without drives. */
   rounds: RoundDto[];
   counts: { candidates: number };

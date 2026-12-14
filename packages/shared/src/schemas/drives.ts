@@ -46,7 +46,8 @@ export interface CollegeDto {
 
 const roundName = z.string().trim().max(60).nullable().optional();
 
-const roundType = z.enum([RoundType.TEST, RoundType.PROJECT]);
+const roundType = z.enum([RoundType.TEST, RoundType.PROJECT, RoundType.INTERVIEW]);
+export const ROUND_TYPE_LABELS: Record<RoundType, string> = { TEST: 'Online test', PROJECT: 'Project', INTERVIEW: 'Face-to-face interview' };
 export const RoundCreateSchema = z.object({ name: roundName, type: roundType.optional() });
 export type RoundCreateInput = z.infer<typeof RoundCreateSchema>;
 

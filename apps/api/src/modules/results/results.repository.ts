@@ -6,7 +6,7 @@
 
 import { prisma } from '../../infrastructure/db/prisma.js';
 import type { Prisma } from '../../generated/prisma/client.js';
-import { EXAM_EVENT_TYPES, driveDisplayName, type CandidateDecisionBulkResultDto, type CandidateResult, type CompositeWeights, type JobProfileType, type RoundType } from '@exam/shared';
+import { EXAM_EVENT_TYPES, driveDisplayName, type AdminRole, type CandidateDecisionBulkResultDto, type CandidateResult, type CompositeWeights, type JobProfileType, type RoundType } from '@exam/shared';
 import { writeAudit, type AuditRecord } from '../audit/index.js';
 import { submissionSelect } from '../projects/projects.repository.js';
 
@@ -194,6 +194,11 @@ export const resultsRepository = {
     });
   },
 
+  /** An interview round has no attempts: rows are the drive's candidates, by candidate code. */
+  interviewLeaderboard(driveId: string) {
+    return prisma.candidate.findMany({ where: { driveId }, orderBy: [{ candidateCode: 'asc' }], select: candidateSelect });
+  },
+
   /** Every submitted attempt of the drives, ranked like the leaderboard (unevaluated last). */
   submittedAttempts(driveIds: string[]) {
     return prisma.examAttempt.findMany({
@@ -252,13 +257,20 @@ export const resultsRepository = {
     byAdminId: string,
     comment: string | null,
     audit: (candidateId: string, from: CandidateResult | null) => AuditRecord,
+    /**
+     * Who may decide (BRD 2.0 HOD module): a job profile with a department is decided only by
+     * that department's HOD (else HOD_DECIDES); an HOD may decide nothing outside it (OTHER_DEPARTMENT).
+     */
+    scope: { role: AdminRole; departmentId: string | null } = { role: 'SUPER_ADMIN', departmentId: null },
   ): Promise<{ decided: string[]; skipped: CandidateDecisionBulkResultDto['skipped'] }> {
     return prisma.$transaction(
       async (tx) => {
         // A TEST round is decidable once its evaluation is submitted; a PROJECT round once
-        // the project is submitted (no marks this phase, design §7.3).
-        const rows = await tx.$queryRaw<{ id: string; status: CandidateStatusValue; result: CandidateResult | null; candidate_code: string; full_name: string; evaluated: boolean; is_project: boolean; project_submitted: boolean }[]>`
+        // the project is submitted (no marks this phase, design §7.3); an INTERVIEW round at any time.
+        const rows = await tx.$queryRaw<{ id: string; status: CandidateStatusValue; result: CandidateResult | null; candidate_code: string; full_name: string; evaluated: boolean; is_project: boolean; is_interview: boolean; department_id: string | null; project_submitted: boolean }[]>`
           SELECT c.id::text, c.status::text AS status, c.result::text AS result, c.candidate_code, c.full_name,
+                 (r.type::text = 'INTERVIEW') AS is_interview,
+                 (SELECT j.department_id::text FROM job_roles j WHERE j.id = c.job_role_id) AS department_id,
                  EXISTS (
                    SELECT 1 FROM exam_attempts a JOIN attempt_evaluations e ON e.attempt_id = a.id AND e.status = 'SUBMITTED'
                    WHERE a.candidate_id = c.id AND a.status IN ('SUBMITTED', 'AUTO_SUBMITTED')
@@ -277,7 +289,23 @@ export const resultsRepository = {
             skipped.push({ candidateId: id, candidateCode: null, fullName: null, reason: 'NOT_FOUND' });
             continue;
           }
-          const reason = c.is_project
+          const access =
+            c.department_id === null
+              ? scope.role === 'HOD'
+                ? 'OTHER_DEPARTMENT'
+                : null
+              : scope.role !== 'HOD'
+                ? 'HOD_DECIDES'
+                : c.department_id !== scope.departmentId
+                  ? 'OTHER_DEPARTMENT'
+                  : null;
+          const reason = access
+            ? access
+            : c.is_interview
+            ? c.result === decision
+              ? 'ALREADY_DECIDED'
+              : null
+            : c.is_project
             ? !c.project_submitted
               ? 'NOT_SUBMITTED'
               : c.result === decision

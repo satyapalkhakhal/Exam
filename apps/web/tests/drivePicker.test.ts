@@ -9,7 +9,7 @@ const drive = (over: Partial<DriveDto>): DriveDto => ({
   windowStart: null, windowEnd: null, isOpen: false, instructions: '', active: true, counts: { candidates: 0, started: 0 }, ...over,
 });
 const role = (over: Partial<JobRoleDto>): JobRoleDto => ({
-  id: 'j1', name: 'Quant Analyst', type: 'PLACEMENT', refApplicantCount: 0, active: true, counts: { candidates: 0 }, rounds: [], ...over,
+  id: 'j1', name: 'Quant Analyst', type: 'PLACEMENT', refApplicantCount: 0, active: true, department: null, counts: { candidates: 0 }, rounds: [], ...over,
 });
 const round = (id: string, n: number, drives: DriveDto[] = []) => ({
   id, roundNumber: n, name: null, type: 'TEST' as const, durationMinutes: 60, questionsLocked: false, mcqNegativeMarks: 0, weights: { exam: 70, x: 10, xii: 10, cpi: 10 }, counts: { questions: 0 }, drives,
@@ -32,9 +32,9 @@ test('roundOptions labels every round, with the internship type', () => {
     role({ id: 'j2', name: 'Quant Analyst', type: 'INTERNSHIP', rounds: [round('r3', 1)] }),
   ];
   assert.deepEqual(roundOptions(roles), [
-    { id: 'r1', jobRoleId: 'j1', label: 'Quant Analyst · Round 1' },
-    { id: 'r2', jobRoleId: 'j1', label: 'Quant Analyst · Round 2' },
-    { id: 'r3', jobRoleId: 'j2', label: 'Quant Analyst (Internship) · Round 1' },
+    { id: 'r1', jobRoleId: 'j1', label: 'Quant Analyst · Round 1', type: 'TEST' },
+    { id: 'r2', jobRoleId: 'j1', label: 'Quant Analyst · Round 2', type: 'TEST' },
+    { id: 'r3', jobRoleId: 'j2', label: 'Quant Analyst (Internship) · Round 1', type: 'TEST' },
   ]);
 });
 
@@ -56,4 +56,11 @@ test('copyResultText says how many questions were copied', async () => {
   assert.equal(copyResultText({ copied: 1, skippedDuplicates: 0 }), '1 question copied.');
   assert.equal(copyResultText({ copied: 12, skippedDuplicates: 0 }), '12 questions copied.');
   assert.equal(copyResultText({ copied: 0, skippedDuplicates: 0 }), 'The source round has no active questions; nothing was copied.');
+});
+
+test('questionRoundOptions leaves out face-to-face interview rounds', async () => {
+  const { questionRoundOptions } = await import('../src/lib/drivePicker.js');
+  const round = (id: string, roundNumber: number, type: 'TEST' | 'INTERVIEW') => ({ id, roundNumber, type, drives: [] });
+  const roles = [{ id: 'r', name: 'Quant', type: 'PLACEMENT', rounds: [round('a', 1, 'TEST'), round('b', 3, 'INTERVIEW')] }] as never;
+  assert.deepEqual(questionRoundOptions(roles).map((o) => o.id), ['a']);
 });

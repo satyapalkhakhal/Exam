@@ -8,6 +8,7 @@ import { Router } from 'express';
 import { adminAuthService, createAdminAuthRouter } from './modules/adminAuth/index.js';
 import { adminUsersService, createAdminUsersRouter } from './modules/adminUsers/index.js';
 import { createJobRolesRouter, jobRoles } from './modules/jobRoles/index.js';
+import { createDepartmentsRouter, departments } from './modules/departments/index.js';
 import { createDrivesRouter, drives } from './modules/drives/index.js';
 import { createQuestionsRouter, createRoundQuestionsRouter, questions } from './modules/questions/index.js';
 import { candidates, createCandidatesRouter } from './modules/candidates/index.js';
@@ -46,10 +47,12 @@ router.use('/admin/integrations', ...superAdminOnly, createIntegrationsRouter(in
 router.use('/admin/ai-evaluations', ...superAdminOnly, createAiEvaluationRouter(aiEvaluation));
 router.use('/admin/email-templates', ...superAdminOnly, createEmailTemplatesRouter(emails));
 router.use('/admin/emails', ...superAdminOnly, createEmailsRouter(emails));
+router.use('/admin/departments', authenticateAdmin, createDepartmentsRouter(departments));
 router.use('/admin/roles', authenticateAdmin, createJobRolesRouter(jobRoles));
 router.use('/admin/rounds', authenticateAdmin, createRoundQuestionsRouter(questions));
 router.use('/admin/questions', authenticateAdmin, createQuestionsRouter(questions));
-router.use('/admin/candidates', ...superAdminOnly, createCandidatesRouter(candidates));
+// Per-route Super Admin guard inside: /admin/candidates/:id/decision (results router) is also open to HODs.
+router.use('/admin/candidates', authenticateAdmin, createCandidatesRouter(candidates));
 router.use('/admin/candidates', authenticateAdmin, createAdminResumeRouter(resumes));
 router.use('/admin/candidates', authenticateAdmin, createAdminProjectRouter(projects));
 router.use('/admin/submissions', authenticateAdmin, createEvaluationRouter(evaluation));

@@ -33,7 +33,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useRoles } from '@/api/admin/roles';
 import { CopyQuestionsDialog } from '@/components/admin/CopyQuestionsDialog';
-import { roundOptions } from '@/lib/drivePicker';
+import { questionRoundOptions } from '@/lib/drivePicker';
 import {
   QUESTION_SAMPLE_URL,
   QUESTION_TEMPLATE_URL,
@@ -231,7 +231,7 @@ function SortableRow({ q, index, locked, onEdit, onToggle }: { q: Question; inde
 
 export default function Questions() {
   const roles = useRoles();
-  const options = roundOptions(roles.data ?? []);
+  const options = questionRoundOptions(roles.data ?? []);
   const [roundId, setRoundId] = useState('');
   const effectiveRoundId = roundId || options[0]?.id || '';
   const option = options.find((o) => o.id === effectiveRoundId);

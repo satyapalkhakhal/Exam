@@ -23,6 +23,15 @@ export const EMAIL_TEMPLATE_META: Record<EmailTemplateKey, { name: string; descr
     description:
       'Sends a shortlisted candidate their Round 2 project assignment. Works for any role: you attach the role\'s assignment file (PDF, Word, Excel, PowerPoint or ZIP, up to 5 MB) when sending.',
   },
+  EXAM_DETAILS: {
+    name: 'Exam details',
+    description:
+      'Sends a candidate the details of the online round they are now in (after the HOD qualified them and HR moved them to the next round): the window, duration and exam portal link come from their drive.',
+  },
+  INTERVIEW_INVITE: {
+    name: 'Interview invite',
+    description: 'Invites a candidate in a face-to-face interview round. You enter the date, time and venue when sending.',
+  },
 };
 
 const PLACEHOLDER_DESCRIPTIONS: Record<string, string> = {
@@ -37,6 +46,11 @@ const PLACEHOLDER_DESCRIPTIONS: Record<string, string> = {
   roundName: 'Name of the next round (or "next round")',
   scheduledAt: 'Date and time of the next round (IST)',
   confirmBy: 'Confirmation deadline (IST)',
+  startsAt: 'When the exam window opens (IST)',
+  endsAt: 'When the exam window closes (IST)',
+  durationMinutes: 'Exam duration in minutes',
+  loginLink: 'Exam portal login link',
+  venue: 'Interview venue',
 };
 
 export const placeholderDocs = (key: EmailTemplateKey): { token: string; description: string }[] =>

@@ -16,12 +16,8 @@ import { EmailErrorNote } from '@/components/admin/EmailErrorNote';
 import { EmailPreviewFrame } from '@/components/admin/EmailPreviewFrame';
 import { NextRoundFields } from '@/components/admin/NextRoundFields';
 import { EMPTY_NEXT_ROUND, decisionSkipLabel, decisionTitle, nextRoundLinkError, nextRoundPayload, skipReasonLabel } from '@/lib/emailTemplates';
+import { decisionWords } from '@/lib/decisionRules';
 import { useDebounced } from '@/lib/useDebounced';
-
-const VERB: Record<CandidateResult, { title: string; done: string }> = {
-  SHORTLISTED: { title: 'Shortlist', done: 'shortlisted' },
-  REJECTED: { title: 'Reject', done: 'rejected' },
-};
 
 
 export function DecisionDialog({
@@ -29,6 +25,8 @@ export function DecisionDialog({
   decision,
   candidateIds,
   driveCount = 1,
+  canEmail = true,
+  interview = false,
   onClose,
   onDone,
 }: {
@@ -38,13 +36,18 @@ export function DecisionDialog({
   /** Distinct job profiles in the selection; a line warns when it is more than one. */
   /** Distinct drives in the selection; above 1 the dialog warns (results are usually decided per drive). */
   driveCount?: number;
+  /** An HOD cannot send emails (the API refuses it): the option is hidden and sendEmail is false. */
+  canEmail?: boolean;
+  /** Face-to-face interview round: the actions read Selected / Rejected and no evaluation is needed. */
+  interview?: boolean;
   onClose: () => void;
   /** Called after a successful decision so the page can clear its selection. */
   onDone?: () => void;
 }) {
   const decide = useBulkDecision();
   const [comment, setComment] = useState('');
-  const [sendEmail, setSendEmail] = useState(true);
+  const [wantEmail, setSendEmail] = useState(true);
+  const sendEmail = canEmail && wantEmail;
   const [round, setRound] = useState(EMPTY_NEXT_ROUND);
   // How many were submitted: onDone clears the page selection while the summary is still open.
   const [submitted, setSubmitted] = useState(0);
@@ -55,7 +58,7 @@ export function DecisionDialog({
   const preview = useEmailPreview(decision, debounced, open && sendEmail && !linkBad);
   const result = decide.data;
   const n = candidateIds.length;
-  const verb = VERB[decision];
+  const verb = decisionWords(decision, interview);
 
   const close = () => {
     decide.reset();
@@ -77,11 +80,13 @@ export function DecisionDialog({
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
       <DialogContent className="max-w-3xl">
         <DialogHeader>
-          <DialogTitle>{decisionTitle(decision, result ? submitted : n)}</DialogTitle>
+          <DialogTitle>{decisionTitle(decision, result ? submitted : n, interview)}</DialogTitle>
           <DialogDescription>
             {result
               ? 'Done. The list shows the new results.'
-              : 'Only evaluated candidates can be decided; the others are skipped and listed afterwards.'}
+              : interview
+                ? 'Records the interview outcome. Anyone who cannot be changed is skipped and listed afterwards.'
+                : 'Only evaluated candidates can be decided; the others are skipped and listed afterwards.'}
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-6">
@@ -110,10 +115,12 @@ export function DecisionDialog({
                 <Label htmlFor="dd-comment">Comment (optional)</Label>
                 <Textarea id="dd-comment" value={comment} maxLength={500} rows={2} onChange={(e) => setComment(e.target.value)} />
               </div>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" className="h-4 w-4 accent-primary" checked={sendEmail} onChange={(e) => setSendEmail(e.target.checked)} />
-                Also send the email
-              </label>
+              {canEmail && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" className="h-4 w-4 accent-primary" checked={wantEmail} onChange={(e) => setSendEmail(e.target.checked)} />
+                  Also send the email
+                </label>
+              )}
               {sendEmail && (
                 <>
                   {shortlist && <NextRoundFields idPrefix="dd" value={round} onChange={setRound} />}
@@ -143,7 +150,7 @@ export function DecisionDialog({
                   disabled={n === 0 || linkBad || decide.isPending}
                   onClick={submit}
                 >
-                  {decide.isPending ? 'Saving…' : `${verb.title} ${n}`}
+                  {decide.isPending ? 'Saving…' : `${verb.verb} ${n}`}
                 </Button>
               </>
             )}

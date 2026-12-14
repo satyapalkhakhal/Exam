@@ -113,6 +113,8 @@ export default function CandidateExamDetail() {
   if (!candidate) return null;
   // A project round has its own page (no timer, no Start).
   if (exam?.roundType === 'PROJECT') return <Navigate to={examPaths.project(applicationId)} replace />;
+  // A face-to-face interview has nothing to start online: back to the list, which says so.
+  if (exam?.roundType === 'INTERVIEW') return <Navigate to="/dashboard" replace />;
   if (detail.error instanceof ApiError && (detail.error.code === 'NOT_FOUND' || detail.error.status === 404)) {
     return <Navigate to="/dashboard" replace />;
   }

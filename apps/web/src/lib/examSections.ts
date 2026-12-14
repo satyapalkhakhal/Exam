@@ -10,6 +10,8 @@ export interface ExamSections {
   upcoming: CandidateExamDto[];
   closed: CandidateExamDto[];
   completed: CandidateExamDto[];
+  /** Face-to-face interview rounds: nothing to start online; HR sends the details by email. */
+  interview: CandidateExamDto[];
 }
 
 /** Availability of an exam not yet started, judged at `nowMs` (the server clock, not the device's). */
@@ -18,8 +20,12 @@ export function availabilityOf(exam: CandidateExamDto, nowMs: number): ExamAvail
 }
 
 export function groupExams(exams: CandidateExamDto[], nowMs: number): ExamSections {
-  const out: ExamSections = { inProgress: [], available: [], upcoming: [], closed: [], completed: [] };
+  const out: ExamSections = { inProgress: [], available: [], upcoming: [], closed: [], completed: [], interview: [] };
   for (const e of exams) {
+    if (e.roundType === 'INTERVIEW') {
+      out.interview.push(e);
+      continue;
+    }
     if (e.roundType === 'PROJECT') {
       out[projectSection(e, nowMs)].push(e);
       continue;

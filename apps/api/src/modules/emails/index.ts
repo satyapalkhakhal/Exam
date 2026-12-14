@@ -26,6 +26,7 @@ export const emails = createEmailsService({
   sendEmail,
   enqueue: enqueueEmails,
   newBatchId: () => crypto.randomUUID(),
+  loginUrl: `${env.PUBLIC_WEB_URL.replace(/\/+$/, '')}/login`,
 });
 
 export const emailDispatchProcessor = createDispatchProcessor({

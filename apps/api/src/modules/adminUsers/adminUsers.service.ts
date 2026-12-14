@@ -9,7 +9,7 @@
 // re-activation never revives an old session.
 
 import type { AdminRole, AdminUserCreateInput, AdminUserUpdateInput, Paginated } from '@exam/shared';
-import { conflict, notFound } from '../../shared/errors.js';
+import { badRequest, conflict, notFound } from '../../shared/errors.js';
 import type { AuditRecord } from '../audit/index.js';
 
 export interface AdminUserRow {
@@ -22,12 +22,15 @@ export interface AdminUserRow {
   lastLoginAt: Date | null;
   lockedUntil: Date | null;
   createdAt: Date;
+  department: { id: string; name: string } | null;
 }
 
 export interface AdminUserChanges {
   name?: string;
   mobile?: string | null;
   role?: AdminRole;
+  /** Set with an HOD role; null when the role leaves HOD. */
+  departmentId?: string | null;
   active?: boolean;
   passwordHash?: string;
   failedLoginCount?: number;
@@ -38,8 +41,10 @@ export interface AdminUsersRepository {
   list(skip: number, take: number): Promise<{ items: AdminUserRow[]; total: number }>;
   findById(id: string): Promise<AdminUserRow | null>;
   findByEmail(email: string): Promise<AdminUserRow | null>;
+  /** null = no such department. */
+  departmentActive(id: string): Promise<boolean | null>;
   /** Throws CONFLICT when the email is taken. */
-  create(data: { name: string; email: string; mobile: string; role: AdminRole; passwordHash: string }, audit: (id: string) => AuditRecord): Promise<AdminUserRow>;
+  create(data: { name: string; email: string; mobile: string; role: AdminRole; departmentId: string | null; passwordHash: string }, audit: (id: string) => AuditRecord): Promise<AdminUserRow>;
   /** With keepAnotherSuperAdmin, throws CONFLICT unless another active Super Admin remains. */
   update(id: string, data: AdminUserChanges, opts: { keepAnotherSuperAdmin: boolean }, audit: AuditRecord): Promise<AdminUserRow>;
 }
@@ -54,19 +59,29 @@ export const ADMIN_USERS_PAGE_SIZE = 20;
 const ENTITY = 'admin_user';
 
 export function createAdminUsersService(deps: AdminUsersDeps) {
+  /** An HOD needs an existing, active department. */
+  async function checkDepartment(id: string): Promise<void> {
+    const active = await deps.repo.departmentActive(id);
+    if (active === null) throw badRequest('Department not found');
+    if (!active) throw badRequest('This department is inactive. Activate it first.');
+  }
+
   async function list(page: number): Promise<Paginated<AdminUserRow>> {
     const { items, total } = await deps.repo.list((page - 1) * ADMIN_USERS_PAGE_SIZE, ADMIN_USERS_PAGE_SIZE);
     return { items, total, page, pageSize: ADMIN_USERS_PAGE_SIZE };
   }
 
   async function create(input: AdminUserCreateInput, actorId: string, ip: string | null): Promise<AdminUserRow> {
+    const departmentId = input.role === 'HOD' ? (input.departmentId ?? null) : null;
+    if (input.role === 'HOD' && !departmentId) throw badRequest("Choose the HOD's department");
+    if (departmentId) await checkDepartment(departmentId);
     const passwordHash = await deps.hashPassword(input.password);
-    return deps.repo.create({ name: input.name, email: input.email, mobile: input.mobile, role: input.role, passwordHash }, (id) => ({
+    return deps.repo.create({ name: input.name, email: input.email, mobile: input.mobile, role: input.role, departmentId, passwordHash }, (id) => ({
       adminId: actorId,
       action: 'ADMIN_USER_CREATED',
       entity: ENTITY,
       entityId: id,
-      metadata: { role: input.role },
+      metadata: { role: input.role, ...(departmentId ? { departmentId } : {}) },
       ip,
     }));
   }
@@ -81,6 +96,18 @@ export function createAdminUsersService(deps: AdminUsersDeps) {
     if (input.mobile !== undefined) data.mobile = input.mobile;
     if (input.role !== undefined) data.role = input.role;
     if (input.active !== undefined) data.active = input.active;
+    // The department follows the role: an HOD keeps (or gets) one, any other role has none.
+    const role = input.role ?? target.role;
+    if (role === 'HOD') {
+      const departmentId = input.departmentId ?? target.department?.id;
+      if (!departmentId) throw badRequest("Choose the HOD's department");
+      if (departmentId !== target.department?.id) {
+        await checkDepartment(departmentId);
+        data.departmentId = departmentId;
+      }
+    } else if (target.department) {
+      data.departmentId = null;
+    }
     if (input.password !== undefined) {
       data.passwordHash = await deps.hashPassword(input.password);
       data.failedLoginCount = 0;
@@ -88,12 +115,13 @@ export function createAdminUsersService(deps: AdminUsersDeps) {
     }
 
     const losesSuperAdmin =
-      target.role === 'SUPER_ADMIN' && target.active && (input.role === 'EVALUATOR' || input.active === false);
+      target.role === 'SUPER_ADMIN' && target.active && ((input.role !== undefined && input.role !== 'SUPER_ADMIN') || input.active === false);
 
     const evict =
       input.password !== undefined ||
       input.active === false ||
-      (input.role !== undefined && input.role !== target.role);
+      (input.role !== undefined && input.role !== target.role) ||
+      data.departmentId !== undefined;
 
     const row = await deps.repo.update(id, data, { keepAnotherSuperAdmin: losesSuperAdmin }, {
       adminId: actorId,
@@ -104,6 +132,7 @@ export function createAdminUsersService(deps: AdminUsersDeps) {
         fields: Object.keys(input).filter((k) => input[k as keyof AdminUserUpdateInput] !== undefined),
         ...(input.role !== undefined ? { role: input.role } : {}),
         ...(input.active !== undefined ? { active: input.active } : {}),
+        ...(data.departmentId !== undefined ? { departmentId: data.departmentId } : {}),
         passwordReset: input.password !== undefined,
       },
       ip,

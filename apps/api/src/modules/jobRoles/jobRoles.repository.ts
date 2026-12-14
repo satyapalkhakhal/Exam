@@ -5,7 +5,7 @@
 
 import { prisma } from '../../infrastructure/db/prisma.js';
 import { Prisma } from '../../generated/prisma/client.js';
-import { conflict } from '../../shared/errors.js';
+import { badRequest, conflict } from '../../shared/errors.js';
 import { writeAudit } from '../audit/index.js';
 import { toRoundRow } from '../drives/drives.repository.js';
 import type { JobRoleRow, JobRolesRepository } from './jobRoles.service.js';
@@ -13,6 +13,7 @@ import type { JobRoleRow, JobRolesRepository } from './jobRoles.service.js';
 const include = {
   rounds: { include: { _count: { select: { questions: true } } }, orderBy: { roundNumber: 'asc' } },
   _count: { select: { candidates: true } },
+  department: { select: { id: true, name: true } },
 } as const;
 type Record_ = Prisma.JobRoleGetPayload<{ include: typeof include }>;
 
@@ -22,17 +23,20 @@ const toRow = (r: Record_): JobRoleRow => ({
   type: r.type,
   refApplicantCount: r.refApplicantCount,
   active: r.active,
+  department: r.department,
   rounds: r.rounds.map(toRoundRow),
   candidateCount: r._count.candidates,
 });
 
 const NAME_TAKEN = 'A job profile with this name and type already exists.';
+const DEPARTMENT_MISSING = 'Department not found';
+const isMissingFk = (err: unknown): boolean => err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003';
 const isUnique = (err: unknown): boolean =>
   err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
 
 export const jobRolesRepository: JobRolesRepository = {
-  async list() {
-    const rows = await prisma.jobRole.findMany({ include, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+  async list(departmentId) {
+    const rows = await prisma.jobRole.findMany({ where: departmentId ? { departmentId } : {}, include, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
     return rows.map(toRow);
   },
 
@@ -50,8 +54,14 @@ export const jobRolesRepository: JobRolesRepository = {
       });
     } catch (err) {
       if (isUnique(err)) throw conflict(NAME_TAKEN);
+      if (isMissingFk(err)) throw badRequest(DEPARTMENT_MISSING);
       throw err;
     }
+  },
+
+  async departmentActive(id) {
+    const d = await prisma.department.findUnique({ where: { id }, select: { active: true } });
+    return d ? d.active : null;
   },
 
   async update(id, data, audit) {
@@ -63,6 +73,7 @@ export const jobRolesRepository: JobRolesRepository = {
       });
     } catch (err) {
       if (isUnique(err)) throw conflict(NAME_TAKEN);
+      if (isMissingFk(err)) throw badRequest(DEPARTMENT_MISSING);
       throw err;
     }
   },

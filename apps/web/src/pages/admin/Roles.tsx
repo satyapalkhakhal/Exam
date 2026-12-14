@@ -1,5 +1,5 @@
 // src/pages/admin/Roles.tsx
-// Why: Super Admin sets up hiring (spec 2026-11-10): job profiles (Placement or
+// Why: Super Admin (and, for their own department, the HOD) sets up hiring (spec 2026-11-10): job profiles (Placement or
 // Internship) -> rounds (duration, score weights, question lock; the question
 // bank is shared by every college) -> drives (one college + batch: window, open
 // switch, instructions). A deactivated job profile or drive keeps its
@@ -7,13 +7,16 @@
 // Each job profile is a collapsed one-line summary (rounds, drives, open now,
 // candidates) until opened, so the page reads as a list; which ones are open is
 // remembered per viewer in localStorage (a convenience only).
+// An HOD sees only their department's job profiles and edits profiles and rounds; colleges,
+// drives and activation stay with HR, so the drives are listed read-only with a leaderboard link.
 
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Lock } from 'lucide-react';
-import { examAvailability, JOB_PROFILE_TYPES, JOB_PROFILE_TYPE_LABELS, type DriveDto, type ExamAvailability, type JobProfileType, type RoundDto, type RoundType } from '@exam/shared';
+import { AdminRole, ROUND_TYPE_LABELS, examAvailability, JOB_PROFILE_TYPES, JOB_PROFILE_TYPE_LABELS, type DriveDto, type ExamAvailability, type JobProfileType, type RoundDto, type RoundType } from '@exam/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,6 +28,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DriveFormDialog } from '@/components/admin/DriveFormDialog';
 import { CopyQuestionsDialog } from '@/components/admin/CopyQuestionsDialog';
 import { useRoles, useSaveRole, type JobRole } from '@/api/admin/roles';
+import { useDepartments } from '@/api/admin/departments';
+import { useAdminAuth } from '@/stores/adminAuth';
 import { useAddRound, useSaveDrive, useUpdateRound } from '@/api/admin/drives';
 import { WEIGHT_KEYS, parseWeights, weightsError, weightsSum } from '@/lib/aiEvaluation';
 import { jobProfileLabel } from '@/lib/drivePicker';
@@ -42,15 +47,18 @@ const AVAIL: Record<ExamAvailability, string> = {
 const roleSchema = z.object({
   name: z.string().trim().min(1, 'Enter a job profile name').max(120, 'At most 120 characters'),
   type: z.enum(JOB_PROFILE_TYPES),
+  // '' = no department (legacy job profile); only the Super Admin sees the field.
+  departmentId: z.string(),
 });
 type RoleValues = z.infer<typeof roleSchema>;
 
-function RoleDialog({ role, onClose }: { role: JobRole | 'new' | null; onClose: () => void }) {
+function RoleDialog({ role, canPickDepartment, onClose }: { role: JobRole | 'new' | null; canPickDepartment: boolean; onClose: () => void }) {
   const save = useSaveRole();
+  const departments = useDepartments(canPickDepartment);
   const existing = role !== null && role !== 'new' ? role : null;
   const { register, handleSubmit, reset, formState: { errors } } = useForm<RoleValues>({
     resolver: zodResolver(roleSchema),
-    values: { name: existing?.name ?? '', type: existing?.type ?? 'PLACEMENT' },
+    values: { name: existing?.name ?? '', type: existing?.type ?? 'PLACEMENT', departmentId: existing?.department?.id ?? '' },
   });
   const close = () => {
     reset();
@@ -70,7 +78,16 @@ function RoleDialog({ role, onClose }: { role: JobRole | 'new' | null; onClose: 
           className="flex min-h-0 flex-1 flex-col"
           noValidate
           onSubmit={handleSubmit((v) => {
-            save.mutate(existing ? { id: existing.id, name: v.name, type: v.type } : { name: v.name, type: v.type }, { onSuccess: close });
+            // An HOD never sends a department: the server puts the profile in theirs.
+            const before = existing?.department?.id ?? '';
+            if (existing) {
+              save.mutate(
+                { id: existing.id, name: v.name, type: v.type, ...(canPickDepartment && v.departmentId !== before ? { departmentId: v.departmentId || null } : {}) },
+                { onSuccess: close },
+              );
+            } else {
+              save.mutate({ name: v.name, type: v.type, ...(canPickDepartment && v.departmentId ? { departmentId: v.departmentId } : {}) }, { onSuccess: close });
+            }
           })}
         >
           <div className="space-y-3 px-6 pb-4">
@@ -87,6 +104,16 @@ function RoleDialog({ role, onClose }: { role: JobRole | 'new' | null; onClose: 
               </Select>
               <p className="text-xs text-muted-foreground">Placement and internship are ranked separately. The same name can exist once for each.</p>
             </div>
+            {canPickDepartment && (
+              <div className="space-y-1.5">
+                <Label htmlFor="role-dept">Department (optional)</Label>
+                <Select id="role-dept" {...register('departmentId')}>
+                  <option value="">No department</option>
+                  {(departments.data ?? []).filter((d) => d.active || d.id === existing?.department?.id).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </Select>
+                <p className="text-xs text-muted-foreground">With a department, only its HOD qualifies the candidates. Without one, HR does.</p>
+              </div>
+            )}
             {save.isError && <p role="alert" className="text-sm text-destructive">{save.error.message}</p>}
           </div>
           <DialogFooter>
@@ -104,7 +131,7 @@ function RoleDialog({ role, onClose }: { role: JobRole | 'new' | null; onClose: 
 const roundSchema = z
   .object({
     name: z.string().trim().max(60, 'At most 60 characters'),
-    type: z.enum(['TEST', 'PROJECT']),
+    type: z.enum(['TEST', 'PROJECT', 'INTERVIEW']),
     durationMinutes: z.number({ invalid_type_error: 'Enter minutes' }).int('Whole minutes').min(10, 'At least 10').max(240, 'At most 240'),
     mcqNegativeMarks: z
       .number({ invalid_type_error: 'Enter 0 for no negative marking' })
@@ -123,9 +150,11 @@ function RoundDialog({ round, label, onClose }: { round: RoundDto | null; label:
     values: round ? { name: round.name ?? '', type: round.type, durationMinutes: round.durationMinutes, mcqNegativeMarks: round.mcqNegativeMarks, weights: { ...round.weights } } : undefined,
   });
   const weights = watch('weights');
-  const isProject = watch('type') === 'PROJECT';
-  // A project round has no questions, timer, marks or composite score: those settings are hidden and kept as stored.
-  const wError = weights && !isProject ? weightsError(weights) : null;
+  const roundType = watch('type');
+  // A project or interview round has no questions, timer, marks or composite score: those settings are hidden and kept as stored.
+  const isProject = roundType === 'PROJECT';
+  const hasExam = roundType === 'TEST';
+  const wError = weights && hasExam ? weightsError(weights) : null;
   const close = () => {
     reset();
     save.reset();
@@ -148,10 +177,11 @@ function RoundDialog({ round, label, onClose }: { round: RoundDto | null; label:
                 id: round.id,
                 name: v.name.trim() || null,
                 ...(v.type !== round.type ? { type: v.type } : {}),
-                durationMinutes: v.type === 'PROJECT' ? round.durationMinutes : v.durationMinutes,
+                // The API always wants a duration; the stored one (or 60) goes when the round has no timer.
+                durationMinutes: v.type === 'TEST' ? v.durationMinutes : round.durationMinutes || 60,
                 // Locked with the questions once candidates have started: never sent then.
-                ...(round.questionsLocked || v.type === 'PROJECT' ? {} : { mcqNegativeMarks: v.mcqNegativeMarks }),
-                ...(v.type === 'PROJECT' ? {} : { weights: parseWeights(v.weights) }),
+                ...(round.questionsLocked || v.type !== 'TEST' ? {} : { mcqNegativeMarks: v.mcqNegativeMarks }),
+                ...(v.type === 'TEST' ? { weights: parseWeights(v.weights) } : {}),
               },
               { onSuccess: close },
             );
@@ -168,15 +198,18 @@ function RoundDialog({ round, label, onClose }: { round: RoundDto | null; label:
                 <Select id="rd-type" aria-describedby="rd-type-note" {...register('type')}>
                   <option value="TEST">Test (timed exam)</option>
                   <option value="PROJECT">Project (submit a folder or GitHub link)</option>
+                  <option value="INTERVIEW">{ROUND_TYPE_LABELS.INTERVIEW}</option>
                 </Select>
               </div>
             </div>
             <p id="rd-type-note" className="text-xs text-muted-foreground">
               {isProject
                 ? 'Candidates upload their project folder and/or a GitHub link until the drive deadline. No questions, timer or marks.'
-                : 'The type can’t change once a candidate has started this round.'}
+                : roundType === 'INTERVIEW'
+                  ? 'Candidates meet the panel in person. No online exam, questions or marks. HR emails the details; the HOD records Selected or Rejected on the leaderboard.'
+                  : 'The type can’t change once a candidate has started this round.'}
             </p>
-            {!isProject && (
+            {hasExam && (
             <>
             <div className="space-y-1.5">
               <Label htmlFor="rd-duration">Duration (minutes)</Label>
@@ -242,7 +275,7 @@ interface RoundActions {
   editDrive: (drive: DriveDto, round: RoundDto, label: string) => void;
 }
 
-function RoundSection({ role, round, actions }: { role: JobRole; round: RoundDto; actions: RoundActions }) {
+function RoundSection({ role, round, actions, readOnlyDrives }: { role: JobRole; round: RoundDto; actions: RoundActions; readOnlyDrives: boolean }) {
   const toggle = useSaveDrive();
   const label = `${jobProfileLabel(role)} · Round ${round.roundNumber}`;
   const drives = round.drives ?? [];
@@ -254,6 +287,8 @@ function RoundSection({ role, round, actions }: { role: JobRole; round: RoundDto
           <span className="font-medium">Round {round.roundNumber}{round.name ? ` · ${round.name}` : ''}</span>
           {round.type === 'PROJECT' ? (
             <Badge variant="outline">Project round</Badge>
+          ) : round.type === 'INTERVIEW' ? (
+            <Badge variant="outline">{ROUND_TYPE_LABELS.INTERVIEW}</Badge>
           ) : (
             <span className="text-muted-foreground">
               {round.durationMinutes} min · {round.counts.questions} questions{round.mcqNegativeMarks > 0 ? ` · −${round.mcqNegativeMarks} per wrong MCQ` : ''}
@@ -265,14 +300,14 @@ function RoundSection({ role, round, actions }: { role: JobRole; round: RoundDto
         </div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => actions.editRound(round, label)}>Round settings</Button>
-          {round.type !== 'PROJECT' && (
+          {round.type === 'TEST' && (
             <Button size="sm" variant="outline" disabled={round.questionsLocked} onClick={() => actions.copyInto(round, label)}>Copy questions…</Button>
           )}
-          <Button size="sm" onClick={() => actions.addDrive(round, label)}>Add drive</Button>
+          {!readOnlyDrives && <Button size="sm" onClick={() => actions.addDrive(round, label)}>Add drive</Button>}
         </div>
       </div>
       {drives.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No drives yet. Add one per college (and batch) that takes this round.</p>
+        <p className="text-sm text-muted-foreground">{readOnlyDrives ? 'No drives yet. HR adds them per college.' : 'No drives yet. Add one per college (and batch) that takes this round.'}</p>
       ) : (
         <div className="overflow-x-auto">
           <Table>
@@ -280,10 +315,10 @@ function RoundSection({ role, round, actions }: { role: JobRole; round: RoundDto
               <TableRow>
                 <TableHead>College</TableHead>
                 <TableHead>Batch</TableHead>
-                <TableHead>{round.type === 'PROJECT' ? 'Submission window (IST)' : 'Window (IST)'}</TableHead>
+                <TableHead>{round.type === 'PROJECT' ? 'Submission window (IST)' : round.type === 'INTERVIEW' ? 'Dates (IST)' : 'Window (IST)'}</TableHead>
                 <TableHead>Availability</TableHead>
                 <TableHead>Candidates</TableHead>
-                <TableHead className="w-48"><span className="sr-only">Actions</span></TableHead>
+                <TableHead className="w-64"><span className="sr-only">Actions</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -302,10 +337,17 @@ function RoundSection({ role, round, actions }: { role: JobRole; round: RoundDto
                     <TableCell>{d.counts.candidates} ({d.counts.started} started)</TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-2">
-                        <Button size="sm" variant="outline" onClick={() => actions.editDrive(d, round, label)}>Edit</Button>
-                        <Button size="sm" variant="outline" disabled={toggle.isPending} onClick={() => toggle.mutate({ id: d.id, active: !d.active })}>
-                          {d.active ? 'Deactivate' : 'Activate'}
+                        <Button asChild size="sm" variant="outline">
+                          <Link to={`/admin/leaderboard?driveId=${encodeURIComponent(d.id)}`}>Leaderboard</Link>
                         </Button>
+                        {!readOnlyDrives && (
+                          <>
+                            <Button size="sm" variant="outline" onClick={() => actions.editDrive(d, round, label)}>Edit</Button>
+                            <Button size="sm" variant="outline" disabled={toggle.isPending} onClick={() => toggle.mutate({ id: d.id, active: !d.active })}>
+                              {d.active ? 'Deactivate' : 'Activate'}
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -349,6 +391,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 type DriveDialogState = { roundId: string; roundType: RoundType; label: string; drive: DriveDto | null } | null;
 
 export default function Roles() {
+  const isHod = useAdminAuth((s) => s.admin?.role) === AdminRole.HOD;
   const { data, isPending, error } = useRoles();
   const toggle = useSaveRole();
   const addRound = useAddRound();
@@ -393,8 +436,10 @@ export default function Roles() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-xl font-semibold text-foreground">Job profiles & drives</h1>
-          <p className="text-sm text-muted-foreground">Questions and duration are set per round; each college's date and window per drive.</p>
+          <h1 className="text-xl font-semibold text-foreground">{isHod ? 'Job profiles' : 'Job profiles & drives'}</h1>
+          <p className="text-sm text-muted-foreground">
+            {isHod ? 'Set up your department\'s job profiles and rounds. HR runs the drives; open a drive\'s leaderboard to qualify candidates.' : 'Questions and duration are set per round; each college\'s date and window per drive.'}
+          </p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <div className="w-40">
@@ -439,6 +484,7 @@ export default function Roles() {
                 {open ? <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden /> : <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />}
                 <h2 className="truncate text-base font-semibold">{r.name}</h2>
                 <Badge variant={r.type === 'INTERNSHIP' ? 'secondary' : 'outline'}>{JOB_PROFILE_TYPE_LABELS[r.type]}</Badge>
+                {r.department ? <Badge variant="secondary">{r.department.name}</Badge> : !isHod && <Badge variant="outline" title="HR qualifies its candidates">No department</Badge>}
                 {!r.active && <Badge variant="outline">Inactive</Badge>}
                 {sum.openNow > 0 && (
                   <Badge className="border-transparent bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">{sum.openNow} open now</Badge>
@@ -457,7 +503,7 @@ export default function Roles() {
                 >
                   Add round {r.rounds.length + 1}
                 </Button>
-                {r.active ? (
+                {isHod ? null : r.active ? (
                   <Button size="sm" variant="outline" onClick={() => setToggling(r)}>Deactivate</Button>
                 ) : (
                   <Button size="sm" variant="outline" disabled={toggle.isPending} onClick={() => toggle.mutate({ id: r.id, active: true })}>Activate</Button>
@@ -468,7 +514,7 @@ export default function Roles() {
               <div id={bodyId} className="space-y-3 border-t border-border p-3">
                 {r.rounds.length === 0 && <p className="text-sm text-muted-foreground">No rounds yet. Use "Add round 1" to set the exam duration and questions.</p>}
                 {[...r.rounds].sort((a, b) => a.roundNumber - b.roundNumber).map((round) => (
-                  <RoundSection key={round.id} role={r} round={round} actions={actions} />
+                  <RoundSection key={round.id} role={r} round={round} actions={actions} readOnlyDrives={isHod} />
                 ))}
               </div>
             )}
@@ -479,17 +525,17 @@ export default function Roles() {
         <p className="text-sm text-destructive" role="alert">{(addRound.error ?? toggle.error)?.message}</p>
       )}
 
-      <RoleDialog role={naming} onClose={() => setNaming(null)} />
+      <RoleDialog role={naming} canPickDepartment={!isHod} onClose={() => setNaming(null)} />
       <RoundDialog round={round?.round ?? null} label={round?.label ?? ''} onClose={() => setRound(null)} />
       <CopyQuestionsDialog target={copyTarget} onClose={() => setCopyTarget(null)} />
-      <DriveFormDialog
+      {!isHod && <DriveFormDialog
         open={driveDialog !== null}
         roundId={driveDialog?.roundId ?? ''}
         roundLabel={driveDialog?.label ?? ''}
         roundType={driveDialog?.roundType ?? 'TEST'}
         drive={driveDialog?.drive ?? null}
         onClose={() => setDriveDialog(null)}
-      />
+      />}
       <ConfirmDialog
         open={toggling !== null}
         onOpenChange={(o) => !o && closeToggle()}

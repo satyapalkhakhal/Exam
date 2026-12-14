@@ -23,7 +23,7 @@ function mockFetch(handler: (url: string, n: number) => Response) {
 }
 
 beforeEach(() => {
-  useAdminAuth.getState().setAdmin({ id: '1', name: 'A', email: 'a@x.com', role: 'SUPER_ADMIN' });
+  useAdminAuth.getState().setAdmin({ id: '1', name: 'A', email: 'a@x.com', role: 'SUPER_ADMIN', department: null });
 });
 
 test('unwraps {success,data} and sends credentials', async () => {

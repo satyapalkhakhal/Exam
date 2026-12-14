@@ -130,3 +130,28 @@ test('the audit record names the batch decision with from/to result', async () =
     ip: ACTOR.ip,
   });
 });
+
+// ---- HOD module (BRD 2.0) ----------------------------------------------------------
+
+const HOD = { ...ACTOR, role: 'HOD' as const, departmentId: '00000000-0000-4000-8000-0000000000d1' };
+
+test('HOD: decisions pass the department scope to the repository and send no email', async () => {
+  const { service, repoCalls } = setup({ decided: [A] });
+  const r = await service.decideMany(input({ candidateIds: [A], sendEmail: false }), HOD);
+  assert.equal(r.updated, 1);
+  assert.deepEqual(repoCalls[0]![5], { role: 'HOD', departmentId: HOD.departmentId });
+});
+
+test('HOD: sendEmail is refused (HR sends emails) before anything changes', async () => {
+  const { service, repoCalls } = setup({ decided: [A] });
+  await assert.rejects(service.decideMany(input({ candidateIds: [A] }), HOD), (e: unknown) => e instanceof AppError && e.statusCode === 400);
+  assert.equal(repoCalls.length, 0);
+});
+
+test('Super Admin defaults to SUPER_ADMIN scope; HOD_DECIDES and OTHER_DEPARTMENT become 403 on the single decision', async () => {
+  const { service, repoCalls } = setup({ skipped: [{ candidateId: A, candidateCode: 'X', fullName: 'Y', reason: 'HOD_DECIDES' }] });
+  await assert.rejects(service.decide(A, { decision: 'SHORTLISTED' }, ACTOR), (e: unknown) => e instanceof AppError && e.statusCode === 403);
+  assert.deepEqual(repoCalls[0]![5], { role: 'SUPER_ADMIN', departmentId: null });
+  const other = setup({ skipped: [{ candidateId: A, candidateCode: 'X', fullName: 'Y', reason: 'OTHER_DEPARTMENT' }] });
+  await assert.rejects(other.service.decide(A, { decision: 'REJECTED' }, HOD), (e: unknown) => e instanceof AppError && e.statusCode === 403);
+});

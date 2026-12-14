@@ -60,7 +60,7 @@ test('the clock decides: the same exam moves from upcoming to available', () => 
 
 test('empty list gives empty sections; paths', () => {
   const s = groupExams([], NOW);
-  assert.deepEqual(Object.values(s).map((v) => v.length), [0, 0, 0, 0, 0]);
+  assert.deepEqual(Object.values(s).map((v) => v.length), [0, 0, 0, 0, 0, 0]);
   assert.equal(examPaths.take('x'), '/exams/x/take');
   assert.equal(examPaths.submitted('x'), '/exams/x/submitted');
 });
@@ -102,4 +102,10 @@ test('PROJECT: a decided result is completed even before the deadline; no deadli
 
 test('examPaths.project', () => {
   assert.equal(examPaths.project('a1'), '/exams/a1/project');
+});
+
+test('an interview round goes to its own section, whatever its progress or window', () => {
+  const s = groupExams([mk('i1', { roundType: 'INTERVIEW', isOpen: false }), mk('i2', { roundType: 'INTERVIEW', windowEnd: '2026-11-02T00:00:00Z' }), mk('t')], NOW);
+  assert.deepEqual(ids(s.interview), ['i1', 'i2']);
+  assert.deepEqual(ids(s.available), ['t']);
 });
