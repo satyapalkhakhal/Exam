@@ -8,7 +8,7 @@
 
 import { z } from 'zod';
 import { CompositeWeightsSchema, type CompositeWeights } from './aiEvaluation.js';
-import { RoundType } from '../enums.js';
+import { ProjectKind, RoundType } from '../enums.js';
 
 const uuid = z.string().uuid();
 
@@ -34,6 +34,17 @@ export const CollegeUpdateSchema = z
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'Nothing to update' });
 export type CollegeUpdateInput = z.infer<typeof CollegeUpdateSchema>;
 
+/**
+ * A drive with no college is off-campus (LinkedIn, internal references; BRD 2.0).
+ * It shows as this label wherever a college short code or name would; real short
+ * codes are upper-case only, so the label can never clash with one.
+ */
+export const OFF_CAMPUS_LABEL = 'Off-campus';
+/** The short code shown for a drive's college, or the off-campus label. */
+export const collegeCodeOf = (college: { shortCode: string } | null | undefined): string => college?.shortCode ?? OFF_CAMPUS_LABEL;
+/** The name shown for a drive's college, or the off-campus label. */
+export const collegeNameOf = (college: { name: string } | null | undefined): string => college?.name ?? OFF_CAMPUS_LABEL;
+
 export interface CollegeDto {
   id: string;
   name: string;
@@ -48,13 +59,18 @@ const roundName = z.string().trim().max(60).nullable().optional();
 
 const roundType = z.enum([RoundType.TEST, RoundType.PROJECT, RoundType.INTERVIEW]);
 export const ROUND_TYPE_LABELS: Record<RoundType, string> = { TEST: 'Online test', PROJECT: 'Project', INTERVIEW: 'Face-to-face interview' };
-export const RoundCreateSchema = z.object({ name: roundName, type: roundType.optional() });
+const projectKind = z.enum([ProjectKind.CODE, ProjectKind.DOCUMENT]);
+export const PROJECT_KIND_LABELS: Record<ProjectKind, string> = { CODE: 'Code (folder or GitHub link)', DOCUMENT: 'Document (PDF, Word, PowerPoint, Excel)' };
+/** projectKind matters only for PROJECT rounds; omitted = CODE. */
+export const RoundCreateSchema = z.object({ name: roundName, type: roundType.optional(), projectKind: projectKind.optional() });
 export type RoundCreateInput = z.infer<typeof RoundCreateSchema>;
 
 export const RoundSettingsSchema = z.object({
   name: roundName,
   /** Omitted keeps the stored type. Changing it is refused once a candidate has started the round. */
   type: roundType.optional(),
+  /** PROJECT rounds: what candidates submit. Omitted keeps the stored value; fixed once anyone has submitted. */
+  projectKind: projectKind.optional(),
   durationMinutes: z.number().int().min(10).max(240),
   /** Marks deducted per wrong MCQ answer, steps of 0.25; 0 = off. Omitted keeps the stored value. */
   mcqNegativeMarks: z
@@ -79,7 +95,8 @@ const windowMessage = { message: 'Window end must be after window start', path: 
 
 export const DriveCreateSchema = z
   .object({
-    collegeId: uuid,
+    /** null = an off-campus drive (no college). */
+    collegeId: uuid.nullable(),
     batch,
     windowStart: instant,
     windowEnd: instant,
@@ -118,7 +135,8 @@ export interface DriveDto {
   jobRoleId: string;
   jobRoleName: string;
   jobProfileType: JobProfileType;
-  college: { id: string; name: string; shortCode: string };
+  /** null for an off-campus drive. */
+  college: { id: string; name: string; shortCode: string } | null;
   batch: string;
   displayName: string;
   windowStart: string | null;
@@ -134,6 +152,8 @@ export interface RoundDto {
   roundNumber: number;
   name: string | null;
   type: RoundType;
+  /** What a PROJECT round asks for (stored for every round, used only by PROJECT). */
+  projectKind: ProjectKind;
   durationMinutes: number;
   questionsLocked: boolean;
   weights: CompositeWeights;
@@ -144,7 +164,7 @@ export interface RoundDto {
   drives?: DriveDto[];
 }
 
-/** "Quant Analyst · Round 1 · IITG · Nov 2026". */
+/** "Quant Analyst · Round 1 · IITG · Nov 2026" ("· Off-campus ·" for a drive without a college). */
 export function driveDisplayName(d: { jobRoleName: string; roundNumber: number; collegeShortCode: string; batch: string }): string {
   return `${d.jobRoleName} · Round ${d.roundNumber} · ${d.collegeShortCode} · ${d.batch}`;
 }

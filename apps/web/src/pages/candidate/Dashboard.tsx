@@ -30,7 +30,7 @@ function ExamRow({ exam, action, note }: { exam: CandidateExamDto; action?: { la
           <div className="min-w-0 space-y-0.5">
             <h3 className="truncate text-base font-semibold">{examTitle(exam)}</h3>
             <p className="text-xs text-muted-foreground">
-              {exam.candidateCode} · {exam.roundType === 'PROJECT' ? 'Project' : exam.roundType === 'INTERVIEW' ? 'Face-to-face interview' : `${exam.durationMinutes} minutes`}
+              {exam.candidateCode} · {exam.roundType === 'PROJECT' ? (exam.projectKind === 'DOCUMENT' ? 'Submission' : 'Project') : exam.roundType === 'INTERVIEW' ? 'Face-to-face interview' : `${exam.durationMinutes} minutes`}
             </p>
             <p className="text-sm text-muted-foreground">{note}</p>
           </div>
@@ -78,7 +78,7 @@ export default function CandidateDashboard() {
   if (!candidate) return null;
   const opens = (e: CandidateExamDto) => (e.windowStart ? `Opens ${formatIst(e.windowStart)}` : 'Not open yet');
   const isProject = (e: CandidateExamDto) => e.roundType === 'PROJECT';
-  const projectAction = (e: CandidateExamDto) => ({ label: e.project ? 'View submission' : 'Submit project', to: examPaths.project(e.applicationId) });
+  const projectAction = (e: CandidateExamDto) => ({ label: e.project ? 'View submission' : e.projectKind === 'DOCUMENT' ? 'Submit file' : 'Submit project', to: examPaths.project(e.applicationId) });
 
   return (
     <div className="min-h-screen bg-background">
@@ -168,7 +168,7 @@ export default function CandidateDashboard() {
                   action={isProject(e) ? { label: 'View submission', to: examPaths.project(e.applicationId) } : { label: 'View receipt', to: examPaths.submitted(e.applicationId) }}
                   note={
                     isProject(e) && e.project
-                      ? `Project submitted ${formatIst(e.project.submittedAt)}`
+                      ? `${e.projectKind === 'DOCUMENT' ? 'Submitted' : 'Project submitted'} ${formatIst(e.project.submittedAt)}`
                       : e.attempt?.submittedAt
                         ? `Submitted ${formatIst(e.attempt.submittedAt)}`
                         : 'Submitted'

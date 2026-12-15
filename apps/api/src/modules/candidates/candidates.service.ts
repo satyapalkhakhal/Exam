@@ -14,6 +14,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import type {
+  ProjectKind,
   RoundType,
   CandidateDetailDto,
   CandidateDetailQuery,
@@ -22,6 +23,7 @@ import type {
   CandidateImportRow,
   CandidateListItemDto,
   CandidateListQuery,
+  CandidateSource,
   CandidateMatchingIdsDto,
   CandidateMoveResultDto,
   CandidateMoveToDriveInput,
@@ -33,7 +35,7 @@ import type {
   ImportResultDto,
   Paginated,
 } from '@exam/shared';
-import { CANDIDATE_BULK_MAX, driveDisplayName } from '@exam/shared';
+import { CANDIDATE_BULK_MAX, driveDisplayName, collegeCodeOf, collegeNameOf } from '@exam/shared';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../../shared/errors.js';
 import { sha256 } from '../../shared/utils/hash.js';
 import { maskEmail, maskMobile } from '../../shared/utils/piiMask.js';
@@ -74,8 +76,13 @@ export interface CandidateExportRow {
   collegeName: string;
   collegeShortCode: string;
   batch: string;
+  source: CandidateSource;
+  sourceDetail: string | null;
   hasResume: boolean;
 }
+
+/** List filters plus, for an HOD, their department (set by the controller, never by the client). */
+export type CandidateListScope = CandidateListQuery & { departmentId?: string };
 
 export interface CandidateRow {
   id: string;
@@ -90,11 +97,13 @@ export interface CandidateRow {
   majorCpi: Num;
   discipline: string | null;
   programme: string | null;
+  source: CandidateSource;
+  sourceDetail: string | null;
   jobRoleId: string;
   driveId: string;
   jobRole: { name: string; type: CandidateRowDto['jobProfileType'] };
   account: { resumeKey: string | null };
-  drive: { batch: string; roundId: string; round: { roundNumber: number }; college: { shortCode: string; name: string } };
+  drive: { batch: string; roundId: string; round: { roundNumber: number }; college: { shortCode: string; name: string } | null };
   status: CandidateRowDto['status'];
   result: CandidateRowDto['result'];
   eligible: boolean;
@@ -125,6 +134,7 @@ export interface ListSiblingRow {
 export interface CandidateDetailRows {
   candidate: CandidateRow;
   roundType: RoundType;
+  projectKind: ProjectKind;
   resume: { fileName: string; size: number; uploadedAt: Date } | null;
   project: SubmissionRow | null;
   loginLogs: {
@@ -181,13 +191,13 @@ export interface CandidatesRepository {
   /** Attaches to the account that owns the email (or creates it). Throws CONFLICT when the person is already in the drive, in a sibling drive (SAME_ROUND_BATCH), or the mobile belongs to another account. */
   create(data: CandidateCreateInput & { candidateCode: string; jobRoleId: string }, audit: (id: string) => AuditRecord): Promise<CandidateRow>;
   /** Candidates matching the filters (flagged ignored) that could carry a review flag. */
-  possiblyFlaggedIds(query: CandidateListQuery): Promise<string[]>;
+  possiblyFlaggedIds(query: CandidateListScope): Promise<string[]>;
   /** `ids` further restricts the rows (the flagged filter, resolved by the service). */
-  list(query: CandidateListQuery, ids?: { in: string[] } | { notIn: string[] }): Promise<{ rows: CandidateRow[]; total: number }>;
+  list(query: CandidateListScope, ids?: { in: string[] } | { notIn: string[] }): Promise<{ rows: CandidateRow[]; total: number }>;
   /** Current attempt stats per candidate id, and every application per account id (the caller drops the row itself). */
   listExtras(rows: { id: string; accountId: string }[]): Promise<{ exams: Map<string, ListExamRow>; others: Map<string, ListSiblingRow[]> }>;
   /** Ids matching the filters; rows is empty when total exceeds CANDIDATE_BULK_MAX. */
-  matchingIds(query: CandidateListQuery, ids?: { in: string[] } | { notIn: string[] }): Promise<{ total: number; rows: { id: string; driveId: string }[] }>;
+  matchingIds(query: CandidateListScope, ids?: { in: string[] } | { notIn: string[] }): Promise<{ total: number; rows: { id: string; driveId: string }[] }>;
   detail(id: string, activitySkip: number, activityTake: number): Promise<CandidateDetailRows | null>;
   findById(id: string): Promise<CandidateRow | null>;
   /** Email and mobile changes go to the account (and every entry's copy). Throws CONFLICT on a clash with another account, an entry already in the target drive, or a sibling drive (SAME_ROUND_BATCH). */
@@ -241,6 +251,8 @@ export const toRowDto = (r: CandidateRow): CandidateRowDto => ({
   majorCpi: num(r.majorCpi),
   discipline: r.discipline,
   programme: r.programme,
+  source: r.source,
+  sourceDetail: r.sourceDetail,
   jobRoleId: r.jobRoleId,
   jobRoleName: r.jobRole.name,
   jobProfileType: r.jobRole.type,
@@ -248,11 +260,11 @@ export const toRowDto = (r: CandidateRow): CandidateRowDto => ({
   driveDisplayName: driveDisplayName({
     jobRoleName: r.jobRole.name,
     roundNumber: r.drive.round.roundNumber,
-    collegeShortCode: r.drive.college.shortCode,
+    collegeShortCode: collegeCodeOf(r.drive.college),
     batch: r.drive.batch,
   }),
   roundNumber: r.drive.round.roundNumber,
-  collegeShortCode: r.drive.college.shortCode,
+  collegeShortCode: collegeCodeOf(r.drive.college),
   status: r.status,
   result: r.result,
   eligible: r.eligible,
@@ -291,7 +303,7 @@ export interface CandidatesDeps {
 }
 
 export function createCandidatesService(repo: CandidatesRepository, deps: CandidatesDeps) {
-  async function flaggedRestriction(query: CandidateListQuery): Promise<{ in: string[] } | { notIn: string[] } | undefined> {
+  async function flaggedRestriction(query: CandidateListScope): Promise<{ in: string[] } | { notIn: string[] } | undefined> {
     if (query.flagged === undefined) return undefined;
     const candidates = await repo.possiblyFlaggedIds(query);
     const scores = await deps.flagCounts(candidates);
@@ -299,7 +311,7 @@ export function createCandidatesService(repo: CandidatesRepository, deps: Candid
     return query.flagged ? { in: flagged } : { notIn: flagged };
   }
 
-  async function list(query: CandidateListQuery): Promise<Paginated<CandidateListItemDto>> {
+  async function list(query: CandidateListScope): Promise<Paginated<CandidateListItemDto>> {
     const { rows, total } = await repo.list(query, await flaggedRestriction(query));
     const [summary, extras] = await Promise.all([deps.flagSummary(rows.map((r) => r.id)), repo.listExtras(rows)]);
     return {
@@ -319,7 +331,7 @@ export function createCandidatesService(repo: CandidatesRepository, deps: Candid
   }
 
   /** Every matching id, for "select all matching" on the list. */
-  async function matchingIds(query: CandidateListQuery): Promise<CandidateMatchingIdsDto> {
+  async function matchingIds(query: CandidateListScope): Promise<CandidateMatchingIdsDto> {
     const { total, rows } = await repo.matchingIds(query, await flaggedRestriction(query));
     if (total > CANDIDATE_BULK_MAX) throw badRequest(`More than ${CANDIDATE_BULK_MAX} candidates match. Narrow the filters.`);
     return { ids: rows.map((r) => r.id), total, driveIdById: Object.fromEntries(rows.map((r) => [r.id, r.driveId])) };
@@ -331,7 +343,7 @@ export function createCandidatesService(repo: CandidatesRepository, deps: Candid
    * button). Emails leave unmasked, so the export is audited with the filters and
    * row count (never the emails themselves).
    */
-  async function exportList(query: CandidateListQuery, actorId: string, ip: string | null): Promise<CandidateExportRow[]> {
+  async function exportList(query: CandidateListScope, actorId: string, ip: string | null): Promise<CandidateExportRow[]> {
     const { page: _page, pageSize: _size, ...filters } = query;
     const { rows, total } = await repo.list({ ...query, page: 1, pageSize: CANDIDATE_EXPORT_MAX }, await flaggedRestriction(query));
     if (total > CANDIDATE_EXPORT_MAX) throw badRequest(`More than ${CANDIDATE_EXPORT_MAX} candidates match. Narrow the filters.`);
@@ -342,9 +354,11 @@ export function createCandidatesService(repo: CandidatesRepository, deps: Candid
       rollNumber: r.rollNumber,
       jobRole: r.jobRole.name,
       roundNumber: r.drive.round.roundNumber,
-      collegeName: r.drive.college.name,
-      collegeShortCode: r.drive.college.shortCode,
+      collegeName: collegeNameOf(r.drive.college),
+      collegeShortCode: collegeCodeOf(r.drive.college),
       batch: r.drive.batch,
+      source: r.source,
+      sourceDetail: r.sourceDetail,
       hasResume: r.account.resumeKey !== null,
     }));
   }
@@ -356,6 +370,7 @@ export function createCandidatesService(repo: CandidatesRepository, deps: Candid
     return {
       candidate: { ...toRowDto(d.candidate), flagCount: deps.flagScore(flags), extra: (d.candidate.extra ?? {}) as Record<string, string> },
       roundType: d.roundType,
+      projectKind: d.projectKind,
       resume: d.resume ? { fileName: d.resume.fileName, size: d.resume.size, uploadedAt: d.resume.uploadedAt.toISOString() } : null,
       project: d.project ? toProjectDto(d.project) : null,
       loginLogs: d.loginLogs.map((l) => ({
@@ -428,14 +443,15 @@ export function createCandidatesService(repo: CandidatesRepository, deps: Candid
   async function update(id: string, input: CandidateUpdateInput, actorId: string, ip: string | null): Promise<CandidateRowDto> {
     const existing = await repo.findById(id);
     if (!existing) throw notFound('Candidate not found');
-    let changes: CandidateChanges = input;
+    // Back to campus: drop the referrer / profile link.
+    let changes: CandidateChanges = input.source === 'CAMPUS' ? { ...input, sourceDetail: null } : input;
     if (input.driveId !== undefined && input.driveId !== existing.driveId) {
       const target = await usableDrive(input.driveId);
       // Same round = same questions: a started candidate may move (wrong college fixed).
       if (target.roundId !== existing.drive.roundId && existing.status !== 'NOT_STARTED') {
         throw new AppError(409, 'ROLE_CHANGE_FORBIDDEN', 'Once the candidate has started, they can only move to a drive of the same round');
       }
-      changes = { ...input, jobRoleId: target.jobRoleId };
+      changes = { ...changes, jobRoleId: target.jobRoleId };
     }
     const row = await repo.update(id, changes, {
       adminId: actorId,

@@ -29,7 +29,8 @@ import { useRoles } from '@/api/admin/roles';
 import { activityCsvUrl, activityExportUrl, resultsCsvUrl, resultsExportUrl, useLeaderboard, type Decision, type LeaderboardRow } from '@/api/admin/results';
 import { templateForResult } from '@/lib/emailTemplates';
 import { totalFlags, flagTitle } from '@/pages/admin/Submissions';
-import { projectDownloadUrl } from '@/api/admin/candidates';
+import { projectDownloadUrl, projectViewerPath } from '@/api/admin/candidates';
+import { documentViewerPath, rendererFor } from '@/lib/documentViewer';
 import { formatIst } from '@/lib/istTime';
 import { decisionAccess } from '@/lib/decisionRules';
 import { useAdminAuth } from '@/stores/adminAuth';
@@ -61,12 +62,14 @@ export default function Leaderboard() {
   const questionCols = board.data?.[0]?.questionMarks ?? [];
   // A PROJECT round has no marks (spec 2026-12-02): submissions earliest first, decided from the files.
   const jobRole = located ? roles.data?.find((r) => r.id === located.jobRoleId) : undefined;
-  const roundType = jobRole?.rounds.find((r) => r.id === located?.roundId)?.type;
+  const round = jobRole?.rounds.find((r) => r.id === located?.roundId);
+  const roundType = round?.type;
   const isProject = roundType === 'PROJECT';
+  const isDocument = isProject && round?.projectKind === 'DOCUMENT';
   const isInterview = roundType === 'INTERVIEW';
   const access = decisionAccess(role, Boolean(jobRole?.department));
   const canDecide = access === 'DECIDE';
-  const colSpan = isInterview ? 3 : isProject ? 8 : 11 + questionCols.length;
+  const colSpan = isInterview ? 3 : isDocument ? 7 : isProject ? 8 : 11 + questionCols.length;
 
   return (
     <div className="space-y-4">
@@ -107,7 +110,8 @@ export default function Leaderboard() {
       {driveId && jobRole?.department && !isHod && (
         <p className="text-xs text-muted-foreground" role="status">Qualified by the department HOD ({jobRole.department.name}). You see the decisions here but cannot change them.</p>
       )}
-      {isProject && <p className="text-xs text-muted-foreground">Project round: submissions, earliest first. Open downloaded projects in a sandbox if unsure.</p>}
+      {isDocument && <p className="text-xs text-muted-foreground">Project round (document): submissions, earliest first. View opens PDF, Word, Excel and PowerPoint files in the app; older .doc and .ppt files download.</p>}
+      {isProject && !isDocument && <p className="text-xs text-muted-foreground">Project round: submissions, earliest first. View code reads the zip in the app; open downloaded projects in a sandbox if unsure.</p>}
       {board.error && <p className="text-sm text-destructive" role="alert">{board.error.message}</p>}
       <div className="overflow-x-auto rounded-lg border border-border bg-card">
         <Table>
@@ -126,8 +130,7 @@ export default function Leaderboard() {
                 <>
                   <TableHead>Submitted at (IST)</TableHead>
                   <TableHead>Updated at (IST)</TableHead>
-                  <TableHead>Zip</TableHead>
-                  <TableHead>GitHub</TableHead>
+                  {isDocument ? <TableHead>File</TableHead> : <><TableHead>Zip</TableHead><TableHead>GitHub</TableHead></>}
                 </>
               ) : (
                 <>
@@ -156,11 +159,11 @@ export default function Leaderboard() {
                 {!isInterview && <TableCell className="font-semibold">{r.rank}</TableCell>}
                 <TableCell>
                   {/* The candidate page is Super Admin only. */}
-                  {isHod ? <span className="font-medium">{r.fullName}</span> : <Link to={`/admin/candidates/${r.candidateId}`} className="font-medium text-primary hover:underline">{r.fullName}</Link>}
+                  <Link to={`/admin/candidates/${r.candidateId}`} className="font-medium text-primary hover:underline">{r.fullName}</Link>
                   <div className="font-mono text-xs text-muted-foreground">{r.candidateCode}</div>
                 </TableCell>
                 {isInterview ? null : isProject ? (
-                  <ProjectCells row={r} />
+                  <ProjectCells row={r} document={isDocument} />
                 ) : (<>
                 {r.questionMarks.map((m) => (
                   <TableCell key={m.order}>
@@ -222,17 +225,48 @@ export default function Leaderboard() {
   );
 }
 
-function ProjectCells({ row }: { row: LeaderboardRow }) {
+function ProjectCells({ row, document }: { row: LeaderboardRow; document: boolean }) {
   const p = row.project;
-  return (
+  const dates = (
     <>
       <TableCell className="whitespace-nowrap">{p ? formatIst(p.submittedAt) : '-'}</TableCell>
       <TableCell className="whitespace-nowrap">{p ? formatIst(p.updatedAt) : '-'}</TableCell>
+    </>
+  );
+  if (document) {
+    return (
+      <>
+        {dates}
+        <TableCell className="whitespace-nowrap">
+          {p?.file ? (
+            <span className="inline-flex items-center gap-2">
+              {rendererFor(p.file.fileName) !== 'none' && (
+                <Link to={documentViewerPath(row.candidateId)} className="font-medium text-primary hover:underline" title={`View ${p.file.fileName} in the app`}>
+                  View
+                </Link>
+              )}
+              <a href={projectDownloadUrl(row.candidateId)} download className="text-primary hover:underline" title={p.file.fileName}>
+                Download ({formatFileSize(p.file.size)})
+              </a>
+            </span>
+          ) : '-'}
+        </TableCell>
+      </>
+    );
+  }
+  return (
+    <>
+      {dates}
       <TableCell className="whitespace-nowrap">
         {p?.file ? (
-          <a href={projectDownloadUrl(row.candidateId)} download className="text-primary hover:underline" title={p.file.fileName}>
-            Download ({formatFileSize(p.file.size)})
-          </a>
+          <span className="inline-flex items-center gap-2">
+            <Link to={projectViewerPath(row.candidateId)} className="font-medium text-primary hover:underline" title={`View ${p.file.fileName} in the app`}>
+              View code
+            </Link>
+            <a href={projectDownloadUrl(row.candidateId)} download className="text-primary hover:underline" title={p.file.fileName}>
+              Download ({formatFileSize(p.file.size)})
+            </a>
+          </span>
         ) : '-'}
       </TableCell>
       <TableCell className="max-w-56 truncate">

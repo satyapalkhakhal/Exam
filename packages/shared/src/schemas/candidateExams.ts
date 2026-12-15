@@ -7,7 +7,7 @@
 
 import { z } from 'zod';
 import type { JobProfileType } from './drives.js';
-import type { RoundType } from '../enums.js';
+import type { ProjectKind, RoundType } from '../enums.js';
 
 export const ApplicationParamsSchema = z.object({ applicationId: z.string().uuid() });
 export const ApplicationQuestionParamsSchema = ApplicationParamsSchema.extend({ attemptQuestionId: z.string().uuid() });
@@ -56,11 +56,13 @@ export interface CandidateExamDto {
   attempt: CandidateExamAttemptDto | null;
   /** TEST rounds are taken as an exam; PROJECT rounds are submitted on the project page. */
   roundType: RoundType;
+  /** PROJECT rounds: a code folder / GitHub link, or one document. */
+  projectKind: ProjectKind;
   /** PROJECT rounds only: the current submission, or null. Always null for TEST rounds. */
   project: ProjectSubmissionDto | null;
 }
 
-/** A project submission: zip and/or GitHub URL, at least one. */
+/** A project submission: a file and/or a GitHub URL, at least one (DOCUMENT rounds: the file only). */
 export interface ProjectSubmissionDto {
   githubUrl: string | null;
   file: { fileName: string; size: number; uploadedAt: string } | null;
@@ -68,6 +70,39 @@ export interface ProjectSubmissionDto {
   submittedAt: string;
   updatedAt: string;
 }
+
+/** One file inside a submitted project zip (admin project viewer). */
+export interface ProjectFileEntryDto {
+  /** Path inside the zip, '/'-separated, no leading slash. */
+  path: string;
+  /** Uncompressed size in bytes, as the zip declares it. */
+  size: number;
+}
+
+/** GET /admin/candidates/:id/project/files */
+export interface ProjectFileListDto {
+  fileName: string;
+  /** Size of the zip itself. */
+  size: number;
+  files: ProjectFileEntryDto[];
+  /** True when the zip has more files than the viewer lists (PROJECT_VIEWER_MAX_FILES). */
+  truncated: boolean;
+}
+
+/**
+ * GET /admin/candidates/:id/project/file?path=…
+ * content is null when the file is not shown: BINARY (images, executables, …) or
+ * TOO_LARGE (over PROJECT_VIEWER_MAX_FILE_BYTES); download the zip for those.
+ */
+export interface ProjectFileContentDto {
+  path: string;
+  size: number;
+  content: string | null;
+  skipped: 'BINARY' | 'TOO_LARGE' | null;
+}
+
+export const PROJECT_VIEWER_MAX_FILES = 5000;
+export const PROJECT_VIEWER_MAX_FILE_BYTES = 1024 * 1024;
 
 export interface CandidateExamListDto {
   serverNow: string;
@@ -78,3 +113,8 @@ export interface CandidateExamDetailDto {
   serverNow: string;
   exam: CandidateExamDto;
 }
+
+/** DOCUMENT project rounds: the file types a candidate may upload (lower case, with the dot). */
+export const PROJECT_DOCUMENT_EXTS = ['.pdf', '.doc', '.docx', '.ppt', '.pptx', '.xls', '.xlsx'] as const;
+/** DOCUMENT project rounds: the largest file accepted. */
+export const PROJECT_DOCUMENT_MAX_BYTES = 25 * 1024 * 1024;

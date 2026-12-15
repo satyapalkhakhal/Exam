@@ -12,7 +12,7 @@
 
 import { maskEmail } from '../../shared/utils/piiMask.js';
 import { percentageOf } from './marks.js';
-import { AI_CONCERNS, driveDisplayName, eventTimeMs, questionTimesMs, toSeconds, type JobProfileType } from '@exam/shared';
+import { AI_CONCERNS, collegeCodeOf, collegeNameOf, driveDisplayName, eventTimeMs, questionTimesMs, toSeconds, type JobProfileType } from '@exam/shared';
 import type {
   AdminRole,
   AiAttemptSummaryDto,
@@ -42,7 +42,7 @@ export interface CandidateSource {
   discipline: string | null;
   jobRole: { name: string; type: JobProfileType };
   /** College and batch reach a Super Admin only (as the drive name); never an Evaluator. */
-  drive: { batch: string; round: { roundNumber: number }; college: { name: string; shortCode: string } };
+  drive: { batch: string; round: { roundNumber: number }; college: { name: string; shortCode: string } | null };
 }
 
 /** One ai_question_scores row, as selected for display. */
@@ -223,9 +223,9 @@ export function toSubmissionView(row: SubmissionSource, viewerRole: AdminRole): 
   return {
     ...base,
     ...toCandidatePii(c),
-    driveDisplayName: driveDisplayName({ jobRoleName: c.jobRole.name, roundNumber: c.drive.round.roundNumber, collegeShortCode: c.drive.college.shortCode, batch: c.drive.batch }),
-    collegeName: c.drive.college.name,
-    collegeShortCode: c.drive.college.shortCode,
+    driveDisplayName: driveDisplayName({ jobRoleName: c.jobRole.name, roundNumber: c.drive.round.roundNumber, collegeShortCode: collegeCodeOf(c.drive.college), batch: c.drive.batch }),
+    collegeName: collegeNameOf(c.drive.college),
+    collegeShortCode: collegeCodeOf(c.drive.college),
   };
 }
 

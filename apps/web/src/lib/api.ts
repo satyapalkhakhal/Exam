@@ -117,7 +117,8 @@ function noteOnboardingGate(err: unknown): void {
   else if (err.code === 'LOCATION_REQUIRED') setCandidate({ ...candidate, locationCaptured: false });
 }
 
-export async function apiFetch<T>(area: ApiArea, path: string, init: ApiInit = {}): Promise<T> {
+/** The request, retried once after a session refresh on 401 (clears the session when that fails too). */
+async function send(area: ApiArea, path: string, init: ApiInit): Promise<Response> {
   let res = await request(area, path, init);
   // The credential endpoints return 401 for bad input; refreshing there is pointless. /me is not one of them.
   if (res.status === 401 && !NO_REFRESH.has(path)) {
@@ -132,10 +133,22 @@ export async function apiFetch<T>(area: ApiArea, path: string, init: ApiInit = {
       throw new ApiError(401, 'UNAUTHORIZED', 'Your session has expired. Please sign in again.');
     }
   }
+  return res;
+}
+
+export async function apiFetch<T>(area: ApiArea, path: string, init: ApiInit = {}): Promise<T> {
+  const res = await send(area, path, init);
   try {
     return await unwrap<T>(res);
   } catch (err) {
     if (area === 'candidate') noteOnboardingGate(err);
     throw err;
   }
+}
+
+/** A file from the API as bytes (e.g. a document for an in-app viewer); errors arrive as ApiError like apiFetch. */
+export async function apiFetchBlob(area: ApiArea, path: string, init: ApiInit = {}): Promise<Blob> {
+  const res = await send(area, path, init);
+  if (!res.ok) await unwrap<never>(res);
+  return res.blob();
 }

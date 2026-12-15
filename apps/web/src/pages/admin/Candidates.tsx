@@ -30,7 +30,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useRoles } from '@/api/admin/roles';
 import { useColleges } from '@/api/admin/drives';
 import { allDrives, batchOf, jobProfileLabel, roundOptions } from '@/lib/drivePicker';
-import { JOB_PROFILE_TYPE_LABELS } from '@exam/shared';
+import { AdminRole, CANDIDATE_SOURCES, CANDIDATE_SOURCE_LABELS, JOB_PROFILE_TYPE_LABELS } from '@exam/shared';
+import { useAdminAuth } from '@/stores/adminAuth';
 import {
   CANDIDATE_STATUSES,
   CANDIDATE_TEMPLATE_URL,
@@ -138,6 +139,8 @@ export default function Candidates() {
   const [moving, setMoving] = useState(false);
   const [deciding, setDeciding] = useState<CandidateResult | null>(null);
   const [matching, setMatching] = useState<{ loading: boolean; error: string | null; total: number | null }>({ loading: false, error: null, total: null });
+  // An HOD sees their own department's candidates (the API scopes the list); emails stay with HR.
+  const isHod = useAdminAuth((s) => s.admin?.role) === AdminRole.HOD;
   const roles = useRoles();
   const colleges = useColleges();
   const { data, isPending, error } = useCandidates(f, page, pageSize);
@@ -217,7 +220,7 @@ export default function Candidates() {
               <Button variant="outline" onClick={() => setDeciding('SHORTLISTED')}>Shortlist</Button>
               <Button variant="outline" onClick={() => setDeciding('REJECTED')}>Reject</Button>
               <Button variant="outline" onClick={() => setMoving(true)}>Move to drive</Button>
-              <Button variant="outline" onClick={() => setEmailing(true)}>Send email</Button>
+              {!isHod && <Button variant="outline" onClick={() => setEmailing(true)}>Send email</Button>}
             </>
           )}
           {/* Exports what the filters match (all pages), not just the ticked rows. */}
@@ -313,6 +316,18 @@ export default function Candidates() {
               </TableHead>
               <TableHead>
                 <span className="inline-flex items-center gap-1.5">
+                  Source
+                  <TableHeaderFilter active={Boolean(f.source)} ariaLabel="Filter by source">
+                    <TableHeaderFilterOptions
+                      value={f.source}
+                      options={CANDIDATE_SOURCES.map((v) => ({ value: v, label: CANDIDATE_SOURCE_LABELS[v] }))}
+                      onChange={(v) => set({ source: v as CandidateFilters['source'] })}
+                    />
+                  </TableHeaderFilter>
+                </span>
+              </TableHead>
+              <TableHead>
+                <span className="inline-flex items-center gap-1.5">
                   Status
                   <TableHeaderFilter active={Boolean(f.status)} ariaLabel="Filter by status">
                     <TableHeaderFilterOptions value={f.status} options={CANDIDATE_STATUSES.map((s) => ({ value: s, label: statusText(s) }))} onChange={(v) => set({ status: v })} />
@@ -370,8 +385,8 @@ export default function Candidates() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {isPending && <TableRow><TableCell colSpan={17} className="text-muted-foreground">Loading…</TableCell></TableRow>}
-            {data?.items.length === 0 && <TableRow><TableCell colSpan={17} className="text-muted-foreground">No candidates match.</TableCell></TableRow>}
+            {isPending && <TableRow><TableCell colSpan={18} className="text-muted-foreground">Loading…</TableCell></TableRow>}
+            {data?.items.length === 0 && <TableRow><TableCell colSpan={18} className="text-muted-foreground">No candidates match.</TableCell></TableRow>}
             {data?.items.map((c) => (
               <TableRow key={c.id} data-state={selected.has(c.id) ? 'selected' : undefined}>
                 <TableCell>
@@ -391,6 +406,9 @@ export default function Candidates() {
                 <TableCell className="whitespace-nowrap" title={c.driveDisplayName}>
                   {c.collegeShortCode}
                   <div className="text-xs text-muted-foreground">{batchOf(c.driveDisplayName, c.collegeShortCode)}</div>
+                </TableCell>
+                <TableCell className="whitespace-nowrap" title={c.sourceDetail ?? undefined}>
+                  {CANDIDATE_SOURCE_LABELS[c.source]}
                 </TableCell>
                 <TableCell>
                   <Badge variant="outline">{statusText(c.status)}</Badge>
@@ -426,7 +444,7 @@ export default function Candidates() {
         />
       )}
       <MoveToDriveDialog open={moving} candidateIds={[...selected]} onClose={() => setMoving(false)} onDone={clearSelection} />
-      <SendEmailDialog open={emailing} candidateIds={[...selected]} onClose={() => setEmailing(false)} onDone={clearSelection} />
+      {!isHod && <SendEmailDialog open={emailing} candidateIds={[...selected]} onClose={() => setEmailing(false)} onDone={clearSelection} />}
       <DecisionDialog
         open={deciding !== null}
         decision={deciding ?? 'SHORTLISTED'}

@@ -5,7 +5,7 @@
 
 import { z } from 'zod';
 import { JOB_PROFILE_TYPES, type JobProfileType } from './drives.js';
-import type { RoundType } from '../enums.js';
+import type { ProjectKind, RoundType } from '../enums.js';
 import type { ResumeInfoDto } from './auth.js';
 import type { ProjectSubmissionDto } from './candidateExams.js';
 
@@ -32,6 +32,24 @@ export function normalizeMobile(raw: string): string | null {
   return /^[6-9]\d{9}$/.test(s) ? s : null;
 }
 
+/**
+ * Where the candidate came from. CAMPUS = a college drive; LINKEDIN and
+ * INTERNAL_REFERENCE are off-campus hires, for whom academic details are optional.
+ */
+export const CANDIDATE_SOURCES = ['CAMPUS', 'LINKEDIN', 'INTERNAL_REFERENCE'] as const;
+export type CandidateSource = (typeof CANDIDATE_SOURCES)[number];
+export const CANDIDATE_SOURCE_LABELS: Record<CandidateSource, string> = {
+  CAMPUS: 'Campus',
+  LINKEDIN: 'LinkedIn',
+  INTERNAL_REFERENCE: 'Internal reference',
+};
+/** What the source detail holds for each source (form label). */
+export const CANDIDATE_SOURCE_DETAIL_LABELS: Record<CandidateSource, string | null> = {
+  CAMPUS: null,
+  LINKEDIN: 'LinkedIn profile URL',
+  INTERNAL_REFERENCE: 'Referred by (name / employee code)',
+};
+
 /** Length caps shared by the edit form and the import parser. */
 export const CANDIDATE_NAME_MAX = 150;
 export const CANDIDATE_TEXT_MAX = 200;
@@ -56,6 +74,8 @@ const mobile = z
 const optText = z.string().trim().max(CANDIDATE_TEXT_MAX).nullable();
 const pct = z.number().min(0).max(100).nullable();
 const cpi = z.number().min(0).max(10).nullable();
+const source = z.enum(CANDIDATE_SOURCES);
+const sourceDetail = z.string().trim().max(500).nullable();
 
 // One candidate added by hand from the admin panel; same fields and rules as an import row.
 export const CandidateCreateSchema = z.object({
@@ -68,6 +88,8 @@ export const CandidateCreateSchema = z.object({
   majorCpi: cpi.optional(),
   discipline: optText.optional(),
   programme: optText.optional(),
+  source: source.default('CAMPUS'),
+  sourceDetail: sourceDetail.optional(),
   driveId: z.string().uuid(),
 });
 export type CandidateCreateInput = z.infer<typeof CandidateCreateSchema>;
@@ -94,6 +116,8 @@ export const CandidateUpdateSchema = z
     majorCpi: cpi.optional(),
     discipline: optText.optional(),
     programme: optText.optional(),
+    source: source.optional(),
+    sourceDetail: sourceDetail.optional(),
     driveId: z.string().uuid().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'Nothing to update' });
@@ -146,6 +170,7 @@ export const CandidateListQuerySchema = z.object({
   batch: z.string().trim().min(1).max(60).optional(),
   roundNumber: z.coerce.number().int().min(1).max(20).optional(),
   jobProfileType: z.enum(JOB_PROFILE_TYPES).optional(),
+  source: z.enum(CANDIDATE_SOURCES).optional(),
   status: z.enum(CANDIDATE_PROGRESS_STATUSES).optional(),
   result: z.enum(CANDIDATE_RESULT_FILTERS).optional(),
   flagged: bool.optional(),
@@ -181,6 +206,8 @@ export interface CandidateRowDto {
   majorCpi: number | null;
   discipline: string | null;
   programme: string | null;
+  source: CandidateSource;
+  sourceDetail: string | null;
   jobRoleId: string;
   jobRoleName: string;
   jobProfileType: JobProfileType;
@@ -256,6 +283,8 @@ export interface CandidateDetailDto {
   candidate: CandidateRowDto & { extra: Record<string, string> };
   /** The round type of this application's drive: a PROJECT round has a submission instead of an attempt. */
   roundType: RoundType;
+  /** PROJECT rounds: CODE (zip / GitHub) or DOCUMENT (one document). */
+  projectKind: ProjectKind;
   /** The person's resume (one per account); downloaded through GET /admin/candidates/:id/resume. */
   resume: ResumeInfoDto | null;
   /** PROJECT rounds: the submission; zip downloaded through GET /admin/candidates/:id/project.zip. */

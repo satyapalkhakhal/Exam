@@ -55,6 +55,14 @@ enum CandidateResult {
   REJECTED
 }
 
+// Where a candidate came from (BRD 2.0): a campus drive, or off-campus through
+// LinkedIn or an employee's referral. Academic details are optional for all.
+enum CandidateSource {
+  CAMPUS
+  LINKEDIN
+  INTERNAL_REFERENCE
+}
+
 enum EmailDispatchStatus {
   QUEUED
   SENT
@@ -94,6 +102,13 @@ enum RoundType {
   TEST
   PROJECT
   INTERVIEW
+}
+
+// What a PROJECT round asks for. CODE: a folder/.zip and/or a GitHub link.
+// DOCUMENT: one PDF, Word, PowerPoint or Excel file (non-tech roles), no link.
+enum ProjectKind {
+  CODE
+  DOCUMENT
 }
 
 enum CandidateStatus {
@@ -247,6 +262,8 @@ model ExamRound {
   roundNumber     Int      @map("round_number")
   name            String?
   type            RoundType @default(TEST)
+  // PROJECT rounds only; fixed, like the type, once a candidate has submitted.
+  projectKind     ProjectKind @default(CODE) @map("project_kind")
   durationMinutes Int      @default(60) @map("duration_minutes")
   questionsLocked Boolean  @default(false) @map("questions_locked")
   // Composite-score weights (docs/ai-evaluation.md); the four add up to 100.
@@ -270,11 +287,13 @@ model ExamRound {
 
 // One round at one college in one batch: the date/time window and the open
 // switch. (round_id, college_id, lower(batch)) is unique through the raw index
-// drives_round_college_batch_key.
+// drives_round_college_batch_key. No college = an off-campus drive (LinkedIn,
+// internal references; BRD 2.0), unique per (round_id, lower(batch)) through
+// drives_round_offcampus_batch_key.
 model Drive {
   id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   roundId      String    @map("round_id") @db.Uuid
-  collegeId    String    @map("college_id") @db.Uuid
+  collegeId    String?   @map("college_id") @db.Uuid
   batch        String
   windowStart  DateTime? @map("window_start") @db.Timestamptz(6)
   windowEnd    DateTime? @map("window_end") @db.Timestamptz(6)
@@ -285,7 +304,7 @@ model Drive {
   updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   round         ExamRound         @relation(fields: [roundId], references: [id], onDelete: Restrict)
-  college       College           @relation(fields: [collegeId], references: [id], onDelete: Restrict)
+  college       College?          @relation(fields: [collegeId], references: [id], onDelete: Restrict)
   candidates    Candidate[]
   importBatches ImportBatch[]
   aiRuns        AiEvaluationRun[]
@@ -384,6 +403,9 @@ model Candidate {
   majorCpi       Decimal?         @map("major_cpi") @db.Decimal(5, 2)
   discipline     String?
   programme      String?
+  source         CandidateSource  @default(CAMPUS)
+  // Referrer's name / employee code, or the LinkedIn profile URL.
+  sourceDetail   String?          @map("source_detail")
   extra          Json             @default("{}")
   // Denormalised from drive -> round -> job role; always written together with driveId.
   jobRoleId      String           @map("job_role_id") @db.Uuid
@@ -801,8 +823,9 @@ model AiQuestionScore {
   @@map("ai_question_scores")
 }
 
-// A PROJECT-round application's submission: a zip in object storage
-// (projects/<candidateId>/<uuid>.zip) and/or a GitHub URL, at least one.
+// A PROJECT-round application's submission: a file in object storage
+// (projects/<candidateId>/<uuid>.<ext>) and/or a GitHub URL, at least one.
+// CODE rounds take a .zip and/or the link; DOCUMENT rounds one document only.
 model ProjectSubmission {
   id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   candidateId    String    @unique @map("candidate_id") @db.Uuid

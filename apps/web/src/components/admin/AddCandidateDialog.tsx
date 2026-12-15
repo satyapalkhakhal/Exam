@@ -1,13 +1,16 @@
 // src/components/admin/AddCandidateDialog.tsx
 // Why: add one candidate by hand instead of a CSV import. Same fields and limits as the
 // candidate edit form; name, email and drive (job profile · round · college · batch;
-// spec 2026-11-10) are required, everything else optional.
+// spec 2026-11-10) are required, everything else optional. Source (BRD 2.0): candidates
+// also come off-campus, from LinkedIn or an internal reference; for those the academic
+// details are plainly optional and the roll number is not asked.
 // The server mints the candidate code and rejects an email or mobile already in use.
 
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { normalizeMobile } from '@exam/shared';
+import { CANDIDATE_SOURCES, CANDIDATE_SOURCE_DETAIL_LABELS, CANDIDATE_SOURCE_LABELS, normalizeMobile } from '@exam/shared';
+import { Select } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -28,13 +31,15 @@ const schema = z.object({
   majorCpi: optNum(0, 10, 'CPI'),
   discipline: z.string().trim().max(200),
   programme: z.string().trim().max(200),
+  source: z.enum(CANDIDATE_SOURCES),
+  sourceDetail: z.string().trim().max(500),
   driveId: z.string().min(1, 'Choose a drive'),
 });
 type Values = z.infer<typeof schema>;
 
 const EMPTY: Values = {
   fullName: '', email: '', mobile: '', rollNumber: '', xPercentage: '', xiiPercentage: '',
-  majorCpi: '', discipline: '', programme: '', driveId: '',
+  majorCpi: '', discipline: '', programme: '', source: 'CAMPUS', sourceDetail: '', driveId: '',
 };
 const num = (v: string) => (v === '' ? null : Number(v));
 const txt = (v: string) => (v === '' ? null : v);
@@ -51,10 +56,13 @@ export function AddCandidateDialog({
   onCreated?: (c: CandidateRow) => void;
 }) {
   const create = useCreateCandidate();
-  const { register, control, handleSubmit, reset, formState: { errors } } = useForm<Values>({
+  const { register, control, handleSubmit, reset, watch, formState: { errors } } = useForm<Values>({
     resolver: zodResolver(schema),
     values: { ...EMPTY, driveId: defaultDriveId ?? '' },
   });
+  const source = watch('source');
+  const campus = source === 'CAMPUS';
+  const detailLabel = CANDIDATE_SOURCE_DETAIL_LABELS[source];
   const close = () => {
     reset();
     create.reset();
@@ -83,12 +91,14 @@ export function AddCandidateDialog({
                 fullName: v.fullName,
                 email: v.email.toLowerCase(),
                 mobile: v.mobile === '' ? null : normalizeMobile(v.mobile),
-                rollNumber: txt(v.rollNumber),
+                rollNumber: v.source === 'CAMPUS' ? txt(v.rollNumber) : null,
                 xPercentage: num(v.xPercentage),
                 xiiPercentage: num(v.xiiPercentage),
                 majorCpi: num(v.majorCpi),
                 discipline: txt(v.discipline),
                 programme: txt(v.programme),
+                source: v.source,
+                sourceDetail: v.source === 'CAMPUS' ? null : txt(v.sourceDetail),
                 driveId: v.driveId,
               },
               {
@@ -112,7 +122,17 @@ export function AddCandidateDialog({
               {errors.driveId && <p className="text-xs text-destructive">{errors.driveId.message}</p>}
             </div>
             {field('mobile', 'Mobile', 'tel')}
-            {field('rollNumber', 'Roll number')}
+            <div className="space-y-1.5">
+              <Label htmlFor="ac-source">Source</Label>
+              <Select id="ac-source" {...register('source')}>
+                {CANDIDATE_SOURCES.map((v) => <option key={v} value={v}>{CANDIDATE_SOURCE_LABELS[v]}</option>)}
+              </Select>
+            </div>
+            {detailLabel && <div className="sm:col-span-2">{field('sourceDetail', detailLabel)}</div>}
+            <h3 className="pt-2 text-sm font-medium sm:col-span-2">
+              Academic details <span className="font-normal text-muted-foreground">(optional{campus ? '' : ' for off-campus candidates'})</span>
+            </h3>
+            {campus && field('rollNumber', 'Roll number')}
             {field('xPercentage', 'X percentage', 'number')}
             {field('xiiPercentage', 'XII percentage', 'number')}
             {field('majorCpi', 'Major CPI', 'number')}

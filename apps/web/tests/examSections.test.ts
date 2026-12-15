@@ -10,6 +10,7 @@ const mk = (id: string, over: Partial<CandidateExamDto> = {}): CandidateExamDto 
   jobProfileType: 'PLACEMENT',
   roundNumber: null,
   roundType: 'TEST',
+  projectKind: 'CODE',
   project: null,
   mcqNegativeMarks: 0,
   progress: 'NOT_STARTED',

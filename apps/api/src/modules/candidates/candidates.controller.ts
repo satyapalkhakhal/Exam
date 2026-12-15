@@ -3,9 +3,10 @@
 // header-only CSV so nothing in it can be imported by accident.
 
 import type { NextFunction, Request, Response } from 'express';
+import { CANDIDATE_SOURCE_LABELS } from '@exam/shared';
 import { ok } from '../../shared/http.js';
-import { badRequest, unauthorized } from '../../shared/errors.js';
-import type { CandidatesService } from './candidates.service.js';
+import { badRequest, forbidden, unauthorized } from '../../shared/errors.js';
+import type { CandidateListScope, CandidatesService } from './candidates.service.js';
 import { TEMPLATE_COLUMNS } from './candidateImport.parser.js';
 import { exportFileName, writeWorkbook } from '../results/exports.js';
 
@@ -20,16 +21,23 @@ const actorId = (req: Request): string => {
   if (!req.admin) throw unauthorized();
   return req.admin.id;
 };
+/** The list filters, narrowed to the HOD's own department (an HOD sees no other candidates). */
+const scopedQuery = (req: Request): CandidateListScope => {
+  const query = req.query as unknown as CandidateListScope;
+  if (req.admin?.role !== 'HOD') return query;
+  if (!req.admin.departmentId) throw forbidden('This account has no department.');
+  return { ...query, departmentId: req.admin.departmentId };
+};
 const idOf = (req: Request): string => (req.params as { id: string }).id;
 const ipOf = (req: Request): string | null => req.ip ?? null;
 
 export function createCandidatesController(service: CandidatesService) {
   return {
-    list: wrap(async (req, res) => ok(res, await service.list(req.query as never))),
-    matchingIds: wrap(async (req, res) => ok(res, await service.matchingIds(req.query as never))),
+    list: wrap(async (req, res) => ok(res, await service.list(scopedQuery(req)))),
+    matchingIds: wrap(async (req, res) => ok(res, await service.matchingIds(scopedQuery(req)))),
     // Rows load before the stream starts, so a refusal still gets the JSON error envelope.
     exportList: wrap(async (req, res) => {
-      const rows = await service.exportList(req.query as never, actorId(req), ipOf(req));
+      const rows = await service.exportList(scopedQuery(req), actorId(req), ipOf(req));
       res.status(200);
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       res.setHeader('Content-Disposition', `attachment; filename="${exportFileName('candidates', null, new Date())}"`);
@@ -46,9 +54,14 @@ export function createCandidatesController(service: CandidatesService) {
             { header: 'College', width: 36 },
             { header: 'College code', width: 14 },
             { header: 'Batch', width: 16 },
+            { header: 'Source', width: 18 },
+            { header: 'Source detail', width: 30 },
             { header: 'Resume uploaded', width: 16 },
           ],
-          rows: rows.map((r) => [r.fullName, r.email, r.rollNumber, r.jobRole, r.roundNumber, r.collegeName, r.collegeShortCode, r.batch, r.hasResume ? 'Yes' : 'No']),
+          rows: rows.map((r) => [
+            r.fullName, r.email, r.rollNumber, r.jobRole, r.roundNumber, r.collegeName, r.collegeShortCode, r.batch,
+            CANDIDATE_SOURCE_LABELS[r.source], r.sourceDetail, r.hasResume ? 'Yes' : 'No',
+          ]),
         },
       ]);
     }),

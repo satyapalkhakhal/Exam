@@ -17,7 +17,7 @@ import {
 const actor = { id: 'admin', ip: null };
 const college = (over: Partial<CollegeRow> = {}): CollegeRow => ({ id: 'c1', name: 'IIT Guwahati', shortCode: 'IITG', active: true, driveCount: 0, ...over });
 const round = (over: Partial<RoundRow> = {}): RoundRow => ({
-  id: 'r1', jobRoleId: 'j1', roundNumber: 1, name: null, type: 'TEST', durationMinutes: 60, questionsLocked: false,
+  id: 'r1', jobRoleId: 'j1', roundNumber: 1, name: null, type: 'TEST', projectKind: 'CODE', durationMinutes: 60, questionsLocked: false,
   weightExam: 70, weightX: 10, weightXii: 10, weightCpi: 10, mcqNegativeMarks: 0, questionCount: 0, ...over,
 });
 const drive = (over: Partial<DriveRow> = {}): DriveRow => ({
@@ -116,6 +116,7 @@ const guardState = (over: Partial<RoundGuardState> = {}): RoundGuardState => ({
   mcqNegativeMarks: 0,
   minMcqMarks: null,
   type: 'TEST',
+  projectKind: 'CODE',
   hasActivity: false,
   openDrivesWithoutDeadline: [],
   ...over,
@@ -126,7 +127,7 @@ function withGuard(state: RoundGuardState) {
   return setup({
     updateRound: async (_id, data, _audit, guard) => {
       guard?.(state);
-      return round({ type: data.type ?? state.type });
+      return round({ type: data.type ?? state.type, projectKind: data.projectKind ?? state.projectKind });
     },
   });
 }
@@ -135,10 +136,25 @@ test('addRound passes the type to the repo, TEST when omitted', async () => {
   const { service, calls } = setup();
   await service.addRound('j1', { name: null, type: 'PROJECT' }, actor);
   await service.addRound('j1', { name: 'R' }, actor);
+  await service.addRound('j1', { name: null, type: 'PROJECT', projectKind: 'DOCUMENT' }, actor);
   assert.deepEqual(calls.addRoundData, [
-    { name: null, type: 'PROJECT' },
-    { name: 'R', type: 'TEST' },
+    { name: null, type: 'PROJECT', projectKind: 'CODE' },
+    { name: 'R', type: 'TEST', projectKind: 'CODE' },
+    { name: null, type: 'PROJECT', projectKind: 'DOCUMENT' },
   ]);
+});
+
+test('what a project round asks for can change until someone submits, then it is fixed (409)', async () => {
+  const idle = withGuard(guardState({ type: 'PROJECT' }));
+  const dto = await idle.service.updateRound('r1', { durationMinutes: 60, projectKind: 'DOCUMENT' }, actor);
+  assert.equal(dto.projectKind, 'DOCUMENT');
+  const busy = withGuard(guardState({ type: 'PROJECT', hasActivity: true }));
+  await assert.rejects(
+    () => busy.service.updateRound('r1', { durationMinutes: 60, projectKind: 'DOCUMENT' }, actor),
+    (e: AppError) => e.statusCode === 409 && /already submitted in this round, so what they submit can't change/.test(e.message),
+  );
+  // Sending the stored value is not a change.
+  assert.equal((await busy.service.updateRound('r1', { durationMinutes: 60, projectKind: 'CODE' }, actor)).projectKind, 'CODE');
 });
 
 test('updateRound refuses a type change once a candidate has started or submitted (409)', async () => {

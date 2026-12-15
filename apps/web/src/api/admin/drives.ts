@@ -8,6 +8,7 @@ import type {
   CompositeWeights,
   CopyQuestionsResultDto,
   DriveDto,
+  ProjectKind,
   PromoteResultDto,
   RoundDto,
   RoundType,
@@ -60,6 +61,8 @@ export function useAddRound() {
 export interface RoundSettings {
   name?: string | null;
   type?: RoundType;
+  /** PROJECT rounds: what candidates submit; omitted keeps the stored value (fixed once anyone submits). */
+  projectKind?: ProjectKind;
   durationMinutes: number;
   weights?: CompositeWeights;
   /** Marks deducted per wrong MCQ answer; omitted keeps the stored value (locked once candidates start). */
@@ -84,7 +87,7 @@ export interface DriveFields {
 
 /** Create (with roundId + collegeId) or update (with id) a drive. */
 export type SaveDrive =
-  | ({ id?: undefined; roundId: string; collegeId: string } & DriveFields)
+  | ({ id?: undefined; roundId: string; /** null = off-campus. */ collegeId: string | null } & DriveFields)
   | ({ id: string } & Partial<DriveFields> & { active?: boolean });
 
 export function useSaveDrive() {

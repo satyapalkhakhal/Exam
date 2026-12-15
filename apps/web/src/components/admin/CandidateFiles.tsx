@@ -2,19 +2,23 @@
 // Why: the resume and (PROJECT rounds) the project submission on the candidate
 // page (spec 2026-12-02 §7.5). Downloads are plain links to the API, which
 // streams the file with the admin cookie and audits it; nothing is fetched into
-// a blob here. Candidate-supplied code is untrusted, hence the sandbox note.
+// a blob here. Candidate-supplied code is untrusted, hence the sandbox note. A
+// DOCUMENT round's file gets View (the in-app document viewer) and Download instead of View code.
 
-import { Download, ExternalLink, Eye } from 'lucide-react';
-import type { ProjectSubmissionDto, ResumeInfoDto, RoundType } from '@exam/shared';
-import { canPreviewResume, projectDownloadUrl, resumeDownloadUrl, resumePreviewUrl } from '@/api/admin/candidates';
+import { Link } from 'react-router';
+import { Code2, Download, ExternalLink, Eye } from 'lucide-react';
+import type { ProjectKind, ProjectSubmissionDto, ResumeInfoDto, RoundType } from '@exam/shared';
+import { canPreviewResume, projectDownloadUrl, projectViewerPath, resumeDownloadUrl, resumePreviewUrl } from '@/api/admin/candidates';
+import { documentViewerPath, rendererFor } from '@/lib/documentViewer';
 import { formatFileSize } from '@/lib/emailTemplates';
 import { formatIst } from '@/lib/istTime';
 
 const linkClass = 'inline-flex items-center gap-1 text-primary hover:underline';
 
-export function CandidateFiles({ candidateId, roundType, resume, project }: {
+export function CandidateFiles({ candidateId, roundType, projectKind = 'CODE', resume, project }: {
   candidateId: string;
   roundType: RoundType;
+  projectKind?: ProjectKind;
   resume: ResumeInfoDto | null;
   project: ProjectSubmissionDto | null;
 }) {
@@ -53,10 +57,27 @@ export function CandidateFiles({ candidateId, roundType, resume, project }: {
                   </a>
                 </p>
               )}
-              {project.file && (
+              {project.file && projectKind === 'DOCUMENT' && (
+                <p className="flex flex-wrap items-center gap-x-2">
+                  <span>File: {project.file.fileName}</span>
+                  <span className="text-muted-foreground">· {formatFileSize(project.file.size)}</span>
+                  {rendererFor(project.file.fileName) !== 'none' && (
+                    <Link to={documentViewerPath(candidateId)} className={linkClass}>
+                      <Eye className="h-4 w-4" aria-hidden="true" /> View
+                    </Link>
+                  )}
+                  <a href={projectDownloadUrl(candidateId)} className={linkClass} download>
+                    <Download className="h-4 w-4" aria-hidden="true" /> Download
+                  </a>
+                </p>
+              )}
+              {project.file && projectKind !== 'DOCUMENT' && (
                 <p className="flex flex-wrap items-center gap-x-2">
                   <span>Zip: {project.file.fileName}</span>
                   <span className="text-muted-foreground">· {formatFileSize(project.file.size)}</span>
+                  <Link to={projectViewerPath(candidateId)} className={linkClass}>
+                    <Code2 className="h-4 w-4" aria-hidden="true" /> View code
+                  </Link>
                   <a href={projectDownloadUrl(candidateId)} className={linkClass} download>
                     <Download className="h-4 w-4" aria-hidden="true" /> Download
                   </a>
@@ -65,7 +86,9 @@ export function CandidateFiles({ candidateId, roundType, resume, project }: {
               <p className="text-muted-foreground">
                 Submitted {formatIst(project.submittedAt)} · last updated {formatIst(project.updatedAt)}
               </p>
-              <p className="text-xs text-muted-foreground">Open downloaded projects in a sandbox if unsure.</p>
+              {projectKind !== 'DOCUMENT' && (
+                <p className="text-xs text-muted-foreground">View code reads the zip in the app, nothing is run. Open downloaded projects in a sandbox if unsure.</p>
+              )}
             </>
           ) : (
             <p className="text-muted-foreground">Not submitted yet.</p>

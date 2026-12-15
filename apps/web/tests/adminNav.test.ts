@@ -4,8 +4,8 @@ import { adminHome, navFor } from '../src/lib/adminNav.js';
 
 const labels = (role: Parameters<typeof navFor>[0]) => navFor(role).map((n) => n.label);
 
-test('an HOD sees job profiles, questions, submissions, the leaderboard and feedback only', () => {
-  assert.deepEqual(labels('HOD'), ['Questions', 'Job profiles', 'Submissions', 'Leaderboard', 'Candidate feedback']);
+test('an HOD sees candidates, job profiles, questions, submissions, the leaderboard and feedback only', () => {
+  assert.deepEqual(labels('HOD'), ['Candidates', 'Questions', 'Job profiles', 'Submissions', 'Leaderboard', 'Candidate feedback']);
 });
 
 test('an Evaluator keeps Dashboard and Submissions', () => {
