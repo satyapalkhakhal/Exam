@@ -94,7 +94,12 @@ export async function writeCsv(out: Writable, sheets: SheetSpec[]): Promise<void
     });
   await write(`\uFEFF${line(header)}`);
   for (const r of rows) await write(line(r));
-  await new Promise<void>((resolve) => out.end(resolve));
+  // end() without a callback: the compression middleware's res.end rejects a function argument.
+  await new Promise<void>((resolve, reject) => {
+    out.once('finish', resolve);
+    out.once('error', reject);
+    out.end();
+  });
 }
 
 export async function writeWorkbook(out: Writable, sheets: SheetSpec[]): Promise<void> {

@@ -149,6 +149,8 @@ export interface ExamSummaryDto {
    * are marked later and are not included.
    */
   mcqResult: McqResultDto | null;
+  /** True once the candidate has sent the post-exam feedback for this attempt (BRD 2.0). */
+  feedbackGiven: boolean;
 }
 
 export interface McqResultDto {

@@ -469,6 +469,7 @@ test('GET /exam/summary after submit: receipt fields and counts only, never answ
     questionCount: total,
     answeredCount: answered,
     mcqResult: null,
+    feedbackGiven: false,
   });
   assert.ok(!JSON.stringify(res.body).includes('after submit'), 'no answer text in the summary');
 });

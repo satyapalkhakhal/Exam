@@ -412,6 +412,7 @@ model Candidate {
   loginLogs    CandidateLoginLog[]
   history      CandidateStatusHistory[]
   emails       EmailDispatch[]
+  feedback     ExamFeedback[]
   project      ProjectSubmission?
 
   @@unique([accountId, driveId])
@@ -452,10 +453,40 @@ model ExamAttempt {
   questions    AttemptQuestion[]
   evaluation   AttemptEvaluation?
   activityLogs ActivityLog[]
+  feedback     ExamFeedback?
 
   @@index([candidateId])
   @@index([status, endsAt])
   @@map("exam_attempts")
+}
+
+enum FeedbackDifficulty {
+  TOO_EASY
+  JUST_RIGHT
+  TOO_HARD
+}
+
+// Post-exam candidate feedback (BRD 2.0): one row per attempt, one column per answer
+// so it can be summarised and exported across candidates. overall_rating is 1..5
+// (CHECK in the migration).
+model ExamFeedback {
+  id                    String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  attemptId             String             @unique @map("attempt_id") @db.Uuid
+  candidateId           String             @map("candidate_id") @db.Uuid
+  overallRating         Int                @map("overall_rating") @db.SmallInt
+  difficulty            FeedbackDifficulty
+  timeEnough            Boolean            @map("time_enough")
+  technicalIssues       Boolean            @map("technical_issues")
+  technicalIssueDetails String?            @map("technical_issue_details")
+  comments              String?
+  createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  attempt   ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  candidate Candidate   @relation(fields: [candidateId], references: [id], onDelete: Restrict)
+
+  @@index([candidateId])
+  @@index([createdAt])
+  @@map("exam_feedback")
 }
 
 model AttemptQuestion {

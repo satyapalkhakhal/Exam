@@ -58,6 +58,10 @@ export function createExamController(service: ExamService) {
     start: wrap(async (req, res) => ok(res, await service.start(authed(req), app(req), req.body, clientInfo(req)))),
     state: wrap(async (req, res) => ok(res, await service.getState(authed(req), app(req)))),
     summary: wrap(async (req, res) => ok(res, await service.getSummary(app(req)))),
+    feedback: wrap(async (req, res) => {
+      await service.submitFeedback(app(req), req.body);
+      return ok(res, { ok: true }, 201);
+    }),
     resume: wrap(async (req, res) => ok(res, await service.resume(authed(req), app(req), clientInfo(req)))),
     save: wrap(async (req, res) => ok(res, await service.saveAnswer(authed(req), app(req), param(req), req.body, clientInfo(req)))),
     choice: wrap(async (req, res) => ok(res, await service.saveChoice(authed(req), app(req), param(req), req.body))),

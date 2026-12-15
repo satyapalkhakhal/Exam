@@ -8,8 +8,12 @@
 //     Round 2, and the two best of those to Round 3.
 //   - "Equity Research Analyst (Demo)" (Research): MCQ-only Round 1, 6 candidates,
 //     so each HOD sees only their own department.
-// Every demo admin signs in with DEMO_PASSWORD below. Refuses to run twice (the
-// Technology job profile is the marker). Usage: pnpm --filter @exam/api seed:hod-demo
+//   - Post-exam feedback on about 4 in 5 submitted demo attempts (ratings, difficulty,
+//     time, technical issues, comments) for the Candidate feedback report.
+// Every demo admin signs in with DEMO_PASSWORD below. The demo profiles are created
+// once (the Technology job profile is the marker); a re-run only adds feedback to
+// demo attempts that have none, so it also backfills an older demo seed.
+// Usage: pnpm --filter @exam/api seed:hod-demo
 
 import bcrypt from 'bcrypt';
 import { randomUUID } from 'node:crypto';
@@ -336,9 +340,76 @@ async function createAttempt(candidateId: string, plan: Plan, questions: Questio
   }
 }
 
+const FEEDBACK_COMMENTS = [
+  'Questions were clear and relevant to the role.',
+  'Good mix of MCQ and written questions.',
+  'The written questions needed more time.',
+  'Would like a sample question before the test starts.',
+  'Smooth experience overall, thank you.',
+  'Some MCQ options were confusing.',
+  'Autosave gave me confidence. Nice platform.',
+];
+const FEEDBACK_ISSUES = [
+  'Page reloaded once on mobile data, but my answers were saved.',
+  'Location permission prompt took a while to appear.',
+  'Timer looked out of sync for a few seconds after reconnecting.',
+];
+
+/**
+ * Feedback for every submitted demo attempt that has none, skipping about 1 in 5 (not
+ * every candidate fills the optional form). Answers follow the score: strong candidates
+ * rate higher and find it about right, weak ones find it hard; auto-submitted ones
+ * mostly say the time was not enough. Deterministic, so re-runs add nothing new.
+ */
+async function seedFeedback(): Promise<number> {
+  const attempts = await prisma.examAttempt.findMany({
+    where: {
+      status: { in: ['SUBMITTED', 'AUTO_SUBMITTED'] },
+      feedback: { is: null },
+      candidate: { jobRole: { name: { in: [TECH_ROLE, RESEARCH_ROLE] } } },
+    },
+    select: { id: true, candidateId: true, status: true, submittedAt: true, percentage: true, mcqMarks: true, mcqMaxMarks: true, maxMarks: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  let created = 0;
+  for (const a of attempts) {
+    // Fixed per attempt (from its id), so a re-run never fills in the ones skipped before.
+    if (parseInt(a.id.slice(-4), 16) % 5 === 0) continue;
+    const pct =
+      a.percentage !== null
+        ? Number(a.percentage)
+        : Number(a.mcqMaxMarks) > 0
+          ? (Math.max(0, Number(a.mcqMarks ?? 0)) / Number(a.mcqMaxMarks)) * 100
+          : 50;
+    const auto = a.status === 'AUTO_SUBMITTED';
+    const rating = Math.max(1, Math.min(5, Math.round(1.5 + pct / 30 + (rand() - 0.5))));
+    const difficulty = pct >= 85 ? (rand() < 0.4 ? 'TOO_EASY' : 'JUST_RIGHT') : pct >= 50 ? 'JUST_RIGHT' : 'TOO_HARD';
+    const timeEnough = auto ? rand() < 0.2 : rand() < 0.8;
+    const technicalIssues = rand() < 0.18;
+    const comments = rand() < 0.55 ? FEEDBACK_COMMENTS[Math.floor(rand() * FEEDBACK_COMMENTS.length)]! : null;
+    const at = a.submittedAt ?? new Date();
+    await prisma.examFeedback.create({
+      data: {
+        attemptId: a.id,
+        candidateId: a.candidateId,
+        overallRating: rating,
+        difficulty,
+        timeEnough,
+        technicalIssues,
+        technicalIssueDetails: technicalIssues ? FEEDBACK_ISSUES[Math.floor(rand() * FEEDBACK_ISSUES.length)]! : null,
+        comments,
+        createdAt: new Date(at.getTime() + (2 + Math.floor(rand() * 8)) * 60_000),
+      },
+    });
+    created += 1;
+  }
+  return created;
+}
+
 async function main(): Promise<void> {
   if (await prisma.jobRole.findFirst({ where: { name: TECH_ROLE } })) {
-    console.log(`"${TECH_ROLE}" already exists: demo data is already seeded. Nothing to do.`);
+    const added = await seedFeedback();
+    console.log(`"${TECH_ROLE}" already exists: demo profiles are already seeded. Feedback added to ${added} attempt(s).`);
     return;
   }
   const hash = await bcrypt.hash(DEMO_PASSWORD, 12);
@@ -391,12 +462,14 @@ async function main(): Promise<void> {
     await createAttempt(c.id, RESEARCH_PLANS[i]!, rq, rr1.durationMinutes, daysAgo(6, 11), evaluatorId, researchHod);
   }
 
+  const feedback = await seedFeedback();
   console.log('HOD demo data created.');
   console.log(`  Logins (password = DEMO_PASSWORD in src/scripts/seed-hod-demo.ts):`);
   for (const a of DEMO_ADMINS) console.log(`    ${a.email}  HOD, ${a.dept}`);
   console.log(`    ${DEMO_EVALUATOR.email}  Evaluator`);
   console.log(`  ${TECH_ROLE}: R1 ${TECH_PEOPLE.length} candidates, R2 ${qualifiedR1.length}, R3 interview ${qualifiedR2.length}`);
   console.log(`  ${RESEARCH_ROLE}: R1 ${RESEARCH_PEOPLE.length} candidates (MCQ only)`);
+  console.log(`  Post-exam feedback on ${feedback} attempt(s)`);
 }
 
 main()

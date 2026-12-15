@@ -434,7 +434,7 @@ export const examRepository = {
     const [attempt, questionCount, answeredCount, questions] = await Promise.all([
       prisma.examAttempt.findUnique({
         where: { id: attemptId },
-        select: { status: true, submitType: true, startedAt: true, submittedAt: true, mcqMarks: true, mcqMaxMarks: true },
+        select: { status: true, submitType: true, startedAt: true, submittedAt: true, mcqMarks: true, mcqMaxMarks: true, feedback: { select: { id: true } } },
       }),
       prisma.attemptQuestion.count({ where: { attemptId } }),
       prisma.answer.count({ where: { attemptQuestion: { attemptId }, OR: [{ wordCount: { gt: 0 } }, { selectedOption: { not: null } }] } }),
@@ -449,13 +449,41 @@ export const examRepository = {
       unanswered: selected.filter((s) => s === null).length,
       hasWritten: questions.some((q) => q.typeSnapshot === 'WRITTEN'),
     };
-    const { mcqMarks, mcqMaxMarks, ...rest } = attempt;
+    const { mcqMarks, mcqMaxMarks, feedback, ...rest } = attempt;
     return {
       ...rest,
+      feedbackGiven: feedback !== null,
       questionCount,
       answeredCount,
       mcq: { ...mcqCounts, marks: mcqMarks === null ? null : Number(mcqMarks), maxMarks: Number(mcqMaxMarks) },
     };
+  },
+
+  /** The application's latest submitted (manual or auto) attempt: the one feedback belongs to. */
+  findSubmittedAttempt(candidateId: string): Promise<{ id: string } | null> {
+    return prisma.examAttempt.findFirst({
+      where: { candidateId, status: { in: ['SUBMITTED', 'AUTO_SUBMITTED'] } },
+      orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+      select: { id: true },
+    });
+  },
+
+  /**
+   * Inserts the feedback; false when the attempt already has one. ON CONFLICT DO NOTHING
+   * on the unique attempt_id index, so two racing submits cannot both win.
+   */
+  async createFeedback(input: {
+    attemptId: string;
+    candidateId: string;
+    overallRating: number;
+    difficulty: 'TOO_EASY' | 'JUST_RIGHT' | 'TOO_HARD';
+    timeEnough: boolean;
+    technicalIssues: boolean;
+    technicalIssueDetails: string | null;
+    comments: string | null;
+  }): Promise<boolean> {
+    const { count } = await prisma.examFeedback.createMany({ data: [input], skipDuplicates: true });
+    return count === 1;
   },
 
   async attemptQuestionIds(attemptId: string): Promise<Set<string>> {

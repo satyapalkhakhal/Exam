@@ -17,7 +17,7 @@ const summary = {
   submittedAt: '2026-11-01T09:52:30.000Z',
   questionCount: 10,
   answeredCount: 8,
-  mcqResult: null,
+  mcqResult: null, feedbackGiven: false,
 };
 
 test('receipt rows for a manual submission', () => {

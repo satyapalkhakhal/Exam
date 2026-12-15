@@ -14,7 +14,7 @@
 // checked under the account row lock.
 
 import crypto from 'node:crypto';
-import { countWords, examAvailability, type CandidateExamDetailDto, type CandidateExamDto, type CandidateExamListDto, type ExamEventsInput, type ExamStartInput, type ExamState, type ExamSummaryDto, type JobProfileType, type RoundType, type SaveAnswerInput, type SaveAnswerResult, type SaveChoiceInput } from '@exam/shared';
+import { countWords, examAvailability, type CandidateExamDetailDto, type CandidateExamDto, type CandidateExamListDto, type ExamEventsInput, type ExamFeedbackValues, type ExamStartInput, type ExamState, type ExamSummaryDto, type JobProfileType, type RoundType, type SaveAnswerInput, type SaveAnswerResult, type SaveChoiceInput } from '@exam/shared';
 import { logger } from '../../infrastructure/logger/logger.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../../shared/errors.js';
 import { toProjectDto } from '../projects/projects.service.js';
@@ -291,7 +291,25 @@ export function createExamService(deps: ExamServiceDeps) {
       questionCount: s.questionCount,
       answeredCount: s.answeredCount,
       mcqResult: mcqResultOf(s),
+      feedbackGiven: s.feedbackGiven,
     };
+  }
+
+  /** The candidate's optional post-exam feedback: one per submitted attempt (409 NOT_SUBMITTED / FEEDBACK_EXISTS). */
+  async function submitFeedback(applicationId: string, input: ExamFeedbackValues): Promise<void> {
+    const attempt = await repo.findSubmittedAttempt(applicationId);
+    if (!attempt) throw conflict('Feedback can be sent once the exam is submitted.', 'NOT_SUBMITTED');
+    const created = await repo.createFeedback({
+      attemptId: attempt.id,
+      candidateId: applicationId,
+      overallRating: input.overallRating,
+      difficulty: input.difficulty,
+      timeEnough: input.timeEnough,
+      technicalIssues: input.technicalIssues,
+      technicalIssueDetails: input.technicalIssues ? input.technicalIssueDetails : null,
+      comments: input.comments,
+    });
+    if (!created) throw conflict('Feedback has already been sent for this exam.', 'FEEDBACK_EXISTS');
   }
 
   async function getState(auth: Auth, applicationId: string): Promise<ExamState> {
@@ -655,6 +673,7 @@ export function createExamService(deps: ExamServiceDeps) {
     listExams,
     getExam,
     getSummary,
+    submitFeedback,
     start,
     getState,
     resume,

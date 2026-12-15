@@ -30,6 +30,7 @@ export const NAV_ENTRIES: NavEntry[] = [
   { label: 'Departments', to: '/admin/departments', roles: SA },
   { label: 'Submissions', to: '/admin/submissions', roles: MARKERS },
   { label: 'Leaderboard', to: '/admin/leaderboard', roles: SA_HOD },
+  { label: 'Candidate feedback', to: '/admin/feedback', roles: SA_HOD },
   { label: 'Email templates', to: '/admin/email-templates', roles: SA },
   { label: 'Admin Users', to: '/admin/users', roles: SA },
   { label: 'Integrations', to: '/admin/integrations', roles: SA },

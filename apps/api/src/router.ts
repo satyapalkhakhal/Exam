@@ -16,6 +16,7 @@ import { candidateAuthService, createCandidateAuthRouter } from './modules/candi
 import { createExamRouter, examAuth, examService, ownsApplication } from './modules/exam/index.js';
 import { createEvaluationRouter, evaluation } from './modules/evaluation/index.js';
 import { createResultsRouter, results } from './modules/results/index.js';
+import { createFeedbackRouter, feedback } from './modules/feedback/index.js';
 import { aiEvaluation, createAiEvaluationRouter } from './modules/aiEvaluation/index.js';
 import { audit, createAuditRouter } from './modules/audit/index.js';
 import { createAdminResumeRouter, createCandidateResumeRouter, resumes } from './modules/resumes/index.js';
@@ -48,6 +49,8 @@ router.use('/admin/ai-evaluations', ...superAdminOnly, createAiEvaluationRouter(
 router.use('/admin/email-templates', ...superAdminOnly, createEmailTemplatesRouter(emails));
 router.use('/admin/emails', ...superAdminOnly, createEmailsRouter(emails));
 router.use('/admin/departments', authenticateAdmin, createDepartmentsRouter(departments));
+// Per-route roles inside: Super Admin and HOD (own department only).
+router.use('/admin/feedback', authenticateAdmin, createFeedbackRouter(feedback));
 router.use('/admin/roles', authenticateAdmin, createJobRolesRouter(jobRoles));
 router.use('/admin/rounds', authenticateAdmin, createRoundQuestionsRouter(questions));
 router.use('/admin/questions', authenticateAdmin, createQuestionsRouter(questions));

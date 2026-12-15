@@ -58,6 +58,7 @@ function fakeAdmins() {
     role: 'SUPER_ADMIN',
     active: true,
     lastLoginAt: null,
+    department: null,
     lockedUntil: new Date(Date.now() + 600_000),
     createdAt: new Date(),
     passwordHash: 'old',
