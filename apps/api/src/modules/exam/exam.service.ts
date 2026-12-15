@@ -14,7 +14,7 @@
 // checked under the account row lock.
 
 import crypto from 'node:crypto';
-import { countWords, examAvailability, type CandidateExamDetailDto, type CandidateExamDto, type CandidateExamListDto, type ExamEventsInput, type ExamFeedbackValues, type ExamStartInput, type ExamState, type ExamSummaryDto, type JobProfileType, type RoundType, type SaveAnswerInput, type SaveAnswerResult, type SaveChoiceInput } from '@exam/shared';
+import { countWords, examAvailability, type CandidateExamDetailDto, type CandidateExamDto, type CandidateExamListDto, type ExamEventsInput, type ExamFeedbackValues, type ExamStartInput, type ExamState, type ExamSummaryDto, type JobProfileType, type ProjectKind, type RoundType, type SaveAnswerInput, type SaveAnswerResult, type SaveChoiceInput } from '@exam/shared';
 import { logger } from '../../infrastructure/logger/logger.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../../shared/errors.js';
 import { toProjectDto } from '../projects/projects.service.js';
@@ -62,6 +62,8 @@ export interface DriveExamSettings {
   mcqNegativeMarks: number;
   /** PROJECT rounds are submitted on the project page, never started as an exam. */
   roundType: RoundType;
+  /** PROJECT rounds: code or one document. */
+  projectKind: ProjectKind;
 }
 
 export interface IntegrityCounts {
@@ -561,6 +563,7 @@ export function createExamService(deps: ExamServiceDeps) {
               }
             : null,
         roundType: s?.roundType ?? 'TEST',
+        projectKind: s?.projectKind ?? 'CODE',
         project: s?.roundType === 'PROJECT' && a.project ? toProjectDto(a.project) : null,
       };
     });

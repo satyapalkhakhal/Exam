@@ -16,7 +16,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Lock } from 'lucide-react';
-import { AdminRole, ROUND_TYPE_LABELS, examAvailability, JOB_PROFILE_TYPES, JOB_PROFILE_TYPE_LABELS, type DriveDto, type ExamAvailability, type JobProfileType, type RoundDto, type RoundType } from '@exam/shared';
+import { AdminRole, PROJECT_KIND_LABELS, ROUND_TYPE_LABELS, collegeCodeOf, collegeNameOf, examAvailability, JOB_PROFILE_TYPES, JOB_PROFILE_TYPE_LABELS, type DriveDto, type ExamAvailability, type JobProfileType, type RoundDto, type RoundType } from '@exam/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -132,6 +132,7 @@ const roundSchema = z
   .object({
     name: z.string().trim().max(60, 'At most 60 characters'),
     type: z.enum(['TEST', 'PROJECT', 'INTERVIEW']),
+    projectKind: z.enum(['CODE', 'DOCUMENT']),
     durationMinutes: z.number({ invalid_type_error: 'Enter minutes' }).int('Whole minutes').min(10, 'At least 10').max(240, 'At most 240'),
     mcqNegativeMarks: z
       .number({ invalid_type_error: 'Enter 0 for no negative marking' })
@@ -147,7 +148,7 @@ function RoundDialog({ round, label, onClose }: { round: RoundDto | null; label:
   const save = useUpdateRound();
   const { register, handleSubmit, reset, watch, formState: { errors } } = useForm<RoundValues>({
     resolver: zodResolver(roundSchema),
-    values: round ? { name: round.name ?? '', type: round.type, durationMinutes: round.durationMinutes, mcqNegativeMarks: round.mcqNegativeMarks, weights: { ...round.weights } } : undefined,
+    values: round ? { name: round.name ?? '', type: round.type, projectKind: round.projectKind, durationMinutes: round.durationMinutes, mcqNegativeMarks: round.mcqNegativeMarks, weights: { ...round.weights } } : undefined,
   });
   const weights = watch('weights');
   const roundType = watch('type');
@@ -177,6 +178,7 @@ function RoundDialog({ round, label, onClose }: { round: RoundDto | null; label:
                 id: round.id,
                 name: v.name.trim() || null,
                 ...(v.type !== round.type ? { type: v.type } : {}),
+                ...(v.type === 'PROJECT' && v.projectKind !== round.projectKind ? { projectKind: v.projectKind } : {}),
                 // The API always wants a duration; the stored one (or 60) goes when the round has no timer.
                 durationMinutes: v.type === 'TEST' ? v.durationMinutes : round.durationMinutes || 60,
                 // Locked with the questions once candidates have started: never sent then.
@@ -197,14 +199,25 @@ function RoundDialog({ round, label, onClose }: { round: RoundDto | null; label:
                 <Label htmlFor="rd-type">Type</Label>
                 <Select id="rd-type" aria-describedby="rd-type-note" {...register('type')}>
                   <option value="TEST">Test (timed exam)</option>
-                  <option value="PROJECT">Project (submit a folder or GitHub link)</option>
+                  <option value="PROJECT">Project (upload by deadline)</option>
                   <option value="INTERVIEW">{ROUND_TYPE_LABELS.INTERVIEW}</option>
                 </Select>
               </div>
             </div>
+            {isProject && (
+              <div className="space-y-1.5">
+                <Label htmlFor="rd-kind">Candidates submit</Label>
+                <Select id="rd-kind" className="sm:max-w-sm" {...register('projectKind')}>
+                  <option value="CODE">{PROJECT_KIND_LABELS.CODE}</option>
+                  <option value="DOCUMENT">{PROJECT_KIND_LABELS.DOCUMENT}</option>
+                </Select>
+              </div>
+            )}
             <p id="rd-type-note" className="text-xs text-muted-foreground">
               {isProject
-                ? 'Candidates upload their project folder and/or a GitHub link until the drive deadline. No questions, timer or marks.'
+                ? watch('projectKind') === 'DOCUMENT'
+                  ? 'Candidates upload one file (PDF, Word, PowerPoint or Excel, up to 25 MB) until the drive deadline. No GitHub link, questions, timer or marks. This can’t change once a candidate has submitted.'
+                  : 'Candidates upload their project folder and/or a GitHub link until the drive deadline. No questions, timer or marks. This can’t change once a candidate has submitted.'
                 : roundType === 'INTERVIEW'
                   ? 'Candidates meet the panel in person. No online exam, questions or marks. HR emails the details; the HOD records Selected or Rejected on the leaderboard.'
                   : 'The type can’t change once a candidate has started this round.'}
@@ -286,7 +299,7 @@ function RoundSection({ role, round, actions, readOnlyDrives }: { role: JobRole;
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="font-medium">Round {round.roundNumber}{round.name ? ` · ${round.name}` : ''}</span>
           {round.type === 'PROJECT' ? (
-            <Badge variant="outline">Project round</Badge>
+            <Badge variant="outline">{round.projectKind === 'DOCUMENT' ? 'Project round · document' : 'Project round · code'}</Badge>
           ) : round.type === 'INTERVIEW' ? (
             <Badge variant="outline">{ROUND_TYPE_LABELS.INTERVIEW}</Badge>
           ) : (
@@ -326,8 +339,8 @@ function RoundSection({ role, round, actions, readOnlyDrives }: { role: JobRole;
                 const avail = examAvailability(d, now);
                 return (
                   <TableRow key={d.id}>
-                    <TableCell className="font-medium" title={d.college.name}>
-                      {d.college.shortCode} {!d.active && <Badge variant="outline">Inactive</Badge>}
+                    <TableCell className="font-medium" title={collegeNameOf(d.college)}>
+                      {collegeCodeOf(d.college)} {!d.active && <Badge variant="outline">Inactive</Badge>}
                     </TableCell>
                     <TableCell>{d.batch}</TableCell>
                     <TableCell className="text-muted-foreground">

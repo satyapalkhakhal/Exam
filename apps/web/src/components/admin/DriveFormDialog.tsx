@@ -3,12 +3,13 @@
 // 2026-11-10). Window times are typed and shown in IST and sent as ISO UTC; the
 // server enforces end > start too, this just fails fast. Also opened prefilled
 // (college + batch) by "Move shortlisted to Round n+1" when the next drive is missing.
+// "Off-campus" (no college) is the drive for LinkedIn and internal-reference hires.
 
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import type { DriveDto, RoundType } from '@exam/shared';
-import { DRIVE_BATCH_MAX } from '@exam/shared';
+import { DRIVE_BATCH_MAX, OFF_CAMPUS_LABEL } from '@exam/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -18,6 +19,10 @@ import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useColleges, useSaveDrive } from '@/api/admin/drives';
 import { isoToIstInput, istInputToIso } from '@/lib/istTime';
+
+/** The College select's value for an off-campus drive (sent as collegeId null). */
+const OFF_CAMPUS = 'OFF_CAMPUS';
+const collegeValue = (id: string | null | undefined): string => (id === null ? OFF_CAMPUS : (id ?? ''));
 
 const schema = z
   .object({
@@ -42,7 +47,7 @@ export interface DriveFormDialogProps {
   /** Editing this drive; omitted = add a new one. */
   drive?: DriveDto | null;
   /** Prefill for a new drive (e.g. the same college + batch as the Round 1 drive). */
-  prefill?: { collegeId: string; batch: string };
+  prefill?: { collegeId: string | null; batch: string };
   onClose: () => void;
   onSaved?: (drive: DriveDto) => void;
 }
@@ -56,7 +61,7 @@ export function DriveFormDialog({ open, roundId, roundLabel, roundType = 'TEST',
     resolver: zodResolver(schema),
     values: open
       ? {
-          collegeId: editing?.college.id ?? prefill?.collegeId ?? '',
+          collegeId: editing ? collegeValue(editing.college?.id ?? null) : collegeValue(prefill?.collegeId),
           batch: editing?.batch ?? prefill?.batch ?? '',
           windowStart: isoToIstInput(editing?.windowStart ?? null),
           windowEnd: isoToIstInput(editing?.windowEnd ?? null),
@@ -70,7 +75,7 @@ export function DriveFormDialog({ open, roundId, roundLabel, roundType = 'TEST',
     save.reset();
     onClose();
   };
-  const activeColleges = (colleges.data ?? []).filter((c) => c.active || c.id === editing?.college.id);
+  const activeColleges = (colleges.data ?? []).filter((c) => c.active || c.id === editing?.college?.id);
   // The server refuses a batch change once people are in the drive (same-round+batch rule, Round 2 pairing).
   const batchLocked = Boolean(editing && editing.counts.candidates > 0);
 
@@ -81,8 +86,8 @@ export function DriveFormDialog({ open, roundId, roundLabel, roundType = 'TEST',
           <DialogTitle>{editing ? `Edit drive: ${editing.displayName}` : `Add drive to ${roundLabel}`}</DialogTitle>
           <DialogDescription>
             {isProject
-              ? 'One college, one batch. Times are in IST; candidates can submit their project inside the window while the drive is open. Uploads must finish before the deadline.'
-              : 'One college, one batch. Times are in IST; candidates can only start inside the window while the drive is open.'}
+              ? 'One college (or off-campus), one batch. Times are in IST; candidates can submit their project inside the window while the drive is open. Uploads must finish before the deadline.'
+              : 'One college (or off-campus), one batch. Times are in IST; candidates can only start inside the window while the drive is open.'}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -105,7 +110,8 @@ export function DriveFormDialog({ open, roundId, roundLabel, roundType = 'TEST',
               instructions: v.instructions,
               isOpen: v.isOpen,
             };
-            save.mutate(editing ? { id: editing.id, ...fields } : { roundId, collegeId: v.collegeId, ...fields }, {
+            const collegeId = v.collegeId === OFF_CAMPUS ? null : v.collegeId;
+            save.mutate(editing ? { id: editing.id, ...fields } : { roundId, collegeId, ...fields }, {
               onSuccess: (saved) => {
                 onSaved?.(saved);
                 close();
@@ -119,6 +125,7 @@ export function DriveFormDialog({ open, roundId, roundLabel, roundType = 'TEST',
                 <Label htmlFor="df-college">College</Label>
                 <Select id="df-college" disabled={Boolean(editing)} error={errors.collegeId?.message} {...register('collegeId')}>
                   <option value="">{colleges.isPending ? 'Loading…' : 'Select a college…'}</option>
+                  <option value={OFF_CAMPUS}>{OFF_CAMPUS_LABEL} (LinkedIn, internal references)</option>
                   {activeColleges.map((c) => (
                     <option key={c.id} value={c.id}>{c.shortCode} · {c.name}</option>
                   ))}

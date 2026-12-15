@@ -25,7 +25,7 @@ export const projectsRepository: ProjectsRepository = {
         id: true,
         status: true,
         result: true,
-        drive: { select: { isOpen: true, windowStart: true, windowEnd: true, round: { select: { type: true } } } },
+        drive: { select: { isOpen: true, windowStart: true, windowEnd: true, round: { select: { type: true, projectKind: true } } } },
         project: { select: submissionSelect },
       },
     });
@@ -33,6 +33,7 @@ export const projectsRepository: ProjectsRepository = {
     return {
       candidateId: c.id,
       roundType: c.drive.round.type,
+      projectKind: c.drive.round.projectKind,
       status: c.status,
       result: c.result,
       isOpen: c.drive.isOpen,
@@ -47,9 +48,9 @@ export const projectsRepository: ProjectsRepository = {
       await tx.$queryRaw`SELECT id FROM candidates WHERE id = ${applicationId}::uuid FOR UPDATE`;
       const c = await tx.candidate.findUniqueOrThrow({
         where: { id: applicationId },
-        select: { status: true, result: true, project: { select: submissionSelect } },
+        select: { status: true, result: true, project: { select: submissionSelect }, drive: { select: { round: { select: { projectKind: true } } } } },
       });
-      const plan = planChange({ status: c.status, result: c.result, submission: c.project }, change, at);
+      const plan = planChange({ status: c.status, result: c.result, submission: c.project, projectKind: c.drive.round.projectKind }, change, at);
       const data: Omit<SubmissionRow, 'updatedAt'> = {
         githubUrl: plan.row.githubUrl,
         fileKey: plan.row.fileKey,
@@ -74,7 +75,11 @@ export const projectsRepository: ProjectsRepository = {
   },
 
   async fileForAdmin(candidateId) {
-    const p = await prisma.projectSubmission.findUnique({ where: { candidateId }, select: { fileKey: true, fileName: true } });
-    return p?.fileKey ? { key: p.fileKey, fileName: p.fileName ?? 'project.zip' } : null;
+    const p = await prisma.projectSubmission.findUnique({
+      where: { candidateId },
+      select: { fileKey: true, fileName: true, candidate: { select: { drive: { select: { round: { select: { projectKind: true } } } } } } },
+    });
+    if (!p?.fileKey) return null;
+    return { key: p.fileKey, fileName: p.fileName ?? `project.${p.fileKey.split('.').pop()}`, projectKind: p.candidate.drive.round.projectKind };
   },
 };

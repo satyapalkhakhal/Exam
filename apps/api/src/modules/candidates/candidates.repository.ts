@@ -16,13 +16,15 @@ import {
   type CandidateListQuery,
   type CandidateMoveResultDto,
   type CandidateRowDto,
+  collegeCodeOf,
+  OFF_CAMPUS_LABEL,
 } from '@exam/shared';
 import { prisma } from '../../infrastructure/db/prisma.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { conflict } from '../../shared/errors.js';
 import { writeAudit } from '../audit/index.js';
 import { attemptCounts } from '../exam/attemptCounts.js';
-import type { CandidatesRepository } from './candidates.service.js';
+import type { CandidateListScope, CandidatesRepository } from './candidates.service.js';
 import type { ExistingAccount } from './candidateImport.parser.js';
 
 const include = {
@@ -35,9 +37,9 @@ const driveNameSelect = {
   jobRole: { select: { name: true } },
   drive: { select: { batch: true, round: { select: { roundNumber: true } }, college: { select: { shortCode: true } } } },
 } as const;
-type DriveNamed = { jobRole: { name: string }; drive: { batch: string; round: { roundNumber: number }; college: { shortCode: string } } };
+type DriveNamed = { jobRole: { name: string }; drive: { batch: string; round: { roundNumber: number }; college: { shortCode: string } | null } };
 const nameOf = (c: DriveNamed): string =>
-  driveDisplayName({ jobRoleName: c.jobRole.name, roundNumber: c.drive.round.roundNumber, collegeShortCode: c.drive.college.shortCode, batch: c.drive.batch });
+  driveDisplayName({ jobRoleName: c.jobRole.name, roundNumber: c.drive.round.roundNumber, collegeShortCode: collegeCodeOf(c.drive.college), batch: c.drive.batch });
 
 const HELD = 'This person is already in this drive.';
 const SAME_ROUND_BATCH = (s: { collegeShortCode: string; batch: string }) =>
@@ -58,9 +60,9 @@ export async function siblingEntry(
 ): Promise<{ collegeShortCode: string; batch: string } | null> {
   const except = exceptCandidateId ? Prisma.sql`AND c.id <> ${exceptCandidateId}::uuid` : Prisma.empty;
   const rows = await tx.$queryRaw<{ short_code: string; batch: string }[]>`
-    SELECT co.short_code, d.batch FROM candidates c
+    SELECT COALESCE(co.short_code, ${OFF_CAMPUS_LABEL}) AS short_code, d.batch FROM candidates c
     JOIN drives d ON d.id = c.drive_id
-    JOIN colleges co ON co.id = d.college_id
+    LEFT JOIN colleges co ON co.id = d.college_id
     JOIN drives t ON t.id = ${driveId}::uuid
     WHERE c.account_id = ${accountId}::uuid AND d.round_id = t.round_id AND lower(d.batch) = lower(t.batch) AND d.id <> t.id ${except}
     LIMIT 1`;
@@ -87,7 +89,12 @@ function resultWhere(result: CandidateListQuery['result']): Prisma.CandidateWher
   }
 }
 
-function listWhere(q: CandidateListQuery): Prisma.CandidateWhereInput {
+function listWhere(q: CandidateListScope): Prisma.CandidateWhereInput {
+  const jobRole: Prisma.JobRoleWhereInput = {
+    ...(q.jobProfileType ? { type: q.jobProfileType } : {}),
+    // An HOD's list: only their department's job profiles.
+    ...(q.departmentId ? { departmentId: q.departmentId } : {}),
+  };
   return {
     ...(q.jobRoleId ? { jobRoleId: q.jobRoleId } : {}),
     ...(q.driveId ? { driveId: q.driveId } : {}),
@@ -101,7 +108,8 @@ function listWhere(q: CandidateListQuery): Prisma.CandidateWhereInput {
           },
         }
       : {}),
-    ...(q.jobProfileType ? { jobRole: { type: q.jobProfileType } } : {}),
+    ...(Object.keys(jobRole).length > 0 ? { jobRole } : {}),
+    ...(q.source ? { source: q.source } : {}),
     ...(q.status ? { status: q.status } : {}),
     ...(q.hasResume !== undefined ? { account: { resumeKey: q.hasResume ? { not: null } : null } } : {}),
     ...resultWhere(q.result),
@@ -180,7 +188,7 @@ export const candidatesRepository: CandidatesRepository = {
         accountId: a.id,
         mobile: a.mobile,
         entries: new Map(a.applications.map((c) => [c.driveId, { id: c.id, status: c.status }])),
-        sibling: sibling ? { collegeShortCode: sibling.drive.college.shortCode, batch: sibling.drive.batch } : null,
+        sibling: sibling ? { collegeShortCode: collegeCodeOf(sibling.drive.college), batch: sibling.drive.batch } : null,
       });
       if (a.mobile) mobileOwners.set(a.mobile, a.id);
     }
@@ -390,12 +398,13 @@ export const candidatesRepository: CandidatesRepository = {
         select: { resumeKey: true, resumeFileName: true, resumeSize: true, resumeUploadedAt: true },
       }),
       prisma.projectSubmission.findUnique({ where: { candidateId: id }, select: submissionSelect }),
-      prisma.drive.findUnique({ where: { id: candidate.driveId }, select: { round: { select: { type: true } } } }),
+      prisma.drive.findUnique({ where: { id: candidate.driveId }, select: { round: { select: { type: true, projectKind: true } } } }),
     ]);
     const hasResume = account?.resumeKey && account.resumeFileName && account.resumeSize !== null && account.resumeUploadedAt;
     return {
       candidate,
       roundType: drive?.round.type ?? 'TEST',
+      projectKind: drive?.round.projectKind ?? 'CODE',
       resume: hasResume ? { fileName: account.resumeFileName!, size: account.resumeSize!, uploadedAt: account.resumeUploadedAt! } : null,
       project,
       loginLogs,
@@ -444,6 +453,9 @@ export const candidatesRepository: CandidatesRepository = {
             majorCpi: data.majorCpi ?? null,
             discipline: data.discipline ?? null,
             programme: data.programme ?? null,
+            source: data.source,
+            // Campus entries carry no referrer / profile link.
+            sourceDetail: data.source === 'CAMPUS' ? null : (data.sourceDetail ?? null),
             jobRoleId: data.jobRoleId,
             driveId: data.driveId,
           },

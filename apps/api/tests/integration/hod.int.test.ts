@@ -116,8 +116,7 @@ test('HOD adds rounds (incl. an interview round) and questions in their departme
 });
 
 test('HR-only areas stay closed to an HOD', async () => {
-  assert.equal((await hod.get('/api/admin/candidates')).status, 403);
-  assert.equal((await hod.get('/api/admin/colleges')).status, 403);
+  assert.equal((await hod.post('/api/admin/colleges').send({ name: 'X College', shortCode: 'XC' })).status, 403);
   assert.equal((await hod.post('/api/admin/emails/send').send({})).status, 403);
   assert.equal((await hod.get('/api/admin/dashboard')).status, 403);
 });
@@ -145,8 +144,43 @@ test('only the HOD qualifies an interview-round candidate; Super Admin gets HOD_
 test("an HOD cannot see or decide another department's candidates", async () => {
   const { driveId } = await createDrive(otherRoleId, { college: 'OPS' });
   const c = await createCandidate({ driveId, candidateCode: 'OPS-0001', fullName: 'Ravi K', email: 'ravi@hod.test' });
+  const list = await hod.get('/api/admin/candidates').query({ pageSize: 100 });
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  assert.ok(list.body.data.items.every((r: { id: string }) => r.id !== c.id));
+  assert.equal((await hod.get(`/api/admin/candidates/${c.id}`)).status, 403);
+  assert.equal((await hod.patch(`/api/admin/candidates/${c.id}`).send({ fullName: 'Changed Name' })).status, 403);
+  assert.equal((await hod.get(`/api/admin/candidates/${c.id}/contact`)).status, 403);
+  assert.equal((await hod.get(`/api/admin/candidates/${c.id}/project.zip`)).status, 403);
+  assert.equal((await hod.get(`/api/admin/candidates/${c.id}/project/document`)).status, 403);
+  assert.equal((await hod.get(`/api/admin/candidates/${c.id}/project/download`)).status, 403);
+  assert.equal((await hod.get(`/api/admin/candidates/${c.id}/project/files`)).status, 403);
+  assert.equal((await hod.get(`/api/admin/candidates/${c.id}/project/file`).query({ path: 'a.txt' })).status, 403);
+  assert.equal((await hod.post('/api/admin/candidates').send({ fullName: 'Off Dept', email: 'off@hod.test', driveId })).status, 403);
+  const own = await createDrive(ownRoleId, { college: 'OWN' });
+  assert.equal((await hod.post('/api/admin/candidates/bulk/move').send({ candidateIds: [c.id], driveId: own.driveId })).status, 403);
   assert.equal((await hod.get('/api/admin/leaderboard').query({ driveId })).status, 403);
   assert.equal((await hod.post(`/api/admin/candidates/${c.id}/decision`).send({ decision: 'REJECTED' })).status, 403);
   const bulk = await hod.post('/api/admin/candidates/bulk/result').send({ candidateIds: [c.id], decision: 'REJECTED', sendEmail: false });
   assert.equal(bulk.body.data.skipped[0].reason, 'OTHER_DEPARTMENT');
+});
+
+test("an HOD manages their own department's candidates, incl. off-campus sources", async () => {
+  const { driveId } = await createDrive(ownRoleId, { college: 'REF' });
+  const created = await hod
+    .post('/api/admin/candidates')
+    .send({ fullName: 'Neha Lateral', email: 'neha@hod.test', driveId, source: 'INTERNAL_REFERENCE', sourceDetail: 'EMP-1042' });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.data.source, 'INTERNAL_REFERENCE');
+  assert.equal(created.body.data.sourceDetail, 'EMP-1042');
+  assert.equal(created.body.data.xPercentage, null);
+
+  const list = await hod.get('/api/admin/candidates').query({ source: 'INTERNAL_REFERENCE' });
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.body.data.items.map((r: { id: string }) => r.id), [created.body.data.id]);
+  assert.equal((await hod.get(`/api/admin/candidates/${created.body.data.id}`)).status, 200);
+
+  const back = await hod.patch(`/api/admin/candidates/${created.body.data.id}`).send({ source: 'CAMPUS' });
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+  assert.equal(back.body.data.sourceDetail, null);
+  assert.equal((await hod.get('/api/admin/colleges')).status, 200);
 });

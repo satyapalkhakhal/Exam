@@ -2,13 +2,14 @@
 // Why: a shortlisted candidate hands in their project for a PROJECT round
 // (spec 2026-12-02 §7.4): the folder (zipped here in the browser, or a .zip they
 // already have) and/or a GitHub link, at least one, replaceable until the drive
-// deadline. The server judges the deadline when an upload FINISHES, so the page
+// deadline. A DOCUMENT round (non-tech job profiles) takes one PDF, Word,
+// PowerPoint or Excel file instead, with no folder or GitHub link. The server judges the deadline when an upload FINISHES, so the page
 // says so; the open/closed state shown here uses the server clock.
 
 import { useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router';
-import { ArrowLeft, FolderUp, Github, Trash2, Upload } from 'lucide-react';
-import type { CandidateExamDto } from '@exam/shared';
+import { ArrowLeft, FileUp, FolderUp, Github, Trash2, Upload } from 'lucide-react';
+import { PROJECT_DOCUMENT_MAX_BYTES, type CandidateExamDto } from '@exam/shared';
 import { CandidateNavBar } from '@/components/layout/CandidateNavBar';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -21,6 +22,7 @@ import { formatFileSize } from '@/lib/emailTemplates';
 import { formatIst } from '@/lib/istTime';
 import { createServerClock } from '@/lib/serverClock';
 import { examTitle } from '@/lib/submissionReceipt';
+import { DOCUMENT_ACCEPT, documentProblem } from '@/lib/projectDocument';
 import { PROJECT_MAX_BYTES, TooLargeError, takePickedFiles, zipFolder } from '@/lib/zipFolder';
 
 type WindowState = 'OPEN' | 'NOT_YET' | 'PAST';
@@ -44,6 +46,7 @@ export default function CandidateProject() {
   const remove = useRemoveProjectPart(applicationId);
   const folderInput = useRef<HTMLInputElement>(null);
   const zipInput = useRef<HTMLInputElement>(null);
+  const docInput = useRef<HTMLInputElement>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [stage, setStage] = useState<{ label: string; percent: number } | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -59,6 +62,7 @@ export default function CandidateProject() {
   if (exam && exam.roundType !== 'PROJECT') return <Navigate to={`/exams/${applicationId}`} replace />;
 
   const sub = project.data ?? null;
+  const isDoc = exam?.projectKind === 'DOCUMENT';
   const state = exam ? windowState(exam, nowMs) : 'NOT_YET';
   const decided = exam ? exam.selectedForNextRound !== 'AWAITED' : false;
   const editable = state === 'OPEN' && !decided;
@@ -105,7 +109,24 @@ export default function CandidateProject() {
     send(file, file.name);
   };
 
+  const onDocument = (file: File | undefined) => {
+    if (!file) return;
+    reset();
+    const problem = documentProblem(file);
+    if (problem) return setLocalError(problem);
+    send(file, file.name);
+  };
+
   const githubValue = url ?? sub?.githubUrl ?? '';
+
+  const progress = stage && (
+    <div role="status" className="space-y-1">
+      <p className="text-muted-foreground">{stage.label}… {stage.percent}%</p>
+      <div className="h-2 w-full overflow-hidden rounded bg-muted">
+        <div className="h-full bg-primary transition-[width]" style={{ width: `${stage.percent}%` }} />
+      </div>
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-background">
@@ -120,7 +141,7 @@ export default function CandidateProject() {
         ) : (
           <>
             <div className="space-y-1">
-              <h1 className="text-xl font-semibold">{examTitle(exam)}: project submission</h1>
+              <h1 className="text-xl font-semibold">{examTitle(exam)}: {isDoc ? 'submission' : 'project submission'}</h1>
               <p className="text-sm text-muted-foreground">
                 {exam.windowEnd ? <>Deadline: <span className="font-medium text-foreground">{formatIst(exam.windowEnd)}</span>. </> : null}
                 Uploads must finish before the deadline.
@@ -150,7 +171,17 @@ export default function CandidateProject() {
                 {project.isPending ? (
                   <p className="text-muted-foreground" role="status">Loading…</p>
                 ) : !sub ? (
-                  <p className="text-muted-foreground">Nothing submitted yet. Add your project folder, a GitHub link, or both.</p>
+                  <p className="text-muted-foreground">
+                    {isDoc ? 'Nothing submitted yet. Upload your file below.' : 'Nothing submitted yet. Add your project folder, a GitHub link, or both.'}
+                  </p>
+                ) : isDoc ? (
+                  <ul className="space-y-2">
+                    <li>
+                      <span className="text-muted-foreground">File: </span>
+                      {sub.file ? `${sub.file.fileName} · ${formatFileSize(sub.file.size)} · ${formatIst(sub.file.uploadedAt)}` : 'none'}
+                    </li>
+                    <li className="text-xs text-muted-foreground">Submitted {formatIst(sub.submittedAt)} · last updated {formatIst(sub.updatedAt)}</li>
+                  </ul>
                 ) : (
                   <ul className="space-y-2">
                     <li className="flex flex-wrap items-center justify-between gap-2">
@@ -181,7 +212,31 @@ export default function CandidateProject() {
               </CardContent>
             </Card>
 
-            {editable && (
+            {editable && isDoc && (
+              <Card>
+                <CardHeader><CardTitle className="text-base">{sub ? 'Replace your file' : 'Upload your file'}</CardTitle></CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  {storageOff ? (
+                    <p className="text-muted-foreground">File uploads are not available right now. Please try again later.</p>
+                  ) : (
+                    <>
+                      <p className="text-muted-foreground">
+                        One file: PDF, Word, PowerPoint or Excel, up to {PROJECT_DOCUMENT_MAX_BYTES / (1024 * 1024)} MB.
+                        {sub ? ' Uploading again replaces your current file.' : ''}
+                      </p>
+                      <Button disabled={busy} onClick={() => docInput.current?.click()}>
+                        <FileUp className="mr-1.5 h-4 w-4" aria-hidden="true" /> Choose file
+                      </Button>
+                      <input ref={docInput} type="file" accept={DOCUMENT_ACCEPT} className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => onDocument(takePickedFiles(e.target)[0])} />
+                      {progress}
+                    </>
+                  )}
+                  {error && <p role="alert" className="text-destructive">{error}</p>}
+                </CardContent>
+              </Card>
+            )}
+
+            {editable && !isDoc && (
               <Card>
                 <CardHeader><CardTitle className="text-base">{sub ? 'Update your submission' : 'Submit your project'}</CardTitle></CardHeader>
                 <CardContent className="space-y-5 text-sm">
@@ -215,14 +270,7 @@ export default function CandidateProject() {
                         onChange={(e) => void onFolder(takePickedFiles(e.target))}
                       />
                       <input ref={zipInput} type="file" accept=".zip,application/zip" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => onZip(takePickedFiles(e.target)[0])} />
-                      {stage && (
-                        <div role="status" className="space-y-1">
-                          <p className="text-muted-foreground">{stage.label}… {stage.percent}%</p>
-                          <div className="h-2 w-full overflow-hidden rounded bg-muted">
-                            <div className="h-full bg-primary transition-[width]" style={{ width: `${stage.percent}%` }} />
-                          </div>
-                        </div>
-                      )}
+                      {progress}
                       {note && <p className="text-xs text-muted-foreground">{note}</p>}
                     </div>
                   )}

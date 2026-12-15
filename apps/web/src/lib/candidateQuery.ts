@@ -18,6 +18,8 @@ export interface CandidateFilters {
   batch: string;
   roundNumber: string;
   jobProfileType: '' | 'PLACEMENT' | 'INTERNSHIP';
+  /** Campus / LinkedIn / internal reference. */
+  source: '' | 'CAMPUS' | 'LINKEDIN' | 'INTERNAL_REFERENCE';
   status: string;
   /** EVALUATED / NOT_EVALUATED = no decision yet, marks confirmed or not (NONE: either, old links). */
   result: '' | 'SHORTLISTED' | 'REJECTED' | 'EVALUATED' | 'NOT_EVALUATED' | 'NONE';
@@ -41,6 +43,7 @@ export const EMPTY_CANDIDATE_FILTERS: CandidateFilters = {
   batch: '',
   roundNumber: '',
   jobProfileType: '',
+  source: '',
   status: '',
   result: '',
   flagged: '',
@@ -54,7 +57,7 @@ export const EMPTY_CANDIDATE_FILTERS: CandidateFilters = {
 };
 
 /** The filter keys that count toward "Clear filters". */
-export const FILTER_KEYS = ['search', 'jobRoleId', 'roundId', 'collegeId', 'driveId', 'batch', 'roundNumber', 'jobProfileType', 'status', 'result', 'flagged', 'hasResume', 'xMin', 'xiiMin', 'cpiMin', 'marksPctMin'] as const;
+export const FILTER_KEYS = ['search', 'jobRoleId', 'roundId', 'collegeId', 'driveId', 'batch', 'roundNumber', 'jobProfileType', 'source', 'status', 'result', 'flagged', 'hasResume', 'xMin', 'xiiMin', 'cpiMin', 'marksPctMin'] as const;
 
 export function candidateQuery(f: CandidateFilters, page?: number, pageSize?: number): URLSearchParams {
   const q = new URLSearchParams({ sort: f.sort, dir: f.dir });

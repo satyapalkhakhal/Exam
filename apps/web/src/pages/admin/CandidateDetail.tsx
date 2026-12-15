@@ -1,5 +1,5 @@
 // src/pages/admin/CandidateDetail.tsx
-// Why: Super Admin's per-candidate view (design §6.2, §7.2a): editable profile, login and
+// Why: Super Admin's (and an HOD's, own department only) per-candidate view (design §6.2, §7.2a): editable profile, login and
 // start locations, activity, integrity/location flags, status and result history, plus the
 // eligibility, location-exempt and reset-attempt actions. Location is approximate and
 // spoofable, so the disclaimer is always shown next to it.
@@ -44,6 +44,8 @@ import { templateForResult } from '@/lib/emailTemplates';
 import { historyChangeText } from '@/lib/historyChange';
 import { contactPatch } from '@/lib/contactPatch';
 import { statusText } from './Candidates';
+import { AdminRole, CANDIDATE_SOURCES, CANDIDATE_SOURCE_DETAIL_LABELS, CANDIDATE_SOURCE_LABELS } from '@exam/shared';
+import { useAdminAuth } from '@/stores/adminAuth';
 
 /** Activity metadata is arbitrary JSON; never hand an object to React as a child. */
 function DetailCell({ value }: { value: unknown }) {
@@ -82,6 +84,8 @@ const profileSchema = z.object({
   majorCpi: optNum(0, 10, 'CPI'),
   discipline: z.string().trim(),
   programme: z.string().trim(),
+  source: z.enum(CANDIDATE_SOURCES),
+  sourceDetail: z.string().trim().max(500),
   driveId: z.string().min(1),
 });
 type PValues = z.infer<typeof profileSchema>;
@@ -97,7 +101,7 @@ function ProfileForm({ c }: { c: CandidateDetailProfile }) {
   const reveal = useRevealContact(c.id);
   const revealed = reveal.data !== undefined;
   const [saved, setSaved] = useState(false);
-  const { register, handleSubmit, setValue, formState: { errors, isDirty } } = useForm<PValues>({
+  const { register, handleSubmit, setValue, watch, formState: { errors, isDirty } } = useForm<PValues>({
     resolver: zodResolver(revealed ? profileSchema : maskedProfileSchema),
     values: {
       fullName: c.fullName,
@@ -109,9 +113,12 @@ function ProfileForm({ c }: { c: CandidateDetailProfile }) {
       majorCpi: c.majorCpi?.toString() ?? '',
       discipline: c.discipline ?? '',
       programme: c.programme ?? '',
+      source: c.source,
+      sourceDetail: c.sourceDetail ?? '',
       driveId: c.driveId,
     },
   });
+  const sourceDetailLabel = CANDIDATE_SOURCE_DETAIL_LABELS[watch('source')];
   // Spec 2026-11-10: any drive while not started; once started only drives of the same round (same questions).
   const started = c.status !== 'NOT_STARTED';
   const drives = allDrives(roles.data ?? []);
@@ -138,6 +145,8 @@ function ProfileForm({ c }: { c: CandidateDetailProfile }) {
           majorCpi: num(v.majorCpi),
           discipline: txt(v.discipline),
           programme: txt(v.programme),
+          source: v.source,
+          sourceDetail: v.source === 'CAMPUS' ? null : txt(v.sourceDetail),
           // Only sent when it changed: after the start the server allows only drives of the same round.
           ...(v.driveId !== c.driveId ? { driveId: v.driveId } : {}),
         };
@@ -184,6 +193,13 @@ function ProfileForm({ c }: { c: CandidateDetailProfile }) {
           <Label htmlFor="cd-mobile">Mobile</Label>
           <Input id="cd-mobile" readOnly={!revealed} error={errors.mobile?.message} {...register('mobile')} />
         </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="cd-source">Source</Label>
+          <Select id="cd-source" {...register('source')}>
+            {CANDIDATE_SOURCES.map((v) => <option key={v} value={v}>{CANDIDATE_SOURCE_LABELS[v]}</option>)}
+          </Select>
+        </div>
+        {sourceDetailLabel ? field('sourceDetail', sourceDetailLabel) : <div className="hidden sm:block" />}
         {field('rollNumber', 'Roll number')}
         {field('xPercentage', 'X percentage', 'number')}
         {field('xiiPercentage', 'XII percentage', 'number')}
@@ -270,6 +286,8 @@ export default function CandidateDetail() {
   const [exemptOpen, setExemptOpen] = useState(false);
   const [resetStep, setResetStep] = useState<'closed' | 'reason' | 'confirm'>('closed');
   const [resetReason, setResetReason] = useState('');
+  // Emails are HR's: an HOD neither sends them nor sees the dispatch log.
+  const isHod = useAdminAuth((s) => s.admin?.role) === AdminRole.HOD;
 
   if (isPending) return <p className="text-sm text-muted-foreground" role="status">Loading…</p>;
   if (error || !data) return <p className="text-sm text-destructive" role="alert">{error?.message ?? 'Candidate not found'}</p>;
@@ -288,7 +306,7 @@ export default function CandidateDetail() {
         <div>
           <h1 className="text-xl font-semibold text-foreground">{c.fullName}</h1>
           <p className="text-sm text-muted-foreground">
-            <span className="font-mono">{c.candidateCode}</span> · {c.driveDisplayName}{c.jobProfileType === 'INTERNSHIP' && <> <Badge variant="secondary">Internship</Badge></>} · <Badge variant="outline">{statusText(c.status)}</Badge>
+            <span className="font-mono">{c.candidateCode}</span> · {c.driveDisplayName} · {CANDIDATE_SOURCE_LABELS[c.source]}{c.sourceDetail && <> ({c.sourceDetail})</>}{c.jobProfileType === 'INTERNSHIP' && <> <Badge variant="secondary">Internship</Badge></>} · <Badge variant="outline">{statusText(c.status)}</Badge>
             {(c.result || attempt?.evaluated) && <> <ResultBadge result={c.result} evaluated={attempt?.evaluated} /></>}
             {attempt && <> · attempt {statusText(attempt.status)}</>}
           </p>
@@ -302,7 +320,7 @@ export default function CandidateDetail() {
             <Switch checked={c.locationExempt} disabled={exempt.isPending} onCheckedChange={() => setExemptOpen(true)} aria-label="Exempt from location" />
             Location exempt
           </label>
-          <Button variant="outline" size="sm" onClick={() => setEmailOpen(true)}>Send email</Button>
+          {!isHod && <Button variant="outline" size="sm" onClick={() => setEmailOpen(true)}>Send email</Button>}
           {data.roundType !== 'PROJECT' && <Button variant="destructive" size="sm" onClick={() => setResetStep('reason')}>Reset attempt</Button>}
         </div>
       </div>
@@ -321,7 +339,7 @@ export default function CandidateDetail() {
           </ul>
         </section>
       )}
-      <CandidateFiles candidateId={c.id} roundType={data.roundType ?? 'TEST'} resume={data.resume ?? null} project={data.project ?? null} />
+      <CandidateFiles candidateId={c.id} roundType={data.roundType ?? 'TEST'} projectKind={data.projectKind ?? 'CODE'} resume={data.resume ?? null} project={data.project ?? null} />
       {(eligibility.error || reset.error) && (
         <p role="alert" className="text-sm text-destructive">{(eligibility.error ?? reset.error)?.message}</p>
       )}
@@ -333,7 +351,7 @@ export default function CandidateDetail() {
           <TabsTrigger value="activity">Activity</TabsTrigger>
           <TabsTrigger value="flags">Flags ({flagTotal})</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
-          <TabsTrigger value="emails">Emails</TabsTrigger>
+          {!isHod && <TabsTrigger value="emails">Emails</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="profile"><ProfileForm c={c} /></TabsContent>
@@ -425,11 +443,11 @@ export default function CandidateDetail() {
             </Table>
           </div>
         </TabsContent>
-        <TabsContent value="emails"><EmailDispatchTable candidateId={c.id} /></TabsContent>
+        {!isHod && <TabsContent value="emails"><EmailDispatchTable candidateId={c.id} /></TabsContent>}
       </Tabs>
 
       <SendEmailDialog
-        open={emailOpen}
+        open={emailOpen && !isHod}
         candidateIds={[c.id]}
         defaultTemplate={templateForResult(c.result)}
         onClose={() => setEmailOpen(false)}

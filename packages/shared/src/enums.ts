@@ -27,6 +27,16 @@ export const RoundType = {
 } as const;
 export type RoundType = (typeof RoundType)[keyof typeof RoundType];
 
+/**
+ * What a PROJECT round asks for. CODE: a project folder (.zip) and/or a GitHub link.
+ * DOCUMENT: one PDF, Word, PowerPoint or Excel file, for job profiles that do not write code.
+ */
+export const ProjectKind = {
+  CODE: 'CODE',
+  DOCUMENT: 'DOCUMENT',
+} as const;
+export type ProjectKind = (typeof ProjectKind)[keyof typeof ProjectKind];
+
 export const EvaluationStatus = {
   DRAFT: 'DRAFT',
   SUBMITTED: 'SUBMITTED',

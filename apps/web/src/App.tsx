@@ -31,6 +31,8 @@ const Colleges = lazy(() => import('@/pages/admin/Colleges'));
 const Questions = lazy(() => import('@/pages/admin/Questions'));
 const Candidates = lazy(() => import('@/pages/admin/Candidates'));
 const CandidateDetail = lazy(() => import('@/pages/admin/CandidateDetail'));
+const ProjectViewer = lazy(() => import('@/pages/admin/ProjectViewer'));
+const DocumentViewer = lazy(() => import('@/pages/admin/DocumentViewer'));
 const Submissions = lazy(() => import('@/pages/admin/Submissions'));
 const Marking = lazy(() => import('@/pages/admin/Marking'));
 const Leaderboard = lazy(() => import('@/pages/admin/Leaderboard'));
@@ -76,10 +78,13 @@ export function App() {
               <Route path="/admin/settings" element={<Roles />} />
               <Route path="/admin/leaderboard" element={<Leaderboard />} />
               <Route path="/admin/feedback" element={<Feedback />} />
-            </Route>
-            <Route element={<AdminRoute roles={SA} />}>
+              {/* HOD: own department's candidates only (the API scopes every call). */}
               <Route path="/admin/candidates" element={<Candidates />} />
               <Route path="/admin/candidates/:id" element={<CandidateDetail />} />
+              <Route path="/admin/candidates/:id/project" element={<ProjectViewer />} />
+              <Route path="/admin/candidates/:id/document" element={<DocumentViewer />} />
+            </Route>
+            <Route element={<AdminRoute roles={SA} />}>
               <Route path="/admin/colleges" element={<Colleges />} />
               <Route path="/admin/departments" element={<Departments />} />
               <Route path="/admin/email-templates" element={<EmailTemplates />} />

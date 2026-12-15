@@ -3,7 +3,7 @@
 // 2026-11-10): job profile -> round -> drive (college · batch). Kept free of React
 // so they are unit-tested.
 
-import type { DriveDto, JobRoleDto, RoundType } from '@exam/shared';
+import { collegeCodeOf, type DriveDto, type JobRoleDto, type RoundType } from '@exam/shared';
 
 /** The round's drives, inactive ones only when asked (history filters). */
 export function drivesForRound(drives: DriveDto[], roundId: string, includeInactive: boolean): DriveDto[] {
@@ -11,7 +11,7 @@ export function drivesForRound(drives: DriveDto[], roundId: string, includeInact
 }
 
 /** A drive inside its round's select: "IITG · Nov 2026", marked when inactive. */
-export const driveOptionLabel = (d: DriveDto): string => `${d.college.shortCode} · ${d.batch}${d.active ? '' : ' (inactive)'}`;
+export const driveOptionLabel = (d: DriveDto): string => `${collegeCodeOf(d.college)} · ${d.batch}${d.active ? '' : ' (inactive)'}`;
 
 /** "Quant Analyst · Round 1", "Quant Analyst (Internship) · Round 1". */
 export const jobProfileLabel = (r: Pick<JobRoleDto, 'name' | 'type'>): string => (r.type === 'INTERNSHIP' ? `${r.name} (Internship)` : r.name);
