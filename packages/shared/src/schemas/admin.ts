@@ -59,6 +59,8 @@ export const AdminUserCreateSchema = z
     password: newPassword,
     /** Required for an HOD; ignored for the other roles. */
     departmentId: z.string().uuid().optional(),
+    /** HOD only: may add off-campus drives to their department's rounds. */
+    canAddDrives: z.boolean().optional(),
   })
   .refine((v) => v.role !== 'HOD' || v.departmentId !== undefined, { message: HOD_NEEDS_DEPARTMENT, path: ['departmentId'] });
 export type AdminUserCreateInput = z.infer<typeof AdminUserCreateSchema>;
@@ -74,6 +76,8 @@ export const AdminUserUpdateSchema = z
     password: newPassword.optional(),
     /** The HOD's department. Making someone an HOD needs one; leaving HOD clears it. */
     departmentId: z.string().uuid().optional(),
+    /** HOD only: may add off-campus drives to their department's rounds. */
+    canAddDrives: z.boolean().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'Nothing to update' });
 export type AdminUserUpdateInput = z.infer<typeof AdminUserUpdateSchema>;
@@ -99,6 +103,8 @@ export interface AdminPublic {
   role: AdminRole;
   /** An HOD's department; null for the other roles. */
   department: { id: string; name: string } | null;
+  /** HOD only: a Super Admin let them add off-campus drives. False for the other roles. */
+  canAddDrives: boolean;
 }
 
 export interface Paginated<T> {

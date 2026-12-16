@@ -18,7 +18,7 @@ declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
     interface Request {
-      admin?: { id: string; role: AdminRole; departmentId: string | null };
+      admin?: { id: string; role: AdminRole; departmentId: string | null; canAddDrives?: boolean };
     }
   }
 }
@@ -40,7 +40,7 @@ export function authenticateAdmin(req: Request, _res: Response, next: NextFuncti
     .then(() => adminAuthRepository.findById(payload.sub))
     .then((admin) => {
       if (!admin || !admin.active) throw unauthorized();
-      req.admin = { id: admin.id, role: admin.role, departmentId: admin.department?.id ?? null };
+      req.admin = { id: admin.id, role: admin.role, departmentId: admin.department?.id ?? null, canAddDrives: admin.canAddDrives };
       next();
     })
     .catch(next);

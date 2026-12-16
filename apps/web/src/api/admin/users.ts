@@ -13,6 +13,8 @@ export interface AdminUserRow {
   role: AdminRole;
   active: boolean;
   department: { id: string; name: string } | null;
+  /** HOD only: may add off-campus drives. */
+  canAddDrives: boolean;
   lastLoginAt: string | null;
 }
 
@@ -31,6 +33,8 @@ export interface CreateAdminUser {
   password: string;
   /** Required when the role is HOD. */
   departmentId?: string;
+  /** HOD only: may add off-campus drives. */
+  canAddDrives?: boolean;
 }
 
 /** Any subset; `password` resets the password. */
@@ -43,6 +47,8 @@ export interface UpdateAdminUser {
   password?: string;
   /** The HOD's department; sent only for an HOD. */
   departmentId?: string;
+  /** HOD only: may add off-campus drives. */
+  canAddDrives?: boolean;
 }
 
 export function useAdminUsers(page: number) {

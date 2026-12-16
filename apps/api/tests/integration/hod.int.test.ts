@@ -121,6 +121,41 @@ test('HR-only areas stay closed to an HOD', async () => {
   assert.equal((await hod.get('/api/admin/dashboard')).status, 403);
 });
 
+test('a Super Admin decides whether an HOD may add drives: off-campus only, own department only', async () => {
+  const hodRow = await prisma.adminUser.findUniqueOrThrow({ where: { email: HOD.email } });
+  const ownRound = await prisma.examRound.findFirstOrThrow({ where: { jobRoleId: ownRoleId, roundNumber: 1 } });
+  const otherRound = await prisma.examRound.findFirstOrThrow({ where: { jobRoleId: otherRoleId, roundNumber: 1 } });
+  const offCampus = { collegeId: null, batch: 'Hod Dec 2026' };
+
+  // Off by default.
+  const denied = await hod.post(`/api/admin/rounds/${ownRound.id}/drives`).send(offCampus);
+  assert.equal(denied.status, 403, JSON.stringify(denied.body));
+  assert.equal((await hod.get('/api/admin/auth/me')).body.data.admin.canAddDrives, false);
+
+  const granted = await sa.patch(`/api/admin/users/${hodRow.id}`).send({ canAddDrives: true });
+  assert.equal(granted.status, 200, JSON.stringify(granted.body));
+  assert.equal(granted.body.data.canAddDrives, true);
+  assert.equal((await hod.get('/api/admin/auth/me')).body.data.admin.canAddDrives, true);
+
+  const created = await hod.post(`/api/admin/rounds/${ownRound.id}/drives`).send(offCampus);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.data.college, null);
+  // A college drive stays with HR; another department's round stays closed.
+  const college = await sa.post('/api/admin/colleges').send({ name: 'Hod Test College', shortCode: 'HTC' });
+  assert.equal(college.status, 201, JSON.stringify(college.body));
+  assert.equal((await hod.post(`/api/admin/rounds/${ownRound.id}/drives`).send({ collegeId: college.body.data.id, batch: 'Hod Dec 2026' })).status, 403);
+  assert.equal((await hod.post(`/api/admin/rounds/${otherRound.id}/drives`).send(offCampus)).status, 403);
+  // Editing drives stays with HR.
+  assert.equal((await hod.patch(`/api/admin/drives/${created.body.data.id}`).send({ isOpen: true })).status, 403);
+
+  // Revoked: refused on the very next request; leaving HOD clears the flag too.
+  await sa.patch(`/api/admin/users/${hodRow.id}`).send({ canAddDrives: false });
+  assert.equal((await hod.post(`/api/admin/rounds/${ownRound.id}/drives`).send({ collegeId: null, batch: 'Hod Jan 2027' })).status, 403);
+  const evaluator = await sa.post('/api/admin/users').send({ name: 'Ev', email: 'ev-drives@hod.test', mobile: '9876543211', password: 'ev-pass-1234', role: 'EVALUATOR', canAddDrives: true });
+  assert.equal(evaluator.status, 201, JSON.stringify(evaluator.body));
+  assert.equal(evaluator.body.data.canAddDrives, false);
+});
+
 test('only the HOD qualifies an interview-round candidate; Super Admin gets HOD_DECIDES; no evaluation needed', async () => {
   const interview = await prisma.examRound.findFirstOrThrow({ where: { jobRoleId: ownRoleId, type: 'INTERVIEW' } });
   const { driveId } = await createDrive(ownRoleId, { roundNumber: interview.roundNumber, college: 'HOD' });

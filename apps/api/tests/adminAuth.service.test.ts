@@ -31,6 +31,7 @@ function fakeRepo(seed: Partial<AdminAuthRecord> = {}) {
     passwordHash: hash,
     failedLoginCount: 0,
     department: null,
+    canAddDrives: false,
     lockedUntil: null,
     ...seed,
   };

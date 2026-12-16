@@ -47,6 +47,8 @@ export interface AdminAuthRecord {
   lockedUntil: Date | null;
   /** An HOD's department (null for the other roles). */
   department: { id: string; name: string } | null;
+  /** HOD only: may add off-campus drives (granted by a Super Admin). */
+  canAddDrives: boolean;
 }
 
 export interface AdminAuthRepository {
@@ -105,7 +107,7 @@ const accountLocked = () =>
 const resetLinkInvalid = () =>
   new AppError(400, 'RESET_LINK_INVALID', 'This reset link is invalid or has expired. Request a new one.');
 
-const toPublic = (a: AdminAuthRecord): AdminPublic => ({ id: a.id, name: a.name, email: a.email, role: a.role, department: a.department ?? null });
+const toPublic = (a: AdminAuthRecord): AdminPublic => ({ id: a.id, name: a.name, email: a.email, role: a.role, department: a.department ?? null, canAddDrives: a.role === 'HOD' && a.canAddDrives });
 
 export function createAdminAuthService(deps: AdminAuthDeps) {
   const now = deps.now ?? (() => new Date());

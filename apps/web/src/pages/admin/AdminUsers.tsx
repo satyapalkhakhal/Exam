@@ -31,6 +31,7 @@ const createSchema = z
     mobile: z.string().trim().refine((v) => normalizeMobile(v) !== null, MOBILE_MSG),
     role: roleSchema,
     departmentId: z.string(),
+    canAddDrives: z.boolean(),
     password: z.string().min(8, 'At least 8 characters'),
   })
   .refine(needsDepartment, { path: ['departmentId'], message: DEPT_MSG });
@@ -39,6 +40,7 @@ const editSchema = z
     name: z.string().trim().min(1, 'Enter a name'),
     role: roleSchema,
     departmentId: z.string(),
+    canAddDrives: z.boolean(),
     active: z.boolean(),
     // Blank removes the mobile; login codes then go by email only.
     mobile: z.string().trim().refine((v) => v === '' || normalizeMobile(v) !== null, MOBILE_MSG),
@@ -50,7 +52,7 @@ type EditValues = z.infer<typeof editSchema>;
 
 const ROLES = [AdminRole.EVALUATOR, AdminRole.HOD, AdminRole.SUPER_ADMIN] as const;
 
-function RoleFields({ idPrefix, role, error, roleField, departmentField }: { idPrefix: string; role: AdminRole; error?: string; roleField: UseFormRegisterReturn; departmentField: UseFormRegisterReturn }) {
+function RoleFields({ idPrefix, role, error, roleField, departmentField, drivesField }: { idPrefix: string; role: AdminRole; error?: string; roleField: UseFormRegisterReturn; departmentField: UseFormRegisterReturn; drivesField: UseFormRegisterReturn }) {
   const departments = useDepartments();
   return (
     <>
@@ -69,6 +71,15 @@ function RoleFields({ idPrefix, role, error, roleField, departmentField }: { idP
           </Select>
         </div>
       )}
+      {role === AdminRole.HOD && (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" {...drivesField} />
+          <span>
+            Can add off-campus drives
+            <span className="block text-xs text-muted-foreground">For LinkedIn and internal-reference candidates in their department. College drives stay with HR.</span>
+          </span>
+        </label>
+      )}
     </>
   );
 }
@@ -78,7 +89,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
   const create = useCreateAdminUser();
   const { register, handleSubmit, reset, watch, formState: { errors } } = useForm<CreateValues>({
     resolver: zodResolver(createSchema),
-    defaultValues: { name: '', email: '', mobile: '', role: AdminRole.EVALUATOR, departmentId: '', password: '' },
+    defaultValues: { name: '', email: '', mobile: '', role: AdminRole.EVALUATOR, departmentId: '', canAddDrives: false, password: '' },
   });
   const close = () => {
     reset();
@@ -92,8 +103,8 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
           <DialogTitle>Add admin user</DialogTitle>
           <DialogDescription>They sign in with this email and password, then a one-time code sent to their email and mobile.</DialogDescription>
         </DialogHeader>
-        <form className="space-y-3" noValidate onSubmit={handleSubmit(({ departmentId, ...v }) =>
-          create.mutate({ ...v, ...(v.role === AdminRole.HOD ? { departmentId } : {}) }, { onSuccess: close }),
+        <form className="space-y-3" noValidate onSubmit={handleSubmit(({ departmentId, canAddDrives, ...v }) =>
+          create.mutate({ ...v, ...(v.role === AdminRole.HOD ? { departmentId, canAddDrives } : {}) }, { onSuccess: close }),
         )}>
           <div className="space-y-1.5">
             <Label htmlFor="cu-name">Name</Label>
@@ -107,7 +118,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
             <Label htmlFor="cu-mobile">Mobile</Label>
             <Input id="cu-mobile" type="tel" inputMode="tel" error={errors.mobile?.message} {...register('mobile')} />
           </div>
-          <RoleFields idPrefix="cu" role={watch('role')} error={errors.departmentId?.message} roleField={register('role')} departmentField={register('departmentId')} />
+          <RoleFields idPrefix="cu" role={watch('role')} error={errors.departmentId?.message} roleField={register('role')} departmentField={register('departmentId')} drivesField={register('canAddDrives')} />
           <div className="space-y-1.5">
             <Label htmlFor="cu-pw">Initial password</Label>
             <Input id="cu-pw" type="password" autoComplete="new-password" error={errors.password?.message} {...register('password')} />
@@ -127,7 +138,7 @@ function EditDialog({ user, onClose }: { user: AdminUserRow | null; onClose: () 
   const update = useUpdateAdminUser();
   const { register, handleSubmit, reset, watch, formState: { errors } } = useForm<EditValues>({
     resolver: zodResolver(editSchema),
-    values: user ? { name: user.name, role: user.role, departmentId: user.department?.id ?? '', active: user.active, mobile: user.mobile ?? '', password: '' } : undefined,
+    values: user ? { name: user.name, role: user.role, departmentId: user.department?.id ?? '', canAddDrives: user.canAddDrives, active: user.active, mobile: user.mobile ?? '', password: '' } : undefined,
   });
   const close = () => {
     reset();
@@ -146,7 +157,7 @@ function EditDialog({ user, onClose }: { user: AdminUserRow | null; onClose: () 
           noValidate
           onSubmit={handleSubmit((v) => {
             if (!user) return;
-            const { password, mobile, departmentId, ...rest } = v;
+            const { password, mobile, departmentId, canAddDrives, ...rest } = v;
             // Only send the mobile when it changed, so the audit log lists real edits.
             const nextMobile = mobile === '' ? null : normalizeMobile(mobile);
             update.mutate(
@@ -154,6 +165,7 @@ function EditDialog({ user, onClose }: { user: AdminUserRow | null; onClose: () 
                 id: user.id,
                 ...rest,
                 ...(rest.role === AdminRole.HOD && departmentId !== (user.department?.id ?? '') ? { departmentId } : {}),
+                ...(rest.role === AdminRole.HOD && canAddDrives !== user.canAddDrives ? { canAddDrives } : {}),
                 ...(nextMobile !== user.mobile ? { mobile: nextMobile } : {}),
                 ...(password ? { password } : {}),
               },
@@ -170,7 +182,7 @@ function EditDialog({ user, onClose }: { user: AdminUserRow | null; onClose: () 
             <Input id="eu-mobile" type="tel" inputMode="tel" error={errors.mobile?.message} {...register('mobile')} />
             {!user?.mobile && <p className="text-xs text-muted-foreground">No mobile yet: login codes go by email only.</p>}
           </div>
-          <RoleFields idPrefix="eu" role={watch('role')} error={errors.departmentId?.message} roleField={register('role')} departmentField={register('departmentId')} />
+          <RoleFields idPrefix="eu" role={watch('role')} error={errors.departmentId?.message} roleField={register('role')} departmentField={register('departmentId')} drivesField={register('canAddDrives')} />
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" className="h-4 w-4 accent-primary" {...register('active')} />
             Active
@@ -228,7 +240,10 @@ export default function AdminUsers() {
                 <TableCell>{u.email}</TableCell>
                 <TableCell className={u.mobile ? undefined : 'text-muted-foreground'}>{u.mobile ?? 'Not set'}</TableCell>
                 <TableCell>{ADMIN_ROLE_LABELS[u.role]}</TableCell>
-                <TableCell className={u.department ? undefined : 'text-muted-foreground'}>{u.department?.name ?? '-'}</TableCell>
+                <TableCell className={u.department ? undefined : 'text-muted-foreground'}>
+                  {u.department?.name ?? '-'}
+                  {u.canAddDrives && <span className="block text-xs text-muted-foreground">Can add off-campus drives</span>}
+                </TableCell>
                 <TableCell><Badge variant={u.active ? 'default' : 'outline'}>{u.active ? 'Active' : 'Inactive'}</Badge></TableCell>
                 <TableCell className="text-muted-foreground">{u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : 'Never'}</TableCell>
                 <TableCell><Button size="sm" variant="outline" onClick={() => setEditing(u)}>Edit</Button></TableCell>

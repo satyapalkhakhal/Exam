@@ -98,6 +98,7 @@ async function main(): Promise<void> {
       mobile: input.mobile,
       role: input.role,
       departmentId: input.role === 'HOD' ? await departmentIdFor(answers.department) : null,
+      canAddDrives: false,
       passwordHash: await bcrypt.hash(input.password, 12),
     },
     (id) => ({ adminId: null, action: 'ADMIN_USER_CREATED', entity: 'admin_user', entityId: id, metadata: { role: input.role, via: 'cli' } }),

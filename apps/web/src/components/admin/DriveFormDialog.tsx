@@ -4,6 +4,7 @@
 // server enforces end > start too, this just fails fast. Also opened prefilled
 // (college + batch) by "Move shortlisted to Round n+1" when the next drive is missing.
 // "Off-campus" (no college) is the drive for LinkedIn and internal-reference hires.
+// HODs add off-campus drives only (offCampusOnly); college drives stay with HR.
 
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -48,11 +49,13 @@ export interface DriveFormDialogProps {
   drive?: DriveDto | null;
   /** Prefill for a new drive (e.g. the same college + batch as the Round 1 drive). */
   prefill?: { collegeId: string | null; batch: string };
+  /** Only an off-campus drive can be added (HODs); the college select is fixed to it. */
+  offCampusOnly?: boolean;
   onClose: () => void;
   onSaved?: (drive: DriveDto) => void;
 }
 
-export function DriveFormDialog({ open, roundId, roundLabel, roundType = 'TEST', drive, prefill, onClose, onSaved }: DriveFormDialogProps) {
+export function DriveFormDialog({ open, roundId, roundLabel, roundType = 'TEST', drive, prefill, offCampusOnly = false, onClose, onSaved }: DriveFormDialogProps) {
   const isProject = roundType === 'PROJECT';
   const save = useSaveDrive();
   const colleges = useColleges();
@@ -61,7 +64,7 @@ export function DriveFormDialog({ open, roundId, roundLabel, roundType = 'TEST',
     resolver: zodResolver(schema),
     values: open
       ? {
-          collegeId: editing ? collegeValue(editing.college?.id ?? null) : collegeValue(prefill?.collegeId),
+          collegeId: editing ? collegeValue(editing.college?.id ?? null) : offCampusOnly ? OFF_CAMPUS : collegeValue(prefill?.collegeId),
           batch: editing?.batch ?? prefill?.batch ?? '',
           windowStart: isoToIstInput(editing?.windowStart ?? null),
           windowEnd: isoToIstInput(editing?.windowEnd ?? null),
@@ -123,14 +126,15 @@ export function DriveFormDialog({ open, roundId, roundLabel, roundType = 'TEST',
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="df-college">College</Label>
-                <Select id="df-college" disabled={Boolean(editing)} error={errors.collegeId?.message} {...register('collegeId')}>
-                  <option value="">{colleges.isPending ? 'Loading…' : 'Select a college…'}</option>
+                <Select id="df-college" disabled={Boolean(editing) || offCampusOnly} error={errors.collegeId?.message} {...register('collegeId')}>
+                  {!offCampusOnly && <option value="">{colleges.isPending ? 'Loading…' : 'Select a college…'}</option>}
                   <option value={OFF_CAMPUS}>{OFF_CAMPUS_LABEL} (LinkedIn, internal references)</option>
-                  {activeColleges.map((c) => (
+                  {!offCampusOnly && activeColleges.map((c) => (
                     <option key={c.id} value={c.id}>{c.shortCode} · {c.name}</option>
                   ))}
                 </Select>
-                {!editing && colleges.data && activeColleges.length === 0 && (
+                {offCampusOnly && <p className="text-xs text-muted-foreground">HR adds college drives.</p>}
+                {!editing && !offCampusOnly && colleges.data && activeColleges.length === 0 && (
                   <p className="text-xs text-muted-foreground">No active colleges yet. Add one on the Colleges page.</p>
                 )}
               </div>
