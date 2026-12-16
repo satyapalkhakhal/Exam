@@ -6,7 +6,7 @@
 
 import { prisma } from '../../infrastructure/db/prisma.js';
 import type { Prisma } from '../../generated/prisma/client.js';
-import { driveDisplayName } from '@exam/shared';
+import { driveDisplayName, collegeCodeOf } from '@exam/shared';
 import type { AiEvaluationRepository, RunRow, ScoreResult } from './aiEvaluation.service.js';
 
 const SUBMITTED_STATUSES = ['SUBMITTED', 'AUTO_SUBMITTED'] as const;
@@ -38,7 +38,7 @@ const toRunRow = ({ drive, ...r }: RunRecord): RunRow => ({
         displayName: driveDisplayName({
           jobRoleName: drive.round.jobRole.name,
           roundNumber: drive.round.roundNumber,
-          collegeShortCode: drive.college.shortCode,
+          collegeShortCode: collegeCodeOf(drive.college),
           batch: drive.batch,
         }),
       }

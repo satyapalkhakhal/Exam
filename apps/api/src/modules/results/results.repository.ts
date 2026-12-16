@@ -6,7 +6,7 @@
 
 import { prisma } from '../../infrastructure/db/prisma.js';
 import type { Prisma } from '../../generated/prisma/client.js';
-import { EXAM_EVENT_TYPES, driveDisplayName, type AdminRole, type CandidateDecisionBulkResultDto, type CandidateResult, type CompositeWeights, type JobProfileType, type RoundType } from '@exam/shared';
+import { EXAM_EVENT_TYPES, driveDisplayName, type AdminRole, type CandidateDecisionBulkResultDto, type CandidateResult, type CompositeWeights, type JobProfileType, type RoundType, collegeCodeOf, collegeNameOf } from '@exam/shared';
 import { writeAudit, type AuditRecord } from '../audit/index.js';
 import { submissionSelect } from '../projects/projects.repository.js';
 
@@ -76,7 +76,8 @@ export interface ResultDrive {
   jobProfileType: JobProfileType;
   roundId: string;
   roundNumber: number;
-  collegeId: string;
+  /** null = off-campus drive. */
+  collegeId: string | null;
   collegeName: string;
   collegeShortCode: string;
   batch: string;
@@ -125,9 +126,9 @@ export const resultsRepository = {
       jobProfileType: d.round.jobRole.type,
       roundId: d.round.id,
       roundNumber: d.round.roundNumber,
-      collegeId: d.college.id,
-      collegeName: d.college.name,
-      collegeShortCode: d.college.shortCode,
+      collegeId: d.college?.id ?? null,
+      collegeName: collegeNameOf(d.college),
+      collegeShortCode: collegeCodeOf(d.college),
       batch: d.batch,
       refApplicantCount: d.round.jobRole.refApplicantCount,
       weights: { exam: d.round.weightExam, x: d.round.weightX, xii: d.round.weightXii, cpi: d.round.weightCpi },

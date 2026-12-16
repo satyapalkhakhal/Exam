@@ -22,6 +22,8 @@ export interface ReceiveOptions {
   /** Lower-case, with the dot: ['.pdf', '.docx']. */
   allowedExts: readonly string[];
   allowedKinds: readonly SniffedKind[];
+  /** Narrower kinds for one extension (a .pdf must really be a PDF); falls back to allowedKinds. */
+  kindsByExt?: Readonly<Record<string, readonly SniffedKind[]>>;
 }
 
 export interface ReceivedFile {
@@ -107,7 +109,7 @@ export function receiveSingleFile<T>(req: Request, opts: ReceiveOptions, sink: (
         file.resume();
         return fail(invalidType(opts.allowedExts));
       }
-      const stream = sniffingStream(opts.allowedKinds, () => invalidType(opts.allowedExts));
+      const stream = sniffingStream(opts.kindsByExt?.[ext] ?? opts.allowedKinds, () => invalidType(opts.allowedExts));
       out = stream;
       file.on('limit', () => {
         const err = tooLarge(opts.maxBytes);

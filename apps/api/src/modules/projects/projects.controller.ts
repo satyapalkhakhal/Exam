@@ -5,7 +5,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { ok } from '../../shared/http.js';
 import { unauthorized } from '../../shared/errors.js';
-import { sendAttachment } from '../resumes/index.js';
+import { previewInline, sendAttachment } from '../resumes/index.js';
 import type { ProjectsService } from './projects.service.js';
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -26,7 +26,21 @@ export function createProjectsController(service: ProjectsService) {
     removeGithub: wrap(async (req, res) => ok(res, await service.removePart(appOf(req), 'github'))),
     download: wrap(async (req, res) => {
       if (!req.admin) throw unauthorized();
-      await sendAttachment(res, await service.openForAdmin((req.params as { id: string }).id, { id: req.admin.id, ip: req.ip ?? null }));
+      const file = await service.openForAdmin((req.params as { id: string }).id, { id: req.admin.id, ip: req.ip ?? null });
+      await sendAttachment(res, file, { inline: previewInline(req, file.mimeType) });
+    }),
+    /** The document's bytes for the in-app viewer: fetched by the page, never shown inline by the browser. */
+    viewDocument: wrap(async (req, res) => {
+      if (!req.admin) throw unauthorized();
+      await sendAttachment(res, await service.openForAdmin((req.params as { id: string }).id, { id: req.admin.id, ip: req.ip ?? null }, 'view'));
+    }),
+    listFiles: wrap(async (req, res) => {
+      if (!req.admin) throw unauthorized();
+      ok(res, await service.listFilesForAdmin((req.params as { id: string }).id, { id: req.admin.id, ip: req.ip ?? null }));
+    }),
+    readFile: wrap(async (req, res) => {
+      if (!req.admin) throw unauthorized();
+      ok(res, await service.readFileForAdmin((req.params as { id: string }).id, (req.query as { path: string }).path));
     }),
   };
 }

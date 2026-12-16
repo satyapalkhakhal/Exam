@@ -8,7 +8,7 @@ import { resumesRepository } from './resumes.repository.js';
 import { createResumesService } from './resumes.service.js';
 
 export { createAdminResumeRouter, createCandidateResumeRouter } from './resumes.routes.js';
-export { sendAttachment } from './resumes.controller.js';
+export { previewInline, sendAttachment } from './resumes.controller.js';
 export type { ResumesService } from './resumes.service.js';
 
 export const resumes = createResumesService({

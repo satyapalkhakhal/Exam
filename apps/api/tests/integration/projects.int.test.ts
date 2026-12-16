@@ -13,6 +13,7 @@ import { getRedis } from '../../src/infrastructure/redis/redis.js';
 import { createApp } from '../../src/app.js';
 import { setObjectStoreForTests } from '../../src/infrastructure/storage/index.js';
 import { createMemoryObjectStore } from '../../src/infrastructure/storage/memoryObjectStore.js';
+import { strToU8, zipSync } from 'fflate';
 import { createApplication, createCandidate, createDrive } from './helpers.js';
 
 const SA = { email: 'super@projects.test', password: 'super-pass-123' };
@@ -216,4 +217,90 @@ test('decisions on a PROJECT round: no submission → skipped NOT_SUBMITTED; sub
   const locked = await asha.put(`${base(projApp)}/github`).send({ url: 'https://github.com/asha/again' });
   assert.equal(locked.status, 409);
   assert.equal(locked.body.error.message, 'Your result is already out, so the submission is locked.');
+});
+
+test('project viewer: lists the zip and reads a text file (audited once); bad zip 422; Evaluator 403', async () => {
+  // Asha's stored ZIP is a fake (magic bytes + junk): the viewer says so instead of failing.
+  const bad = await sa.get(`/api/admin/candidates/${projApp}/project/files`);
+  assert.equal(bad.status, 422, JSON.stringify(bad.body));
+  assert.equal(bad.body.error.code, 'PROJECT_UNREADABLE');
+
+  const real = Buffer.from(zipSync({ 'proj/README.md': strToU8('# Bala\n'), 'proj/src/main.py': strToU8('print("hi")\n'), 'proj/img.png': new Uint8Array([0x89, 0, 1]) }));
+  const up = await balaAgent.put(`${base(otherApp)}/file`).attach('file', real, 'bala.zip');
+  assert.equal(up.status, 200, JSON.stringify(up.body));
+
+  const list = await sa.get(`/api/admin/candidates/${otherApp}/project/files`);
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  assert.equal(list.body.data.fileName, 'bala.zip');
+  assert.equal(list.body.data.size, real.length);
+  assert.equal(list.body.data.truncated, false);
+  assert.deepEqual(list.body.data.files.map((f: { path: string }) => f.path), ['proj/img.png', 'proj/README.md', 'proj/src/main.py']);
+
+  const file = await sa.get(`/api/admin/candidates/${otherApp}/project/file`).query({ path: 'proj/src/main.py' });
+  assert.equal(file.status, 200, JSON.stringify(file.body));
+  assert.deepEqual(file.body.data, { path: 'proj/src/main.py', size: 12, content: 'print("hi")\n', skipped: null });
+  const img = await sa.get(`/api/admin/candidates/${otherApp}/project/file`).query({ path: 'proj/img.png' });
+  assert.equal(img.body.data.skipped, 'BINARY');
+  assert.equal((await sa.get(`/api/admin/candidates/${otherApp}/project/file`).query({ path: 'nope.txt' })).status, 404);
+  assert.equal((await sa.get(`/api/admin/candidates/${otherApp}/project/file`)).status, 400);
+
+  assert.equal(await prisma.adminAuditLog.count({ where: { action: 'PROJECT_VIEWED', entityId: otherApp } }), 1);
+  assert.equal((await ev.get(`/api/admin/candidates/${otherApp}/project/files`)).status, 403);
+  assert.equal((await ev.get(`/api/admin/candidates/${otherApp}/project/file`).query({ path: 'proj/README.md' })).status, 403);
+  assert.equal((await sa.get(`/api/admin/candidates/${idleApp}/project/files`)).status, 404);
+});
+
+test('document round: the HOD-chosen kind reaches the candidate; only a matching document is taken; preview and download; kind then fixed', async () => {
+  const role = await prisma.jobRole.create({ data: { name: 'Relationship Manager' } });
+  const { driveId, roundId } = await createDrive(role.id, { college: 'IITG', isOpen: true, windowEnd: FAR });
+  // Through the admin API, as the round dialog sends it.
+  const set = await sa.put(`/api/admin/rounds/${roundId}`).send({ type: 'PROJECT', projectKind: 'DOCUMENT', durationMinutes: 60 });
+  assert.equal(set.status, 200, JSON.stringify(set.body));
+  assert.equal(set.body.data.projectKind, 'DOCUMENT');
+
+  const dev = await createCandidate({ candidateCode: 'P-010', fullName: 'Dev', email: 'dev@projects.test', driveId, jobRoleId: role.id });
+  const devAgent = await candidateSignIn('dev@projects.test');
+  const exam = (await devAgent.get('/api/candidate/exams')).body.data.exams.find((e: { applicationId: string }) => e.applicationId === dev.id);
+  assert.equal(exam.roundType, 'PROJECT');
+  assert.equal(exam.projectKind, 'DOCUMENT');
+
+  const gh = await devAgent.put(`${base(dev.id)}/github`).send({ url: 'https://github.com/dev/x' });
+  assert.equal(gh.status, 400, JSON.stringify(gh.body));
+  const zip = await devAgent.put(`${base(dev.id)}/file`).attach('file', ZIP, 'work.zip');
+  assert.equal(zip.status, 400);
+  assert.equal(zip.body.error.code, 'INVALID_FILE_TYPE');
+  const renamed = await devAgent.put(`${base(dev.id)}/file`).attach('file', ZIP, 'work.pdf');
+  assert.equal(renamed.status, 400);
+
+  const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(300, 5)]);
+  const up = await devAgent.put(`${base(dev.id)}/file`).attach('file', PDF, 'client-pitch.pdf');
+  assert.equal(up.status, 200, JSON.stringify(up.body));
+  assert.equal(up.body.data.file.fileName, 'client-pitch.pdf');
+  assert.equal(up.body.data.githubUrl, null);
+  assert.match(store.keys().find((k) => k.startsWith(`projects/${dev.id}/`))!, /\.pdf$/);
+
+  const detail = await sa.get(`/api/admin/candidates/${dev.id}`);
+  assert.equal(detail.body.data.projectKind, 'DOCUMENT');
+  const dl = await sa.get(`/api/admin/candidates/${dev.id}/project/download`);
+  assert.equal(dl.status, 200);
+  assert.equal(dl.headers['content-type'], 'application/pdf');
+  assert.match(String(dl.headers['content-disposition']), /^attachment; filename="client-pitch\.pdf"/);
+  const inline = await sa.get(`/api/admin/candidates/${dev.id}/project/download?inline=1`);
+  assert.match(String(inline.headers['content-disposition']), /^inline/);
+  // The code viewer is for code rounds only.
+  assert.equal((await sa.get(`/api/admin/candidates/${dev.id}/project/files`)).status, 404);
+  // The in-app document viewer fetches the bytes as an attachment, audited as viewed.
+  const viewed = await prisma.adminAuditLog.count({ where: { action: 'PROJECT_VIEWED', entityId: dev.id } });
+  const view = await sa.get(`/api/admin/candidates/${dev.id}/project/document`).buffer(true);
+  assert.equal(view.status, 200);
+  assert.equal(view.headers['content-type'], 'application/pdf');
+  assert.match(String(view.headers['content-disposition']), /^attachment/);
+  assert.equal(Buffer.from(view.body as Buffer).subarray(0, 5).toString(), '%PDF-');
+  assert.equal(await prisma.adminAuditLog.count({ where: { action: 'PROJECT_VIEWED', entityId: dev.id } }), viewed + 1);
+  assert.equal((await ev.get(`/api/admin/candidates/${dev.id}/project/document`)).status, 403);
+  // A code round's zip is not a document.
+  assert.equal((await sa.get(`/api/admin/candidates/${otherApp}/project/document`)).status, 404);
+
+  const locked = await sa.put(`/api/admin/rounds/${roundId}`).send({ projectKind: 'CODE', durationMinutes: 60 });
+  assert.equal(locked.status, 409, JSON.stringify(locked.body));
 });

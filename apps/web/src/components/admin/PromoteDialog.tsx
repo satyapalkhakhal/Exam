@@ -5,7 +5,7 @@
 // not exist yet, the dialog offers to create it (prefilled) and then retries.
 
 import { useState } from 'react';
-import type { DriveDto, PromoteResultDto } from '@exam/shared';
+import { collegeCodeOf, type DriveDto, type PromoteResultDto } from '@exam/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DriveFormDialog } from '@/components/admin/DriveFormDialog';
@@ -14,7 +14,8 @@ import { ApiError } from '@/lib/api';
 
 interface MissingDrive {
   roundId: string;
-  collegeId: string;
+  /** null = off-campus. */
+  collegeId: string | null;
   batch: string;
 }
 
@@ -42,7 +43,7 @@ export function PromoteDialog({ drive, onClose }: { drive: DriveDto | null; onCl
             <DialogTitle>Move shortlisted to Round {next}</DialogTitle>
             <DialogDescription>
               {drive
-                ? `Every shortlisted candidate of ${drive.displayName} gets a Round ${next} entry in the ${drive.college.shortCode} · ${drive.batch} drive (new candidate code, not started). Their Round ${drive.roundNumber} result stays.`
+                ? `Every shortlisted candidate of ${drive.displayName} gets a Round ${next} entry in the ${collegeCodeOf(drive.college)} · ${drive.batch} drive (new candidate code, not started). Their Round ${drive.roundNumber} result stays.`
                 : ''}
             </DialogDescription>
           </DialogHeader>
