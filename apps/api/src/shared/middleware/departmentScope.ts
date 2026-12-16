@@ -80,6 +80,51 @@ export function ownDepartment(kind: ScopedResource, pick: (req: Request) => unkn
   };
 }
 
+/**
+ * ownDepartment for a list of candidate ids (bulk actions): an HOD is refused
+ * unless every candidate that exists belongs to their department.
+ */
+export function ownDepartmentCandidates(pick: (req: Request) => unknown) {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    const admin = req.admin;
+    if (!admin || admin.role !== 'HOD') {
+      next();
+      return;
+    }
+    const raw = pick(req);
+    const ids = Array.isArray(raw) ? raw.filter(isUuid) : [];
+    if (ids.length === 0) {
+      next();
+      return;
+    }
+    const dept = admin.departmentId;
+    Promise.all([
+      prisma.candidate.count({ where: { id: { in: ids } } }),
+      dept ? prisma.candidate.count({ where: { id: { in: ids }, jobRole: { departmentId: dept } } }) : Promise.resolve(0),
+    ])
+      .then(([total, inside]) => {
+        const outside = total - inside;
+        if (outside === 0) {
+          next();
+          return;
+        }
+        return audit
+          .record({
+            adminId: admin.id,
+            action: 'PERMISSION_DENIED',
+            entity: 'candidate',
+            metadata: { role: admin.role, reason: 'OTHER_DEPARTMENT', count: outside, route: `${req.method} ${req.baseUrl}${req.path}` },
+            ip: req.ip ?? null,
+          })
+          .catch((err: unknown) => {
+            logger.error('audit write failed', { requestId: req.id, message: err instanceof Error ? err.message : 'unknown' });
+          })
+          .finally(() => next(forbidden(OTHER_DEPARTMENT)));
+      })
+      .catch(next);
+  };
+}
+
 export const param = (name: string) => (req: Request): unknown => (req.params as Record<string, unknown>)[name];
 export const bodyField = (name: string) => (req: Request): unknown => (req.body as Record<string, unknown> | undefined)?.[name];
 export const queryField = (name: string) => (req: Request): unknown => (req.query as Record<string, unknown>)[name];

@@ -6,7 +6,7 @@
 
 import { prisma } from '../../infrastructure/db/prisma.js';
 import type { Prisma } from '../../generated/prisma/client.js';
-import { driveDisplayName, type FeedbackDifficulty } from '@exam/shared';
+import { driveDisplayName, type FeedbackDifficulty, collegeCodeOf } from '@exam/shared';
 
 export interface FeedbackFilter {
   jobRoleId?: string;
@@ -84,7 +84,7 @@ const toRecord = (r: Row): FeedbackRecord => ({
   driveName: driveDisplayName({
     jobRoleName: r.candidate.jobRole.name,
     roundNumber: r.candidate.drive.round.roundNumber,
-    collegeShortCode: r.candidate.drive.college.shortCode,
+    collegeShortCode: collegeCodeOf(r.candidate.drive.college),
     batch: r.candidate.drive.batch,
   }),
   overallRating: r.overallRating,

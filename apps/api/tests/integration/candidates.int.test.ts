@@ -734,11 +734,11 @@ test('GET /export.xlsx: filtered rows in list order with full email + roll no + 
   assert.match(String(res.headers['content-disposition']), /candidates-all-\d{4}-\d{2}-\d{2}\.xlsx/);
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(res.body as Buffer);
-  const values = wb.worksheets[0]!.getSheetValues().slice(1).map((r) => (r as unknown[]).slice(1));
+  const values = wb.worksheets[0]!.getSheetValues().slice(1).map((r) => Array.from(r as unknown[]).slice(1)); // holes (empty cells) -> undefined
   assert.deepEqual(values, [
-    ['Name', 'Email', 'Roll no', 'Job role', 'Round', 'College', 'College code', 'Batch', 'Resume uploaded'],
-    ['Exp Alpha', 'exp.alpha@iitg.ac.in', 'R-1', 'Export Role', 2, 'College EXPC', 'EXPC', 'Exp 2026', 'No'],
-    ['Exp Beta', 'exp.beta@iitg.ac.in', 'R-2', 'Export Role', 2, 'College EXPC', 'EXPC', 'Exp 2026', 'No'],
+    ['Name', 'Email', 'Roll no', 'Job role', 'Round', 'College', 'College code', 'Batch', 'Source', 'Source detail', 'Resume uploaded'],
+    ['Exp Alpha', 'exp.alpha@iitg.ac.in', 'R-1', 'Export Role', 2, 'College EXPC', 'EXPC', 'Exp 2026', 'Campus', undefined, 'No'],
+    ['Exp Beta', 'exp.beta@iitg.ac.in', 'R-2', 'Export Role', 2, 'College EXPC', 'EXPC', 'Exp 2026', 'Campus', undefined, 'No'],
   ]);
   const audit = await prisma.adminAuditLog.findFirst({ where: { action: 'CANDIDATES_EXPORTED' }, orderBy: { createdAt: 'desc' } });
   assert.deepEqual((audit?.metadata as { count: number }).count, 2);

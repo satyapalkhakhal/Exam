@@ -5,6 +5,7 @@
 import { Router } from 'express';
 import { authenticateCandidate, type CandidateReadinessCheck } from '../../shared/middleware/authenticateCandidate.js';
 import { authorize } from '../../shared/middleware/authorize.js';
+import { ownDepartment, param } from '../../shared/middleware/departmentScope.js';
 import { candidateResumeLimiter } from '../../shared/middleware/rateLimit.js';
 import { validate } from '../../shared/middleware/validate.js';
 import { IdParamsSchema } from '../candidates/candidates.schemas.js';
@@ -27,6 +28,6 @@ export function createCandidateResumeRouter(
 export function createAdminResumeRouter(service: ResumesService): Router {
   const c = createResumesController(service);
   const r = Router();
-  r.get('/:id/resume', authorize('SUPER_ADMIN'), validate({ params: IdParamsSchema }), c.download);
+  r.get('/:id/resume', authorize('SUPER_ADMIN', 'HOD'), validate({ params: IdParamsSchema }), ownDepartment('candidate', param('id')), c.download);
   return r;
 }

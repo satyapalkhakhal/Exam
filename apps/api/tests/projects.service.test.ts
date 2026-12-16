@@ -11,6 +11,7 @@ import type { ObjectStore } from '../src/infrastructure/storage/objectStore.js';
 import {
   createProjectsService,
   planChange,
+  projectMimeType,
   type ProjectContext,
   type ProjectsRepository,
   type SubmissionChange,
@@ -102,6 +103,7 @@ function setup(over: { ctx?: Partial<ProjectContext>; submission?: SubmissionRow
   const ctx = (): ProjectContext => ({
     candidateId: 'cand-1',
     roundType: 'PROJECT',
+    projectKind: 'CODE',
     status: status as ProjectContext['status'],
     result: null,
     isOpen: true,
@@ -128,7 +130,7 @@ function setup(over: { ctx?: Partial<ProjectContext>; submission?: SubmissionRow
       order.push('db');
       commits.push(change);
       const c = ctx();
-      const plan = planChange({ status: c.status, result: c.result, submission: c.submission }, change, at);
+      const plan = planChange({ status: c.status, result: c.result, submission: c.submission, projectKind: c.projectKind }, change, at);
       submission = plan.row;
       if (plan.statusToSubmitted) status = 'SUBMITTED';
       return { row: plan.row, previousKey: plan.previousKey };
@@ -221,4 +223,59 @@ test('uploads beyond the concurrency cap get 503 UPLOADS_BUSY; the slot frees wh
   // A failed upload releases its slot too.
   await assert.rejects(() => service.uploadFile('cand-1', zipReq(Buffer.from('not a zip at all'), 'x.zip')));
   await service.uploadFile('cand-1', zipReq());
+});
+
+// ---- DOCUMENT rounds (non-tech job profiles) -----------------------------------------
+
+const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(200, 2)]);
+const OLE = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(200, 3)]);
+
+test('document round: a PDF is stored under its own extension', async () => {
+  const { service, mem } = setup({ ctx: { projectKind: 'DOCUMENT' } });
+  const dto = await service.uploadFile('cand-1', zipReq(PDF, 'pitch.pdf'));
+  assert.match(mem.keys()[0]!, /^projects\/cand-1\/[0-9a-f-]{36}\.pdf$/);
+  assert.equal(dto.file?.fileName, 'pitch.pdf');
+});
+
+test('document round: Office files are accepted when their bytes match the extension', async () => {
+  const { service, mem } = setup({ ctx: { projectKind: 'DOCUMENT' } });
+  await service.uploadFile('cand-1', zipReq(ZIP, 'plan.pptx'));
+  assert.match(mem.keys()[0]!, /\.pptx$/);
+  await service.uploadFile('cand-1', zipReq(OLE, 'model.xls'));
+  assert.match(mem.keys()[0]!, /\.xls$/);
+});
+
+test('document round: a .zip, or a file whose bytes do not match its extension, is refused and nothing is kept', async () => {
+  const { service, mem } = setup({ ctx: { projectKind: 'DOCUMENT' } });
+  const badType = (e: unknown) => e instanceof AppError && e.statusCode === 400 && e.code === 'INVALID_FILE_TYPE';
+  await assert.rejects(() => service.uploadFile('cand-1', zipReq(ZIP, 'project.zip')), badType);
+  await assert.rejects(() => service.uploadFile('cand-1', zipReq(ZIP, 'renamed.pdf')), badType);
+  await assert.rejects(() => service.uploadFile('cand-1', zipReq(PDF, 'fake.docx')), badType);
+  assert.deepEqual(mem.keys(), []);
+});
+
+test('code round: a document is refused', async () => {
+  const { service } = setup();
+  await assert.rejects(() => service.uploadFile('cand-1', zipReq(PDF, 'pitch.pdf')), (e: unknown) => e instanceof AppError && e.code === 'INVALID_FILE_TYPE');
+});
+
+test('document round: no GitHub link, and the only file is replaced rather than removed', async () => {
+  const { service } = setup({ ctx: { projectKind: 'DOCUMENT' } });
+  await assert.rejects(() => service.setGithub('cand-1', 'https://github.com/a/b'), isApp(400, /^This round takes a document, not a GitHub link\.$/));
+  assert.throws(
+    () => planChange({ status: 'NOT_STARTED', result: null, submission: null, projectKind: 'DOCUMENT' }, { kind: 'github', url: 'https://github.com/a/b' }, T0),
+    isApp(400),
+  );
+  const current = row({ fileKey: 'k.pdf', fileName: 'a.pdf', fileSize: 5, fileUploadedAt: T0 });
+  assert.throws(
+    () => planChange({ status: 'SUBMITTED', result: null, submission: current, projectKind: 'DOCUMENT' }, { kind: 'remove', part: 'file' }, T0),
+    isApp(400, /^Upload a new file to replace this one\.$/),
+  );
+});
+
+test('projectMimeType follows the stored extension', () => {
+  assert.equal(projectMimeType('projects/c/x.zip'), 'application/zip');
+  assert.equal(projectMimeType('projects/c/x.pdf'), 'application/pdf');
+  assert.equal(projectMimeType('projects/c/x.PPTX'), 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+  assert.equal(projectMimeType('projects/c/x'), 'application/octet-stream');
 });

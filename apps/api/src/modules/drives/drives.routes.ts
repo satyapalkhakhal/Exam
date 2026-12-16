@@ -2,7 +2,7 @@
 // Mounted at /admin in router.ts behind authenticateAdmin; every route is
 // Super Admin only, applied per route (a router-level guard would also catch
 // the other /admin routers' requests passing through) (colleges and drives are hidden from Evaluators: blind marking).
-//   /admin/colleges            GET, POST; /admin/colleges/:id PATCH
+//   /admin/colleges            GET (also HOD, read-only), POST; /admin/colleges/:id PATCH
 //   /admin/roles/:id/rounds    POST (next round number)      also HOD, own department
 //   /admin/rounds/:id          PUT (duration, name, weights) also HOD, own department
 //   /admin/rounds/:id/drives   POST
@@ -32,7 +32,8 @@ export function createDrivesRouter(service: DrivesService): Router {
   const c = createDrivesController(service);
   const r = Router();
   const sa = authorize('SUPER_ADMIN');
-  r.get('/colleges', sa, c.listColleges);
+  // Read-only for HODs too: the Candidates page filters by college.
+  r.get('/colleges', authorize('SUPER_ADMIN', 'HOD'), c.listColleges);
   r.post('/colleges', sa, validate({ body: CollegeCreateSchema }), c.createCollege);
   r.patch('/colleges/:id', sa, validate({ params: IdParams, body: CollegeUpdateSchema }), c.updateCollege);
   const setup = authorize('SUPER_ADMIN', 'HOD');

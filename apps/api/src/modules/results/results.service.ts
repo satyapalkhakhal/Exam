@@ -316,7 +316,7 @@ export function createResultsService(deps: ResultsDeps) {
           // Campus dashboard (spec 2026-11-11): the college and exam % reach a Super Admin only.
           ...(blind
             ? {}
-            : { collegeId: d.collegeId, collegeName: d.collegeName, roundId: d.roundId, examPctSum: statOf.get(d.id)?.sum ?? 0, examPctCount: statOf.get(d.id)?.count ?? 0 }),
+            : { collegeId: d.collegeId ?? undefined, collegeName: d.collegeName, roundId: d.roundId, examPctSum: statOf.get(d.id)?.sum ?? 0, examPctCount: statOf.get(d.id)?.count ?? 0 }),
         };
       rows.set(key, dto);
       rowFor.set(d.id, dto);

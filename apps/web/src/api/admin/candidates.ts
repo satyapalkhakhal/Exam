@@ -3,10 +3,10 @@
 // Task 9). DTO shapes beyond the plan's prose are assumed; see task-14-report.md.
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, apiFetchBlob } from '@/lib/api';
 import type { ImportPreview, ImportResult } from '@/lib/importState';
 import type { Paged } from './users';
-import type { CandidateExamStatsDto, CandidateMatchingIdsDto, CandidateMoveResultDto, ProjectSubmissionDto, ResumeInfoDto, RoundType } from '@exam/shared';
+import type { CandidateExamStatsDto, CandidateMatchingIdsDto, CandidateSource, CandidateMoveResultDto, ProjectFileContentDto, ProjectFileListDto, ProjectKind, ProjectSubmissionDto, ResumeInfoDto, RoundType } from '@exam/shared';
 import { candidateQuery, type CandidateFilters } from '@/lib/candidateQuery';
 
 /** Exam progress only; shortlist / reject and "evaluated" live under Result. */
@@ -29,6 +29,10 @@ export interface CandidateRow {
   majorCpi: number | null;
   discipline: string | null;
   programme: string | null;
+  /** Campus, LinkedIn or internal reference (BRD 2.0). */
+  source: CandidateSource;
+  /** LinkedIn profile URL or the referrer; null for campus. */
+  sourceDetail: string | null;
   jobRoleId: string;
   jobRoleName: string;
   jobProfileType: 'PLACEMENT' | 'INTERNSHIP';
@@ -121,6 +125,8 @@ export interface CandidateDetailDto {
   otherApplications?: { id: string; candidateCode: string; jobRole: { id: string; name: string }; driveDisplayName: string; status: string; result: CandidateResult | null }[];
   /** Spec 2026-12-02: the drive's round type, the person's resume and (PROJECT rounds) the submission. */
   roundType: RoundType;
+  /** PROJECT rounds: CODE (zip / GitHub) or DOCUMENT (one document). */
+  projectKind: ProjectKind;
   resume: ResumeInfoDto | null;
   project: ProjectSubmissionDto | null;
 }
@@ -130,7 +136,47 @@ export const resumeDownloadUrl = (candidateId: string) => `/api/admin/candidates
 /** Opens a PDF resume in a new tab (the API sends it inline); other types are download-only. */
 export const resumePreviewUrl = (candidateId: string) => `${resumeDownloadUrl(candidateId)}?inline=1`;
 export const canPreviewResume = (fileName: string) => fileName.toLowerCase().endsWith('.pdf');
-export const projectDownloadUrl = (candidateId: string) => `/api/admin/candidates/${encodeURIComponent(candidateId)}/project.zip`;
+export const projectDownloadUrl = (candidateId: string) => `/api/admin/candidates/${encodeURIComponent(candidateId)}/project/download`;
+/** The in-app project viewer page. */
+export const projectViewerPath = (candidateId: string) => `/admin/candidates/${encodeURIComponent(candidateId)}/project`;
+
+/**
+ * A DOCUMENT round's file as bytes for the in-app viewer (audited once per fetch); disabled until wanted.
+ * `version` (the upload time) is in the key so a replaced file is never shown from cache.
+ */
+export function useProjectDocument(candidateId: string, version: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: ['admin', 'candidates', 'project-document', candidateId, version],
+    queryFn: () => apiFetchBlob('admin', `/candidates/${encodeURIComponent(candidateId)}/project/document`),
+    enabled,
+    staleTime: 60_000,
+    gcTime: 60_000,
+    retry: false,
+  });
+}
+
+/** The project zip's file list (read on the server; opening it is audited once). */
+export function useProjectFiles(candidateId: string) {
+  return useQuery({
+    queryKey: ['admin', 'candidates', 'project-files', candidateId],
+    queryFn: () => apiFetch<ProjectFileListDto>('admin', `/candidates/${encodeURIComponent(candidateId)}/project/files`),
+    // A re-upload replaces the zip; a minute is short enough to notice it.
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/** One file's text from the project zip; null path → not fetched. */
+export function useProjectFile(candidateId: string, path: string | null) {
+  return useQuery({
+    queryKey: ['admin', 'candidates', 'project-file', candidateId, path],
+    queryFn: () =>
+      apiFetch<ProjectFileContentDto>('admin', `/candidates/${encodeURIComponent(candidateId)}/project/file?${new URLSearchParams({ path: path ?? '' }).toString()}`),
+    enabled: path !== null,
+    staleTime: 60_000,
+    retry: false,
+  });
+}
 
 export interface CandidateEdit {
   fullName?: string;
@@ -142,6 +188,8 @@ export interface CandidateEdit {
   majorCpi?: number | null;
   discipline?: string | null;
   programme?: string | null;
+  source?: CandidateSource;
+  sourceDetail?: string | null;
   /** Move to another drive (any status within the same round; before the start otherwise). */
   driveId?: string;
 }

@@ -22,7 +22,7 @@ export const ROLE_GROUPS = { SA, DASH, SA_HOD, MARKERS } as const;
 
 export const NAV_ENTRIES: NavEntry[] = [
   { label: 'Dashboard', to: '/admin', roles: DASH, end: true },
-  { label: 'Candidates', to: '/admin/candidates', roles: SA },
+  { label: 'Candidates', to: '/admin/candidates', roles: SA_HOD },
   { label: 'Questions', to: '/admin/questions', roles: SA_HOD },
   { label: 'Job profiles & drives', to: '/admin/settings', roles: SA },
   { label: 'Job profiles', to: '/admin/settings', roles: [AdminRole.HOD] },

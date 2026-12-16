@@ -348,3 +348,35 @@ test('a TEST round with an open, undated drive cannot switch to PROJECT until th
   const ok = await saAgent.put(`/api/admin/rounds/${r1}`).send({ durationMinutes: 60, type: 'PROJECT' });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
 });
+
+test('off-campus drive (no college): created, one per round + batch, named "Off-campus", candidates added and promoted', async () => {
+  const role = await newRole('Lateral Role');
+  const r1 = role.rounds[0]!.id;
+  const url = `/api/admin/rounds/${r1}/drives`;
+  const created = await saAgent.post(url).send({ collegeId: null, batch: 'Dec 2026' });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.data.college, null);
+  assert.equal(created.body.data.displayName, 'Lateral Role · Round 1 · Off-campus · Dec 2026');
+  const d1 = created.body.data.id as string;
+  assert.equal((await saAgent.post(url).send({ collegeId: null, batch: 'dec 2026' })).status, 409);
+
+  const cand = await saAgent
+    .post('/api/admin/candidates')
+    .send({ fullName: 'Lina Linked', email: 'lina@x.test', driveId: d1, source: 'LINKEDIN', sourceDetail: 'https://linkedin.com/in/lina' });
+  assert.equal(cand.status, 201, JSON.stringify(cand.body));
+  assert.equal(cand.body.data.collegeShortCode, 'Off-campus');
+  const listed = await saAgent.get('/api/admin/candidates').query({ driveId: d1 });
+  assert.equal(listed.status, 200);
+  assert.equal(listed.body.data.items[0].driveDisplayName, 'Lateral Role · Round 1 · Off-campus · Dec 2026');
+
+  const r2 = (await saAgent.post(`/api/admin/roles/${role.id}/rounds`).send({})).body.data.id as string;
+  const missing = await saAgent.post(`/api/admin/drives/${d1}/promote`);
+  assert.equal(missing.body.error.code, 'NEXT_DRIVE_MISSING');
+  assert.deepEqual(missing.body.error.details, { roundId: r2, collegeId: null, batch: 'Dec 2026' });
+  const d2 = (await saAgent.post(`/api/admin/rounds/${r2}/drives`).send({ collegeId: null, batch: 'Dec 2026' })).body.data.id as string;
+  await prisma.candidate.update({ where: { id: cand.body.data.id }, data: { result: 'SHORTLISTED' } });
+  const promoted = await saAgent.post(`/api/admin/drives/${d1}/promote`);
+  assert.equal(promoted.status, 200, JSON.stringify(promoted.body));
+  assert.equal(promoted.body.data.targetDriveId, d2);
+  assert.equal(promoted.body.data.moved, 1);
+});
