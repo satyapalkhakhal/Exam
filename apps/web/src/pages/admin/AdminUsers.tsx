@@ -4,10 +4,10 @@
 // shown in the dialog.
 
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, type UseFormRegisterReturn } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { AdminRole, normalizeMobile } from '@exam/shared';
+import { ADMIN_ROLE_LABELS, AdminRole, normalizeMobile } from '@exam/shared';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -16,36 +16,69 @@ import { Select } from '@/components/ui/select';
 import { Pagination } from '@/components/ui/pagination';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { useDepartments } from '@/api/admin/departments';
 import { useAdminUsers, useCreateAdminUser, useUpdateAdminUser, type AdminUserRow } from '@/api/admin/users';
 
-const roleSchema = z.enum([AdminRole.SUPER_ADMIN, AdminRole.EVALUATOR]);
+const roleSchema = z.enum([AdminRole.SUPER_ADMIN, AdminRole.EVALUATOR, AdminRole.HOD]);
+const DEPT_MSG = 'Choose the HOD\'s department';
+/** An HOD must have a department; for the other roles the field is ignored. */
+const needsDepartment = (v: { role: AdminRole; departmentId: string }) => v.role !== AdminRole.HOD || v.departmentId !== '';
 const MOBILE_MSG = 'Enter a 10-digit Indian mobile number';
-const createSchema = z.object({
-  name: z.string().trim().min(1, 'Enter a name'),
-  email: z.string().trim().email('Enter a valid email'),
-  mobile: z.string().trim().refine((v) => normalizeMobile(v) !== null, MOBILE_MSG),
-  role: roleSchema,
-  password: z.string().min(8, 'At least 8 characters'),
-});
-const editSchema = z.object({
-  name: z.string().trim().min(1, 'Enter a name'),
-  role: roleSchema,
-  active: z.boolean(),
-  // Blank removes the mobile; login codes then go by email only.
-  mobile: z.string().trim().refine((v) => v === '' || normalizeMobile(v) !== null, MOBILE_MSG),
-  password: z.string().refine((v) => v === '' || v.length >= 8, 'At least 8 characters'),
-});
+const createSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Enter a name'),
+    email: z.string().trim().email('Enter a valid email'),
+    mobile: z.string().trim().refine((v) => normalizeMobile(v) !== null, MOBILE_MSG),
+    role: roleSchema,
+    departmentId: z.string(),
+    password: z.string().min(8, 'At least 8 characters'),
+  })
+  .refine(needsDepartment, { path: ['departmentId'], message: DEPT_MSG });
+const editSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Enter a name'),
+    role: roleSchema,
+    departmentId: z.string(),
+    active: z.boolean(),
+    // Blank removes the mobile; login codes then go by email only.
+    mobile: z.string().trim().refine((v) => v === '' || normalizeMobile(v) !== null, MOBILE_MSG),
+    password: z.string().refine((v) => v === '' || v.length >= 8, 'At least 8 characters'),
+  })
+  .refine(needsDepartment, { path: ['departmentId'], message: DEPT_MSG });
 type CreateValues = z.infer<typeof createSchema>;
 type EditValues = z.infer<typeof editSchema>;
 
-const roleText = (r: AdminRole) => (r === AdminRole.SUPER_ADMIN ? 'Super Admin' : 'Evaluator');
+const ROLES = [AdminRole.EVALUATOR, AdminRole.HOD, AdminRole.SUPER_ADMIN] as const;
+
+function RoleFields({ idPrefix, role, error, roleField, departmentField }: { idPrefix: string; role: AdminRole; error?: string; roleField: UseFormRegisterReturn; departmentField: UseFormRegisterReturn }) {
+  const departments = useDepartments();
+  return (
+    <>
+      <div className="space-y-1.5">
+        <Label htmlFor={`${idPrefix}-role`}>Role</Label>
+        <Select id={`${idPrefix}-role`} {...roleField}>
+          {ROLES.map((r) => <option key={r} value={r}>{ADMIN_ROLE_LABELS[r]}</option>)}
+        </Select>
+      </div>
+      {role === AdminRole.HOD && (
+        <div className="space-y-1.5">
+          <Label htmlFor={`${idPrefix}-dept`}>Department</Label>
+          <Select id={`${idPrefix}-dept`} error={error} {...departmentField}>
+            <option value="">{departments.isPending ? 'Loading…' : 'Select a department…'}</option>
+            {(departments.data ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}{d.active ? '' : ' (inactive)'}</option>)}
+          </Select>
+        </div>
+      )}
+    </>
+  );
+}
 const PAGE_SIZE_FALLBACK = 20;
 
 function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const create = useCreateAdminUser();
-  const { register, handleSubmit, reset, formState: { errors } } = useForm<CreateValues>({
+  const { register, handleSubmit, reset, watch, formState: { errors } } = useForm<CreateValues>({
     resolver: zodResolver(createSchema),
-    defaultValues: { name: '', email: '', mobile: '', role: AdminRole.EVALUATOR, password: '' },
+    defaultValues: { name: '', email: '', mobile: '', role: AdminRole.EVALUATOR, departmentId: '', password: '' },
   });
   const close = () => {
     reset();
@@ -59,7 +92,9 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
           <DialogTitle>Add admin user</DialogTitle>
           <DialogDescription>They sign in with this email and password, then a one-time code sent to their email and mobile.</DialogDescription>
         </DialogHeader>
-        <form className="space-y-3" noValidate onSubmit={handleSubmit((v) => create.mutate(v, { onSuccess: close }))}>
+        <form className="space-y-3" noValidate onSubmit={handleSubmit(({ departmentId, ...v }) =>
+          create.mutate({ ...v, ...(v.role === AdminRole.HOD ? { departmentId } : {}) }, { onSuccess: close }),
+        )}>
           <div className="space-y-1.5">
             <Label htmlFor="cu-name">Name</Label>
             <Input id="cu-name" error={errors.name?.message} {...register('name')} />
@@ -72,13 +107,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
             <Label htmlFor="cu-mobile">Mobile</Label>
             <Input id="cu-mobile" type="tel" inputMode="tel" error={errors.mobile?.message} {...register('mobile')} />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="cu-role">Role</Label>
-            <Select id="cu-role" {...register('role')}>
-              <option value={AdminRole.EVALUATOR}>Evaluator</option>
-              <option value={AdminRole.SUPER_ADMIN}>Super Admin</option>
-            </Select>
-          </div>
+          <RoleFields idPrefix="cu" role={watch('role')} error={errors.departmentId?.message} roleField={register('role')} departmentField={register('departmentId')} />
           <div className="space-y-1.5">
             <Label htmlFor="cu-pw">Initial password</Label>
             <Input id="cu-pw" type="password" autoComplete="new-password" error={errors.password?.message} {...register('password')} />
@@ -96,9 +125,9 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
 
 function EditDialog({ user, onClose }: { user: AdminUserRow | null; onClose: () => void }) {
   const update = useUpdateAdminUser();
-  const { register, handleSubmit, reset, formState: { errors } } = useForm<EditValues>({
+  const { register, handleSubmit, reset, watch, formState: { errors } } = useForm<EditValues>({
     resolver: zodResolver(editSchema),
-    values: user ? { name: user.name, role: user.role, active: user.active, mobile: user.mobile ?? '', password: '' } : undefined,
+    values: user ? { name: user.name, role: user.role, departmentId: user.department?.id ?? '', active: user.active, mobile: user.mobile ?? '', password: '' } : undefined,
   });
   const close = () => {
     reset();
@@ -117,13 +146,14 @@ function EditDialog({ user, onClose }: { user: AdminUserRow | null; onClose: () 
           noValidate
           onSubmit={handleSubmit((v) => {
             if (!user) return;
-            const { password, mobile, ...rest } = v;
+            const { password, mobile, departmentId, ...rest } = v;
             // Only send the mobile when it changed, so the audit log lists real edits.
             const nextMobile = mobile === '' ? null : normalizeMobile(mobile);
             update.mutate(
               {
                 id: user.id,
                 ...rest,
+                ...(rest.role === AdminRole.HOD && departmentId !== (user.department?.id ?? '') ? { departmentId } : {}),
                 ...(nextMobile !== user.mobile ? { mobile: nextMobile } : {}),
                 ...(password ? { password } : {}),
               },
@@ -140,13 +170,7 @@ function EditDialog({ user, onClose }: { user: AdminUserRow | null; onClose: () 
             <Input id="eu-mobile" type="tel" inputMode="tel" error={errors.mobile?.message} {...register('mobile')} />
             {!user?.mobile && <p className="text-xs text-muted-foreground">No mobile yet: login codes go by email only.</p>}
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="eu-role">Role</Label>
-            <Select id="eu-role" {...register('role')}>
-              <option value={AdminRole.EVALUATOR}>Evaluator</option>
-              <option value={AdminRole.SUPER_ADMIN}>Super Admin</option>
-            </Select>
-          </div>
+          <RoleFields idPrefix="eu" role={watch('role')} error={errors.departmentId?.message} roleField={register('role')} departmentField={register('departmentId')} />
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" className="h-4 w-4 accent-primary" {...register('active')} />
             Active
@@ -188,6 +212,7 @@ export default function AdminUsers() {
               <TableHead>Email</TableHead>
               <TableHead>Mobile</TableHead>
               <TableHead>Role</TableHead>
+              <TableHead>Department</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Last login</TableHead>
               <TableHead className="w-20"><span className="sr-only">Actions</span></TableHead>
@@ -195,14 +220,15 @@ export default function AdminUsers() {
           </TableHeader>
           <TableBody>
             {isPending && (
-              <TableRow><TableCell colSpan={7} className="text-muted-foreground">Loading…</TableCell></TableRow>
+              <TableRow><TableCell colSpan={8} className="text-muted-foreground">Loading…</TableCell></TableRow>
             )}
             {data?.items.map((u) => (
               <TableRow key={u.id}>
                 <TableCell className="font-medium">{u.name}</TableCell>
                 <TableCell>{u.email}</TableCell>
                 <TableCell className={u.mobile ? undefined : 'text-muted-foreground'}>{u.mobile ?? 'Not set'}</TableCell>
-                <TableCell>{roleText(u.role)}</TableCell>
+                <TableCell>{ADMIN_ROLE_LABELS[u.role]}</TableCell>
+                <TableCell className={u.department ? undefined : 'text-muted-foreground'}>{u.department?.name ?? '-'}</TableCell>
                 <TableCell><Badge variant={u.active ? 'default' : 'outline'}>{u.active ? 'Active' : 'Inactive'}</Badge></TableCell>
                 <TableCell className="text-muted-foreground">{u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : 'Never'}</TableCell>
                 <TableCell><Button size="sm" variant="outline" onClick={() => setEditing(u)}>Edit</Button></TableCell>

@@ -1,12 +1,14 @@
 // modules/jobRoles/jobRoles.service.ts
-// Job roles (UI: job profiles) with their type (Placement/Internship) and
-// rounds. Round 1 is created with the role. Rounds and drives are edited in the
-// drives module; here they are only listed: a Super Admin sees each round's
-// drives, an Evaluator gets rounds without drives (blind marking). Each write
-// is audited in the same transaction as the change.
+// Job roles (UI: job profiles) with their type (Placement/Internship),
+// department and rounds. Round 1 is created with the role. Rounds and drives
+// are edited in the drives module; here they are only listed: a Super Admin
+// sees each round's drives, an HOD sees only their department's profiles (with
+// drives, read-only, to reach the leaderboard), an Evaluator gets rounds
+// without drives (blind marking). An HOD's new profile always goes to their own
+// department. Each write is audited in the same transaction as the change.
 
 import type { JobProfileType, JobRoleCreateInput, JobRoleDto, JobRoleUpdateInput } from '@exam/shared';
-import { notFound } from '../../shared/errors.js';
+import { badRequest, forbidden, notFound } from '../../shared/errors.js';
 import type { AuditRecord } from '../audit/index.js';
 import { toRoundDto, type DriveRow, type RoundRow } from '../drives/index.js';
 
@@ -16,15 +18,22 @@ export interface JobRoleRow {
   type: JobProfileType;
   refApplicantCount: number;
   active: boolean;
+  department: { id: string; name: string } | null;
   rounds: RoundRow[];
   candidateCount: number;
 }
 
 export interface JobRolesRepository {
-  list(): Promise<JobRoleRow[]>;
+  /** departmentId: only that department's roles; null = all. */
+  list(departmentId: string | null): Promise<JobRoleRow[]>;
   findById(id: string): Promise<JobRoleRow | null>;
+  /** null = no such department. */
+  departmentActive(id: string): Promise<boolean | null>;
   /** Creates the role and its Round 1; throws CONFLICT when (name, type) is taken (case-insensitive). */
-  create(data: { name: string; type: JobProfileType; refApplicantCount: number }, audit: (id: string) => AuditRecord): Promise<JobRoleRow>;
+  create(
+    data: { name: string; type: JobProfileType; refApplicantCount: number; departmentId: string | null },
+    audit: (id: string) => AuditRecord,
+  ): Promise<JobRoleRow>;
   /** Throws CONFLICT when the new (name, type) is taken. */
   update(id: string, data: JobRoleUpdateInput, audit: AuditRecord): Promise<JobRoleRow>;
 }
@@ -34,7 +43,15 @@ export interface JobRolesDeps {
   listDrives(): Promise<DriveRow[]>;
 }
 
-export type ViewerRole = 'SUPER_ADMIN' | 'EVALUATOR';
+export type ViewerRole = 'SUPER_ADMIN' | 'EVALUATOR' | 'HOD';
+
+/** Who is asking: an HOD carries their department. */
+export interface Viewer {
+  id: string;
+  role: ViewerRole;
+  departmentId: string | null;
+  ip: string | null;
+}
 
 const toDto = (r: JobRoleRow, drivesByRound: Map<string, DriveRow[]> | null): JobRoleDto => ({
   id: r.id,
@@ -42,6 +59,7 @@ const toDto = (r: JobRoleRow, drivesByRound: Map<string, DriveRow[]> | null): Jo
   type: r.type,
   refApplicantCount: r.refApplicantCount,
   active: r.active,
+  department: r.department,
   rounds: r.rounds.map((round) => toRoundDto(round, drivesByRound ? (drivesByRound.get(round.id) ?? []) : undefined)),
   counts: { candidates: r.candidateCount },
 });
@@ -50,31 +68,53 @@ const ENTITY = 'job_role';
 
 export function createJobRolesService(repo: JobRolesRepository, deps: JobRolesDeps) {
   async function drivesFor(viewer: ViewerRole): Promise<Map<string, DriveRow[]> | null> {
-    if (viewer !== 'SUPER_ADMIN') return null;
+    if (viewer === 'EVALUATOR') return null;
     const map = new Map<string, DriveRow[]>();
     for (const d of await deps.listDrives()) map.set(d.roundId, [...(map.get(d.roundId) ?? []), d]);
     return map;
   }
 
-  async function list(viewer: ViewerRole): Promise<JobRoleDto[]> {
-    const [rows, drives] = await Promise.all([repo.list(), drivesFor(viewer)]);
+  async function list(viewer: ViewerRole, departmentId: string | null = null): Promise<JobRoleDto[]> {
+    if (viewer === 'HOD' && !departmentId) return [];
+    const [rows, drives] = await Promise.all([repo.list(viewer === 'HOD' ? departmentId : null), drivesFor(viewer)]);
     return rows.map((r) => toDto(r, drives));
   }
 
-  async function create(input: JobRoleCreateInput, actorId: string, ip: string | null): Promise<JobRoleDto> {
-    const row = await repo.create({ name: input.name, type: input.type, refApplicantCount: input.refApplicantCount ?? 0 }, (id) => ({
-      adminId: actorId,
+  async function checkDepartment(id: string): Promise<void> {
+    const active = await repo.departmentActive(id);
+    if (active === null) throw badRequest('Department not found');
+    if (!active) throw badRequest('This department is inactive.');
+  }
+
+  async function create(input: JobRoleCreateInput, viewer: Viewer): Promise<JobRoleDto> {
+    if (viewer.role === 'HOD' && input.departmentId !== undefined && input.departmentId !== viewer.departmentId) {
+      throw forbidden('You can only create job profiles in your own department.');
+    }
+    const departmentId = viewer.role === 'HOD' ? viewer.departmentId : (input.departmentId ?? null);
+    if (viewer.role === 'HOD' && !departmentId) throw forbidden('Your account has no department.');
+    if (departmentId) await checkDepartment(departmentId);
+    const row = await repo.create({ name: input.name, type: input.type, refApplicantCount: input.refApplicantCount ?? 0, departmentId }, (id) => ({
+      adminId: viewer.id,
       action: 'JOB_ROLE_CREATED',
       entity: ENTITY,
       entityId: id,
-      metadata: { name: input.name, type: input.type },
-      ip,
+      metadata: { name: input.name, type: input.type, ...(departmentId ? { departmentId } : {}) },
+      ip: viewer.ip,
     }));
     return toDto(row, new Map());
   }
 
-  async function update(id: string, input: JobRoleUpdateInput, actorId: string, ip: string | null): Promise<JobRoleDto> {
-    if (!(await repo.findById(id))) throw notFound('Job role not found');
+  async function update(id: string, input: JobRoleUpdateInput, viewer: Viewer): Promise<JobRoleDto> {
+    const current = await repo.findById(id);
+    if (!current) throw notFound('Job role not found');
+    if (viewer.role === 'HOD') {
+      // ownDepartment() already refused other departments; this guards direct calls.
+      if (!current.department || current.department.id !== viewer.departmentId) throw forbidden('This belongs to another department.');
+      if (input.departmentId !== undefined && input.departmentId !== viewer.departmentId) throw forbidden('Only HR can move a job profile to another department.');
+    }
+    if (input.departmentId) await checkDepartment(input.departmentId);
+    const actorId = viewer.id;
+    const ip = viewer.ip;
     const row = await repo.update(id, input, {
       adminId: actorId,
       action: 'JOB_ROLE_UPDATED',
@@ -85,10 +125,11 @@ export function createJobRolesService(repo: JobRolesRepository, deps: JobRolesDe
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.type !== undefined ? { type: input.type } : {}),
         ...(input.active !== undefined ? { active: input.active } : {}),
+        ...(input.departmentId !== undefined ? { departmentId: input.departmentId } : {}),
       },
       ip,
     });
-    return toDto(row, await drivesFor('SUPER_ADMIN'));
+    return toDto(row, await drivesFor(viewer.role));
   }
 
   return { list, create, update };

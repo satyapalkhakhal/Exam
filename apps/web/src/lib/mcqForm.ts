@@ -5,13 +5,15 @@
 // they are tested and the dialog stays thin. The server checks the same rules.
 
 import { z } from 'zod';
-import { MCQ_LETTERS, type QuestionType } from '@exam/shared';
+import { MCQ_LETTERS, QUESTION_DIFFICULTIES, type QuestionDifficulty, type QuestionType } from '@exam/shared';
 
 export interface QuestionFormValues {
   type: QuestionType;
   questionText: string;
   maxMarks: number;
   evaluatorGuidance: string;
+  /** '' = not set. */
+  difficulty: QuestionDifficulty | '';
   /** Always 4 entries in the form (A–D); ignored for a written question. */
   options: string[];
   correctOption: number | null;
@@ -29,6 +31,7 @@ export const questionFormSchema = z
       .max(100, 'At most 100')
       .refine((n) => Math.round(n * 2) === n * 2, 'Use steps of 0.5'),
     evaluatorGuidance: z.string().max(5000, 'At most 5,000 characters'),
+    difficulty: z.union([z.enum(QUESTION_DIFFICULTIES), z.literal('')]),
     options: z.array(z.string()),
     correctOption: z.number().int().min(0).max(3).nullable(),
   })
@@ -49,6 +52,7 @@ export interface QuestionPayload {
   questionText: string;
   maxMarks: number;
   evaluatorGuidance: string | null;
+  difficulty: QuestionDifficulty | null;
   options?: string[];
   correctOption?: number;
 }
@@ -60,6 +64,7 @@ export function toQuestionPayload(v: QuestionFormValues, editing: boolean): Ques
     questionText: v.questionText.trim(),
     maxMarks: v.maxMarks,
     evaluatorGuidance: v.evaluatorGuidance.trim() || null,
+    difficulty: v.difficulty || null,
   };
   if (v.type === 'MCQ') {
     out.options = v.options.map((o) => o.trim());

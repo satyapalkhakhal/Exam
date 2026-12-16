@@ -331,6 +331,26 @@ export const DEFAULT_EMAIL_TEMPLATES: Record<EmailTemplateKey, EmailTemplate> = 
       'We wish you all the best for Round 2!',
     ].join('\n\n'),
   },
+  // BRD 2.0: HR sends the round's details once the HOD has qualified the candidate and they are in the drive.
+  EXAM_DETAILS: {
+    subject: 'Your {roundName} details — {role}',
+    body: [
+      'Dear {firstName},',
+      'Congratulations on qualifying for the {roundName} of our selection process for the {role} role.',
+      'The {roundName} is an online assessment. Please log in to the exam portal with your registered email ID and OTP during the window below. ' +
+        'Use a laptop or desktop with a stable internet connection, and allow location access when asked.',
+      'If you have any questions, write to us at {contactEmail} and quote your candidate code.',
+    ].join('\n\n'),
+  },
+  INTERVIEW_INVITE: {
+    subject: 'Invitation to a face-to-face interview — {role}',
+    body: [
+      'Dear {firstName},',
+      'Congratulations! You have qualified for the {roundName}: a face-to-face interview for the {role} role.',
+      'The interview details are below. Please arrive 15 minutes early and carry a government photo ID, a printed copy of your resume and this email.',
+      'Please confirm your attendance by replying to {contactEmail}.',
+    ].join('\n\n'),
+  },
 };
 
 interface CommonParams {
@@ -617,6 +637,90 @@ export function buildAssignmentEmail(p: AssignmentEmailParams, template: EmailTe
     detailsText(rows),
     '',
     `Regards,\n${SIGN_OFF_ASSIGNMENT.replace('<br>', '\n')}`,
+    '',
+    textFooter(contact, true),
+  ].join('\n');
+  return { subject, html, text };
+}
+
+// ---- 5. Round details: exam details / interview invite (BRD 2.0) ------------------
+
+export interface RoundDetailsEmailParams extends CommonParams {
+  /** The round the candidate is now in, e.g. "Round 2" or its name. */
+  roundName: string;
+  /** EXAM_DETAILS: the drive's window and the round's duration. */
+  startsAt?: Date | null;
+  endsAt?: Date | null;
+  durationMinutes?: number | null;
+  /** Candidate login page; defaults to the exam portal. */
+  loginUrl?: string;
+  /** INTERVIEW_INVITE and optional extras (entered by HR when sending). */
+  details?: NextRoundDetails;
+}
+
+export function buildRoundDetailsEmail(kind: 'EXAM_DETAILS' | 'INTERVIEW_INVITE', p: RoundDetailsEmailParams, template: EmailTemplate = DEFAULT_EMAIL_TEMPLATES[kind]): EmailContent {
+  const contact = p.contactEmail ?? DEFAULT_HR_CONTACT;
+  const d = p.details ?? {};
+  const loginUrl = p.loginUrl ?? RESULT_PORTAL_URL;
+  const values = {
+    ...commonValues(p, contact),
+    roundName: p.roundName,
+    startsAt: p.startsAt ? formatIst(p.startsAt) : '',
+    endsAt: p.endsAt ? formatIst(p.endsAt) : '',
+    durationMinutes: p.durationMinutes ? String(p.durationMinutes) : '',
+    loginLink: loginUrl,
+    scheduledAt: d.scheduledAt ? formatIst(d.scheduledAt) : '',
+    venue: d.venue ?? '',
+  };
+  const subject = oneLine(fillPlaceholders(template.subject, values));
+  const paras = bodyParagraphs(fillPlaceholders(template.body, values));
+
+  const rows: Row[] = [...roleRows({ ...p, roundNumber: null }), ['Candidate code', p.candidateCode], ['Round', p.roundName]];
+  let link: { href: string; label: string } | undefined;
+  if (kind === 'EXAM_DETAILS') {
+    rows.push(['Mode', 'Online']);
+    if (p.startsAt) rows.push(['Opens', formatIst(p.startsAt)]);
+    if (p.endsAt) rows.push(['Closes', formatIst(p.endsAt)]);
+    if (p.durationMinutes) rows.push(['Duration', `${p.durationMinutes} minutes`]);
+    link = { href: loginUrl, label: 'Log in to the exam portal' };
+  } else {
+    rows.push(['Mode', d.mode?.trim() || 'Face-to-face interview']);
+    if (d.scheduledAt) rows.push(['Date and time', formatIst(d.scheduledAt)]);
+    if (d.venue) rows.push(['Venue', d.venue]);
+    if (d.confirmBy) rows.push(['Please confirm by', formatIst(d.confirmBy)]);
+    if (d.link && /^https:\/\//i.test(d.link)) link = { href: d.link, label: d.linkLabel?.trim() || 'Open location / details' };
+  }
+  const instructionLines = (d.instructions ?? '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const instructionsHtml = instructionLines.length
+    ? `<p style="margin:0 0 6px;font-size:14px;font-weight:bold;color:${C.ink}">Please note</p>` +
+      `<ul style="margin:0 0 16px;padding-left:20px;font-size:14px;line-height:1.65;color:${C.ink}">${instructionLines.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`
+    : '';
+  const interview = kind === 'INTERVIEW_INVITE';
+  const html = layout({
+    preheader: interview ? `Your face-to-face interview for the ${p.jobRoleName} role.` : `Your ${p.roundName} details for the ${p.jobRoleName} role.`,
+    heading: interview ? 'You are invited to an interview' : `Your ${p.roundName} details`,
+    pill: 'Shortlisted',
+    contact,
+    plusStrip: true,
+    bodyHtml:
+      templateParagraphsHtml(paras) +
+      sectionLabelHtml(interview ? 'Interview details' : 'Exam details') +
+      detailsTableHtml(rows) +
+      (link ? buttonHtml(link.href, link.label) : '') +
+      instructionsHtml +
+      paragraphsHtml([`Best wishes,<br>${SIGN_OFF_TEAM}`]),
+  });
+  const text = [
+    ...paras.flatMap((x) => [x, '']),
+    interview ? 'Interview details:' : 'Exam details:',
+    detailsText(rows),
+    ...(link ? ['', `${link.label}: ${link.href}`] : []),
+    ...(instructionLines.length ? ['', 'Please note:', ...instructionLines.map((l) => `  - ${l}`)] : []),
+    '',
+    `Best wishes,\n${SIGN_OFF_TEAM}`,
     '',
     textFooter(contact, true),
   ].join('\n');

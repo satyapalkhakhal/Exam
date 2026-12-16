@@ -13,6 +13,7 @@ import { OtpForm } from '@/components/auth/OtpForm';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { adminHome } from '@/lib/adminNav';
 import { useAdminLogin, useAdminVerifyOtp } from '@/api/admin/auth';
 import { ApiError } from '@/lib/api';
 import { useAdminAuth } from '@/stores/adminAuth';
@@ -44,7 +45,7 @@ export default function Login() {
 
   const { register, handleSubmit, formState: { errors } } = useForm<Values>({ resolver: zodResolver(schema) });
 
-  if (admin) return <Navigate to="/admin" replace />;
+  if (admin) return <Navigate to={adminHome(admin.role)} replace />;
 
   const submitCreds = (values: Values) =>
     login.mutate(values, {
@@ -63,7 +64,7 @@ export default function Login() {
       {
         onSuccess: ({ admin: a }) => {
           setAdmin(a);
-          navigate('/admin', { replace: true });
+          navigate(adminHome(a.role), { replace: true });
         },
         onError: (e) => setOtpError(loginErrorMessage(e)),
       },

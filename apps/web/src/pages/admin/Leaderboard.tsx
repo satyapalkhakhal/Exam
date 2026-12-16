@@ -1,13 +1,16 @@
 // src/pages/admin/Leaderboard.tsx
-// Why: Super Admin's per-drive ranking (design §8; spec 2026-11-10: one round of a job
+// Why: the per-drive ranking (Super Admin, and the HOD for their department) (design §8; spec 2026-11-10: one round of a job
 // profile at one college and batch, so colleges, rounds and internships never mix):
 // shortlist/reject through the shared decision dialog (which also sends the email),
 // "Move shortlisted to Round n+1", and the two XLSX exports of the drive as plain GET
 // links (the browser downloads them with the session cookie).
+// Who decides: the HOD for a department's job profile, the Super Admin only for one with no
+// department (read-only otherwise, and HR keeps promote, exports and email). A face-to-face
+// interview drive lists its candidates without marks; the HOD records Selected / Rejected.
 
 import { useState } from 'react';
-import { Link } from 'react-router';
-import { LEADERBOARD_SORTS, type LeaderboardSort } from '@exam/shared';
+import { Link, useSearchParams } from 'react-router';
+import { AdminRole, LEADERBOARD_SORTS, type LeaderboardSort } from '@exam/shared';
 import { isProvisional } from '@/lib/aiEvaluation';
 import { mcqCell } from '@/lib/marking';
 import { Label } from '@/components/ui/label';
@@ -23,19 +26,25 @@ import { ResultBadge } from '@/components/admin/ResultBadge';
 import { TableHeaderFilter, TableHeaderFilterText } from '@/components/ui/table-header-filter';
 import { matchesCandidateSearch } from '@/lib/candidateSearch';
 import { useRoles } from '@/api/admin/roles';
-import { activityExportUrl, resultsExportUrl, useLeaderboard, type Decision, type LeaderboardRow } from '@/api/admin/results';
+import { activityCsvUrl, activityExportUrl, resultsCsvUrl, resultsExportUrl, useLeaderboard, type Decision, type LeaderboardRow } from '@/api/admin/results';
 import { templateForResult } from '@/lib/emailTemplates';
 import { totalFlags, flagTitle } from '@/pages/admin/Submissions';
 import { projectDownloadUrl } from '@/api/admin/candidates';
 import { formatIst } from '@/lib/istTime';
+import { decisionAccess } from '@/lib/decisionRules';
+import { useAdminAuth } from '@/stores/adminAuth';
 import { formatFileSize } from '@/lib/emailTemplates';
 
 const SORT_LABEL: Record<LeaderboardSort, string> = { human: 'Human total', composite: 'Composite', ai: 'AI %' };
 const pct = (n: number | null) => (n === null ? '-' : String(n));
 
 export default function Leaderboard() {
+  const role = useAdminAuth((s) => s.admin?.role);
+  const isHod = role === AdminRole.HOD;
   const roles = useRoles();
-  const [driveId, setDriveId] = useState<string | null>(null);
+  // A job profile's drive list links here with ?driveId=.
+  const [searchParams] = useSearchParams();
+  const [driveId, setDriveId] = useState<string | null>(() => searchParams.get('driveId'));
   const [sort, setSort] = useState<LeaderboardSort>('human');
   const board = useLeaderboard(driveId ?? '', sort);
   const [promoting, setPromoting] = useState(false);
@@ -51,8 +60,13 @@ export default function Leaderboard() {
   const rows = (board.data ?? []).filter((r) => matchesCandidateSearch(r, search));
   const questionCols = board.data?.[0]?.questionMarks ?? [];
   // A PROJECT round has no marks (spec 2026-12-02): submissions earliest first, decided from the files.
-  const isProject = Boolean(located && roles.data?.find((r) => r.id === located.jobRoleId)?.rounds.find((r) => r.id === located.roundId)?.type === 'PROJECT');
-  const colSpan = isProject ? 8 : 11 + questionCols.length;
+  const jobRole = located ? roles.data?.find((r) => r.id === located.jobRoleId) : undefined;
+  const roundType = jobRole?.rounds.find((r) => r.id === located?.roundId)?.type;
+  const isProject = roundType === 'PROJECT';
+  const isInterview = roundType === 'INTERVIEW';
+  const access = decisionAccess(role, Boolean(jobRole?.department));
+  const canDecide = access === 'DECIDE';
+  const colSpan = isInterview ? 3 : isProject ? 8 : 11 + questionCols.length;
 
   return (
     <div className="space-y-4">
@@ -60,11 +74,17 @@ export default function Leaderboard() {
         <h1 className="text-xl font-semibold text-foreground">Leaderboard</h1>
         {driveId && (
           <div className="flex flex-wrap gap-2">
-            {hasNextRound && drive && (
+            {!isHod && hasNextRound && drive && (
               <Button onClick={() => setPromoting(true)}>Move shortlisted to Round {drive.roundNumber + 1}</Button>
             )}
-            <Button asChild variant="outline"><a href={resultsExportUrl(driveId)}>Export results XLSX</a></Button>
-            <Button asChild variant="outline"><a href={activityExportUrl(driveId)}>Export activity XLSX</a></Button>
+            {!isHod && (
+              <>
+                <Button asChild variant="outline"><a href={resultsExportUrl(driveId)}>Export results XLSX</a></Button>
+                <Button asChild variant="outline"><a href={activityExportUrl(driveId)}>Export activity XLSX</a></Button>
+                <Button asChild variant="outline"><a href={resultsCsvUrl(driveId)}>Results CSV</a></Button>
+                <Button asChild variant="outline"><a href={activityCsvUrl(driveId)}>Activity CSV</a></Button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -72,7 +92,7 @@ export default function Leaderboard() {
         <DrivePicker value={driveId} onChange={setDriveId} includeInactive idPrefix="lb" inline />
       </div>
       {!driveId && <p className="text-sm text-muted-foreground">Pick a drive: each college's drive of a round has its own ranking.</p>}
-      {!isProject && <div className="flex items-center gap-2">
+      {!isProject && !isInterview && <div className="flex items-center gap-2">
         <Label htmlFor="lb-sort">Sort by</Label>
         <select
           id="lb-sort"
@@ -83,13 +103,17 @@ export default function Leaderboard() {
           {LEADERBOARD_SORTS.map((o) => <option key={o} value={o}>{SORT_LABEL[o]}</option>)}
         </select>
       </div>}
+      {isInterview && <p className="text-xs text-muted-foreground">Face-to-face interview: no marks. Record Selected or Rejected for each candidate{isHod ? '.' : '; the department HOD does this.'}</p>}
+      {driveId && jobRole?.department && !isHod && (
+        <p className="text-xs text-muted-foreground" role="status">Qualified by the department HOD ({jobRole.department.name}). You see the decisions here but cannot change them.</p>
+      )}
       {isProject && <p className="text-xs text-muted-foreground">Project round: submissions, earliest first. Open downloaded projects in a sandbox if unsure.</p>}
       {board.error && <p className="text-sm text-destructive" role="alert">{board.error.message}</p>}
       <div className="overflow-x-auto rounded-lg border border-border bg-card">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Rank</TableHead>
+              {!isInterview && <TableHead>Rank</TableHead>}
               <TableHead>
                 <span className="inline-flex items-center gap-1.5">
                   Candidate
@@ -98,7 +122,7 @@ export default function Leaderboard() {
                   </TableHeaderFilter>
                 </span>
               </TableHead>
-              {isProject ? (
+              {isInterview ? null : isProject ? (
                 <>
                   <TableHead>Submitted at (IST)</TableHead>
                   <TableHead>Updated at (IST)</TableHead>
@@ -123,18 +147,19 @@ export default function Leaderboard() {
           </TableHeader>
           <TableBody>
             {board.isPending && driveId && <TableRow><TableCell colSpan={colSpan} className="text-muted-foreground">Loading…</TableCell></TableRow>}
-            {board.data?.length === 0 && <TableRow><TableCell colSpan={colSpan} className="text-muted-foreground">{isProject ? 'No projects submitted yet.' : 'No evaluated candidates yet.'}</TableCell></TableRow>}
+            {board.data?.length === 0 && <TableRow><TableCell colSpan={colSpan} className="text-muted-foreground">{isInterview ? 'No candidates in this drive yet.' : isProject ? 'No projects submitted yet.' : 'No evaluated candidates yet.'}</TableCell></TableRow>}
             {board.data && board.data.length > 0 && rows.length === 0 && (
               <TableRow><TableCell colSpan={colSpan} className="text-muted-foreground">No candidate matches the search.</TableCell></TableRow>
             )}
             {rows.map((r) => (
               <TableRow key={r.candidateId}>
-                <TableCell className="font-semibold">{r.rank}</TableCell>
+                {!isInterview && <TableCell className="font-semibold">{r.rank}</TableCell>}
                 <TableCell>
-                  <Link to={`/admin/candidates/${r.candidateId}`} className="font-medium text-primary hover:underline">{r.fullName}</Link>
+                  {/* The candidate page is Super Admin only. */}
+                  {isHod ? <span className="font-medium">{r.fullName}</span> : <Link to={`/admin/candidates/${r.candidateId}`} className="font-medium text-primary hover:underline">{r.fullName}</Link>}
                   <div className="font-mono text-xs text-muted-foreground">{r.candidateCode}</div>
                 </TableCell>
-                {isProject ? (
+                {isInterview ? null : isProject ? (
                   <ProjectCells row={r} />
                 ) : (<>
                 {r.questionMarks.map((m) => (
@@ -156,19 +181,21 @@ export default function Leaderboard() {
                 <TableCell title={flagTitle(r.flagCounts)}>{totalFlags(r.flagCounts) > 0 ? <Badge variant="default">{totalFlags(r.flagCounts)}</Badge> : '-'}</TableCell>
                 <TableCell>{r.nearbyCount ?? '-'}</TableCell>
                 </>)}
-                <TableCell><ResultBadge result={r.result} evaluated={r.evaluated} /></TableCell>
+                <TableCell><ResultBadge result={r.result} evaluated={r.evaluated && !isInterview} interview={isInterview} /></TableCell>
                 <TableCell>
                   <div className="flex gap-1.5">
                     {/* AI-only rows (composite/AI sort) have no submitted human evaluation yet: the server refuses a decision on them. */}
-                    {r.evaluated ? (
+                    {!canDecide ? (
+                      <span className="self-center text-xs text-muted-foreground" title="The department HOD qualifies these candidates">HOD decides</span>
+                    ) : r.evaluated || isInterview ? (
                       <>
-                        <Button size="sm" variant="outline" disabled={r.result === 'SHORTLISTED'} onClick={() => setTarget({ row: r, decision: 'SHORTLISTED' })}>Shortlist</Button>
-                        <Button size="sm" variant="outline" disabled={r.result === 'REJECTED'} onClick={() => setTarget({ row: r, decision: 'REJECTED' })}>Reject</Button>
+                        <Button size="sm" variant="outline" disabled={r.result === 'SHORTLISTED'} onClick={() => setTarget({ row: r, decision: 'SHORTLISTED' })}>{isInterview ? 'Selected' : 'Shortlist'}</Button>
+                        <Button size="sm" variant="outline" disabled={r.result === 'REJECTED'} onClick={() => setTarget({ row: r, decision: 'REJECTED' })}>{isInterview ? 'Rejected' : 'Reject'}</Button>
                       </>
                     ) : (
                       <span className="self-center text-xs text-muted-foreground" title="Confirm the marks in Submissions before deciding">Awaiting marking</span>
                     )}
-                    <Button size="sm" variant="outline" onClick={() => setEmailRow(r)}>Email</Button>
+                    {!isHod && <Button size="sm" variant="outline" onClick={() => setEmailRow(r)}>Email</Button>}
                   </div>
                 </TableCell>
               </TableRow>
@@ -179,16 +206,18 @@ export default function Leaderboard() {
       <SendEmailDialog
         open={emailRow !== null}
         candidateIds={emailRow ? [emailRow.candidateId] : []}
-        defaultTemplate={templateForResult(emailRow?.result ?? null)}
+        defaultTemplate={isInterview && !emailRow?.result ? 'INTERVIEW_INVITE' : templateForResult(emailRow?.result ?? null)}
         onClose={() => setEmailRow(null)}
       />
       <DecisionDialog
         open={target !== null}
         decision={target?.decision ?? 'SHORTLISTED'}
         candidateIds={target ? [target.row.candidateId] : []}
+        canEmail={!isHod}
+        interview={isInterview}
         onClose={() => setTarget(null)}
       />
-      <PromoteDialog drive={promoting ? drive : null} onClose={() => setPromoting(false)} />
+      {!isHod && <PromoteDialog drive={promoting ? drive : null} onClose={() => setPromoting(false)} />}
     </div>
   );
 }

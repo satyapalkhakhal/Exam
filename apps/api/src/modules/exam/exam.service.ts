@@ -14,7 +14,7 @@
 // checked under the account row lock.
 
 import crypto from 'node:crypto';
-import { countWords, examAvailability, type CandidateExamDetailDto, type CandidateExamDto, type CandidateExamListDto, type ExamEventsInput, type ExamStartInput, type ExamState, type ExamSummaryDto, type JobProfileType, type RoundType, type SaveAnswerInput, type SaveAnswerResult, type SaveChoiceInput } from '@exam/shared';
+import { countWords, examAvailability, type CandidateExamDetailDto, type CandidateExamDto, type CandidateExamListDto, type ExamEventsInput, type ExamFeedbackValues, type ExamStartInput, type ExamState, type ExamSummaryDto, type JobProfileType, type RoundType, type SaveAnswerInput, type SaveAnswerResult, type SaveChoiceInput } from '@exam/shared';
 import { logger } from '../../infrastructure/logger/logger.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../../shared/errors.js';
 import { toProjectDto } from '../projects/projects.service.js';
@@ -83,6 +83,25 @@ const INTEGRITY_EVENTS: Record<string, keyof IntegrityCounts> = {
   IP_CHANGED: 'ipChanges',
 };
 const zeroCounts = (): IntegrityCounts => ({ pasteAttempts: 0, bulkInsert: 0, tabHidden: 0, blur: 0, ipChanges: 0 });
+
+/** MCQ instant result: the submitted attempt's auto-marked MCQ score (null in progress or with no MCQs). */
+export function mcqResultOf(s: {
+  status: string;
+  mcq?: { total: number; correct: number; unanswered: number; hasWritten: boolean; marks: number | null; maxMarks: number };
+}): ExamSummaryDto['mcqResult'] {
+  const m = s.mcq;
+  if (s.status === 'IN_PROGRESS' || !m || m.total === 0 || m.marks === null) return null;
+  return {
+    marks: m.marks,
+    maxMarks: m.maxMarks,
+    percentage: m.maxMarks > 0 ? Math.round((Math.max(0, m.marks) / m.maxMarks) * 10_000) / 100 : 0,
+    total: m.total,
+    correct: m.correct,
+    wrong: m.total - m.correct - m.unanswered,
+    unanswered: m.unanswered,
+    hasWritten: m.hasWritten,
+  };
+}
 
 export function createExamService(deps: ExamServiceDeps) {
   const { repo } = deps;
@@ -176,7 +195,8 @@ export function createExamService(deps: ExamServiceDeps) {
     }
 
     const settings = await deps.getDriveSettings(candidate.driveId);
-    if (settings?.roundType === 'PROJECT') throw notFound('Exam not found.');
+    // Project rounds take a submission; interview rounds happen face to face. Neither has an exam.
+    if (settings?.roundType === 'PROJECT' || settings?.roundType === 'INTERVIEW') throw notFound('Exam not found.');
     const availability = examAvailability(settings ?? { isOpen: false, windowStart: null, windowEnd: null }, now());
     if (availability === 'AFTER_WINDOW') throw new AppError(403, 'EXAM_WINDOW_CLOSED', 'The exam window has closed.');
     if (availability !== 'OPEN') throw new AppError(403, 'EXAM_NOT_OPEN', 'The exam is not open yet.');
@@ -270,7 +290,26 @@ export function createExamService(deps: ExamServiceDeps) {
       submittedAt: s.submittedAt?.toISOString() ?? null,
       questionCount: s.questionCount,
       answeredCount: s.answeredCount,
+      mcqResult: mcqResultOf(s),
+      feedbackGiven: s.feedbackGiven,
     };
+  }
+
+  /** The candidate's optional post-exam feedback: one per submitted attempt (409 NOT_SUBMITTED / FEEDBACK_EXISTS). */
+  async function submitFeedback(applicationId: string, input: ExamFeedbackValues): Promise<void> {
+    const attempt = await repo.findSubmittedAttempt(applicationId);
+    if (!attempt) throw conflict('Feedback can be sent once the exam is submitted.', 'NOT_SUBMITTED');
+    const created = await repo.createFeedback({
+      attemptId: attempt.id,
+      candidateId: applicationId,
+      overallRating: input.overallRating,
+      difficulty: input.difficulty,
+      timeEnough: input.timeEnough,
+      technicalIssues: input.technicalIssues,
+      technicalIssueDetails: input.technicalIssues ? input.technicalIssueDetails : null,
+      comments: input.comments,
+    });
+    if (!created) throw conflict('Feedback has already been sent for this exam.', 'FEEDBACK_EXISTS');
   }
 
   async function getState(auth: Auth, applicationId: string): Promise<ExamState> {
@@ -634,6 +673,7 @@ export function createExamService(deps: ExamServiceDeps) {
     listExams,
     getExam,
     getSummary,
+    submitFeedback,
     start,
     getState,
     resume,

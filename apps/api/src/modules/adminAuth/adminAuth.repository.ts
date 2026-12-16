@@ -15,6 +15,7 @@ const select = {
   passwordHash: true,
   failedLoginCount: true,
   lockedUntil: true,
+  department: { select: { id: true, name: true } },
 } as const;
 
 export const adminAuthRepository: AdminAuthRepository = {

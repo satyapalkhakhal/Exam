@@ -42,7 +42,7 @@ export const emailsRepository: EmailsRepository & DispatchRepository = {
         status: true,
         result: true,
         jobRole: { select: { name: true, type: true, _count: { select: { rounds: true } } } },
-        drive: { select: { round: { select: { roundNumber: true } } } },
+        drive: { select: { windowStart: true, windowEnd: true, round: { select: { roundNumber: true, name: true, type: true, durationMinutes: true } } } },
         attempts: {
           where: { status: { not: 'RESET' } },
           take: 1,
@@ -64,6 +64,14 @@ export const emailsRepository: EmailsRepository & DispatchRepository = {
         jobRoleName: r.jobRole.name,
         jobProfileType: r.jobRole.type,
         roundNumber: r.jobRole._count.rounds > 1 ? r.drive.round.roundNumber : null,
+        round: {
+          number: r.drive.round.roundNumber,
+          name: r.drive.round.name,
+          type: r.drive.round.type,
+          durationMinutes: r.drive.round.durationMinutes,
+          windowStart: r.drive.windowStart,
+          windowEnd: r.drive.windowEnd,
+        },
         attempt: a
           ? {
               status: a.status,

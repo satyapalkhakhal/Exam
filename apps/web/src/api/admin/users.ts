@@ -12,6 +12,7 @@ export interface AdminUserRow {
   mobile: string | null;
   role: AdminRole;
   active: boolean;
+  department: { id: string; name: string } | null;
   lastLoginAt: string | null;
 }
 
@@ -28,6 +29,8 @@ export interface CreateAdminUser {
   mobile: string;
   role: AdminRole;
   password: string;
+  /** Required when the role is HOD. */
+  departmentId?: string;
 }
 
 /** Any subset; `password` resets the password. */
@@ -38,6 +41,8 @@ export interface UpdateAdminUser {
   role?: AdminRole;
   active?: boolean;
   password?: string;
+  /** The HOD's department; sent only for an HOD. */
+  departmentId?: string;
 }
 
 export function useAdminUsers(page: number) {

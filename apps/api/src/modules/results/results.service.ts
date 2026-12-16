@@ -13,9 +13,11 @@ import {
   DEFAULT_COMPOSITE_WEIGHTS,
   compositeScore,
   type CompositeWeights,
+  toSeconds,
   type LeaderboardSort,
 } from '@exam/shared';
 import type {
+  AdminRole,
   CandidateDecisionBulkInput,
   CandidateDecisionBulkResultDto,
   CandidateResult,
@@ -26,12 +28,12 @@ import type {
   LeaderboardRowDto,
 } from '@exam/shared';
 import { JOB_PROFILE_TYPE_LABELS } from '@exam/shared';
-import { conflict, notFound } from '../../shared/errors.js';
+import { badRequest, conflict, forbidden, notFound } from '../../shared/errors.js';
 import { logger } from '../../infrastructure/logger/logger.js';
 import type { CandidateFlags } from '../exam/index.js';
 import { flagBreakdown, flagScore } from '../exam/index.js';
 import { toProjectDto } from '../projects/projects.service.js';
-import { combinedTotals, num, percentageOf, toCandidatePii } from '../evaluation/index.js';
+import { attemptQuestionTimes, combinedTotals, num, percentageOf, toCandidatePii } from '../evaluation/index.js';
 import type { Cell, SheetSpec } from './exports.js';
 import { displayNameOf, type CandidateStatusValue, type DriveFilter, type LiveAttemptRow, type ResultDrive, type ResultsRepository, type ScoredAttempt } from './results.repository.js';
 
@@ -50,7 +52,14 @@ const EMAIL_QUEUE_FAILED = 'Results saved, but the emails could not be queued. U
 export interface Actor {
   id: string;
   ip: string | null;
+  /** Omitted = Super Admin. An HOD decides only their department's candidates (and sends no emails: HR does). */
+  role?: AdminRole;
+  departmentId?: string | null;
 }
+
+const scopeOf = (actor: Actor) => ({ role: actor.role ?? 'SUPER_ADMIN', departmentId: actor.departmentId ?? null });
+const HOD_DECIDES = "Only the department's HOD can qualify this candidate.";
+const OTHER_DEPARTMENT = 'This candidate belongs to another department.';
 
 const EMPTY_FLAGS: CandidateFlags = { integrity: { pasteAttempts: 0, bulkInsert: 0, tabHidden: 0, blur: 0, ipChanges: 0 }, location: [], nearbyCount: null };
 
@@ -131,9 +140,11 @@ export function createResultsService(deps: ResultsDeps) {
   /** Leaderboard's single decision, no email: the old 404/409 replies are kept. */
   async function decide(candidateId: string, input: DecisionInput, actor: Actor): Promise<{ candidateId: string; result: CandidateResult }> {
     const comment = input.comment ? input.comment : null;
-    const r = await repo.decideMany([candidateId], input.decision, actor.id, comment, decisionAudit(actor, input.decision, comment, false));
+    const r = await repo.decideMany([candidateId], input.decision, actor.id, comment, decisionAudit(actor, input.decision, comment, false), scopeOf(actor));
     const skip = r.skipped[0];
     if (skip?.reason === 'NOT_FOUND') throw notFound('Candidate not found');
+    if (skip?.reason === 'HOD_DECIDES') throw forbidden(HOD_DECIDES);
+    if (skip?.reason === 'OTHER_DEPARTMENT') throw forbidden(OTHER_DEPARTMENT);
     if (skip?.reason === 'ALREADY_DECIDED') throw conflict(`The candidate is already ${input.decision.toLowerCase()}`);
     if (skip?.reason === 'NOT_SUBMITTED') throw conflict('A decision can only be made after the project is submitted');
     if (skip) throw conflict('A decision can only be made after the evaluation is submitted');
@@ -146,9 +157,17 @@ export function createResultsService(deps: ResultsDeps) {
    * re-send. A queue failure after the commit keeps the results and is reported.
    */
   async function decideMany(input: CandidateDecisionBulkInput, actor: Actor): Promise<CandidateDecisionBulkResultDto> {
+    if (input.sendEmail && actor.role === 'HOD') throw badRequest('HR sends the candidate emails. Qualify without sending an email.');
     if (input.sendEmail && !(await deps.emailReady())) throw conflict(EMAIL_NOT_CONFIGURED, 'EMAIL_NOT_CONFIGURED');
     const comment = input.comment ? input.comment : null;
-    const { decided, skipped } = await repo.decideMany(input.candidateIds, input.decision, actor.id, comment, decisionAudit(actor, input.decision, comment, true));
+    const { decided, skipped } = await repo.decideMany(
+      input.candidateIds,
+      input.decision,
+      actor.id,
+      comment,
+      decisionAudit(actor, input.decision, comment, true),
+      scopeOf(actor),
+    );
     const result: CandidateDecisionBulkResultDto = { updated: decided.length, emailsQueued: 0, emailError: null, skipped, emailSkipped: [] };
     if (!input.sendEmail || decided.length === 0) return result;
     try {
@@ -163,6 +182,33 @@ export function createResultsService(deps: ResultsDeps) {
       result.emailError = EMAIL_QUEUE_FAILED;
     }
     return result;
+  }
+
+  /** A face-to-face interview round has no marks: rows are the drive's candidates; the HOD records the outcome. */
+  async function interviewLeaderboard(driveId: string): Promise<{ items: LeaderboardRowDto[] }> {
+    const rows = await repo.interviewLeaderboard(driveId);
+    return {
+      items: rows.map((c, i) => ({
+        rank: i + 1,
+        candidateCode: c.candidateCode,
+        ...toCandidatePii(c),
+        status: c.status,
+        result: c.result,
+        evaluated: true,
+        submittedAt: null,
+        totalMarks: 0,
+        maxMarks: 0,
+        percentage: 0,
+        mcqMarks: null,
+        mcqMaxMarks: 0,
+        questionMarks: [],
+        aiPercentage: null,
+        compositeScore: null,
+        compositeProvisional: false,
+        flagCounts: {},
+        nearbyCount: null,
+      })),
+    };
   }
 
   /** A project round has no marks: rows are its submissions, earliest first; decisions follow submission. */
@@ -197,6 +243,7 @@ export function createResultsService(deps: ResultsDeps) {
     const drive = (await repo.drives({ driveId }))[0];
     if (!drive) throw notFound('Drive not found');
     if (drive.roundType === 'PROJECT') return projectLeaderboard(driveId);
+    if (drive.roundType === 'INTERVIEW') return interviewLeaderboard(driveId);
     const rows = await repo.leaderboard(driveId, sort !== 'human');
     const weights = drive.weights;
     const flags = await deps.getFlagsBatch(rows.map((r) => r.candidate.id));
@@ -303,10 +350,17 @@ export function createResultsService(deps: ResultsDeps) {
   const DRIVE_COLUMNS = [{ header: 'Job profile', width: 24 }, { header: 'Type' }, { header: 'Round', width: 8 }, { header: 'College' }, { header: 'Batch', width: 16 }];
   const driveCells = (d: ResultDrive): Cell[] => [d.jobRoleName, JOB_PROFILE_TYPE_LABELS[d.jobProfileType], d.roundNumber, d.collegeShortCode, d.batch];
 
-  function resultsSheet(drive: ResultDrive | null, rows: ScoredAttempt[], flags: Map<string, CandidateFlags>): SheetSpec {
+  function resultsSheet(
+    drive: ResultDrive | null,
+    rows: ScoredAttempt[],
+    flags: Map<string, CandidateFlags>,
+    times: Map<string, Map<string, number>> = new Map(),
+  ): SheetSpec {
     const weights: CompositeWeights = drive?.weights ?? DEFAULT_COMPOSITE_WEIGHTS;
     // Per-question columns for written questions only (by the order the candidate saw them).
     const orders = [...new Set(rows.flatMap((r) => writtenOf(r).map((q) => q.order)))].sort((a, b) => a - b);
+    // Time columns for every question, MCQ included (BRD 2.0: question-wise response time).
+    const allOrders = [...new Set(rows.flatMap((r) => r.questions.map((q) => q.order)))].sort((a, b) => a - b);
     let rank = 0;
     const weightsText = `${weights.exam}/${weights.x}/${weights.xii}/${weights.cpi}`;
     return {
@@ -340,6 +394,9 @@ export function createResultsService(deps: ResultsDeps) {
         { header: 'MCQ wrong' },
         { header: 'MCQ unanswered' },
         ...orders.map((o) => ({ header: `Q${o} AI marks` })),
+        ...allOrders.map((o) => ({ header: `Q${o} time (s)` })),
+        { header: 'Questions answered' },
+        { header: 'Attempted all' },
         { header: 'AI %' },
         { header: 'Composite' },
         { header: 'Composite basis' },
@@ -356,6 +413,9 @@ export function createResultsService(deps: ResultsDeps) {
         const breakdown = flagBreakdown(f);
         const byOrder = new Map(writtenOf(r).map((q) => [q.order, q]));
         const sc = scoreRow(r, weights);
+        const tm = times.get(r.id) ?? new Map<string, number>();
+        const idByOrder = new Map(r.questions.map((q) => [q.order, q.id]));
+        const answered = r.questions.filter((q) => (q.typeSnapshot === 'MCQ' ? q.answer?.selectedOption != null : (q.answer?.wordCount ?? 0) > 0)).length;
         // MCQ marks are automatic (set at submit), so they are exported whatever the evaluation state.
         const mcqs = r.questions.filter((q) => q.typeSnapshot === 'MCQ');
         const picked = mcqs.filter((q) => q.answer?.selectedOption != null);
@@ -387,6 +447,12 @@ export function createResultsService(deps: ResultsDeps) {
           evaluated ? num(r.percentage) : null,
           ...mcqCells,
           ...orders.map((o) => sc.aiMarksByOrder.get(o) ?? null),
+          ...allOrders.map((o) => {
+            const id = idByOrder.get(o);
+            return id === undefined ? null : toSeconds(tm.get(id));
+          }),
+          answered,
+          r.questions.length > 0 && answered === r.questions.length ? 'Yes' : 'No',
           sc.aiPercentage,
           sc.composite,
           sc.composite === null ? null : sc.provisional ? 'AI (provisional)' : 'Human',
@@ -407,7 +473,9 @@ export function createResultsService(deps: ResultsDeps) {
     const drives = await drivesFor(filter);
     const attempts = await repo.submittedAttempts(drives.map((d) => d.id));
     const flags = await deps.getFlagsBatch(attempts.map((a) => a.candidate.id));
-    const sheets = drives.map((d) => resultsSheet(d, attempts.filter((a) => a.candidate.driveId === d.id), flags));
+    const events = await repo.questionTimeEvents(attempts.map((a) => a.id));
+    const times = new Map(attempts.map((a) => [a.id, attemptQuestionTimes(a, events.get(a.id) ?? [])]));
+    const sheets = drives.map((d) => resultsSheet(d, attempts.filter((a) => a.candidate.driveId === d.id), flags, times));
     return { label: labelOf(filter, drives), sheets: sheets.length > 0 ? sheets : [resultsSheet(null, [], flags)] };
   }
 

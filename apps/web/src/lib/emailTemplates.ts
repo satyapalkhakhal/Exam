@@ -96,6 +96,7 @@ export const SKIP_REASON_LABEL: Record<EmailSkipReason, string> = {
   NOT_SHORTLISTED: 'Is not shortlisted',
   NOT_REJECTED: 'Is not rejected',
   ALREADY_SENT: 'Already received this email',
+  WRONG_ROUND: 'Not in a round this email fits',
 };
 
 export function skipReasonLabel(reason: EmailSkipReason): string {
@@ -107,6 +108,8 @@ const DECISION_SKIP_LABEL: Record<DecisionSkipReason, string> = {
   NOT_EVALUATED: 'Not evaluated yet',
   NOT_SUBMITTED: 'Project not submitted',
   ALREADY_DECIDED: 'Already has this result',
+  HOD_DECIDES: 'The department HOD decides',
+  OTHER_DEPARTMENT: 'Belongs to another department',
 };
 
 /** Why a candidate's result was not changed by a shortlist / reject. */
@@ -120,6 +123,36 @@ export function templateForResult(result: CandidateResult | null): EmailTemplate
 }
 
 /** "Shortlist 12 candidates". The dialog passes the count it submitted, since the page clears its selection on success. */
-export function decisionTitle(decision: CandidateResult, count: number): string {
-  return `${decision === 'SHORTLISTED' ? 'Shortlist' : 'Reject'} ${count} candidate${count === 1 ? '' : 's'}`;
+export function decisionTitle(decision: CandidateResult, count: number, interview = false): string {
+  const verb = decision === 'SHORTLISTED' ? (interview ? 'Select' : 'Shortlist') : 'Reject';
+  return `${verb} ${count} candidate${count === 1 ? '' : 's'}`;
+}
+
+/** Which "next round" fields a template takes: SHORTLISTED all, INTERVIEW_INVITE the interview ones, EXAM_DETAILS only instructions. */
+export type NextRoundVariant = 'shortlist' | 'interview' | 'instructions';
+
+export function nextRoundVariant(template: EmailTemplateKey): NextRoundVariant | null {
+  if (template === 'SHORTLISTED') return 'shortlist';
+  if (template === 'INTERVIEW_INVITE') return 'interview';
+  if (template === 'EXAM_DETAILS') return 'instructions';
+  return null;
+}
+
+/** The nextRound payload for a template; for EXAM_DETAILS only the instructions go. */
+export function nextRoundFor(template: EmailTemplateKey, f: NextRoundForm): NextRoundInput | undefined {
+  const variant = nextRoundVariant(template);
+  if (!variant) return undefined;
+  if (variant === 'instructions') {
+    const instructions = f.instructions.trim();
+    return instructions ? { instructions } : undefined;
+  }
+  return nextRoundPayload(f);
+}
+
+/** What is still missing before the template can be sent (an interview invite needs a date and a venue), or null. */
+export function nextRoundMissing(template: EmailTemplateKey, f: NextRoundForm): string | null {
+  if (template !== 'INTERVIEW_INVITE') return null;
+  if (!istInputToIso(f.scheduledAt)) return 'Enter the interview date and time';
+  if (!f.venue.trim()) return 'Enter the interview venue';
+  return null;
 }

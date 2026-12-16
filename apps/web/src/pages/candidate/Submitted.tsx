@@ -2,7 +2,8 @@
 // Why: the end of the candidate journey (design 7.6). A submission receipt the candidate can
 // print or keep: who, which job profile, when it started and ended, manual or auto-submitted,
 // how many questions were answered, the time taken, and whether the result is awaiting or
-// declared. Still never marks, answers or the outcome itself.
+// declared. MCQs are auto-marked, so their score shows at once (BRD 2.0 instant result);
+// written marks, answers and the outcome are never shown here.
 
 import { Link, Navigate, useParams } from 'react-router';
 import { CheckCircle2, Printer } from 'lucide-react';
@@ -10,8 +11,9 @@ import { ArihantPlusBanner } from '@/components/auth/ArihantPlusBanner';
 import { CandidateSignOut } from '@/components/layout/CandidateSignOut';
 import { CandidateNavBar } from '@/components/layout/CandidateNavBar';
 import { Button } from '@/components/ui/button';
+import { FeedbackCard } from '@/components/candidate/FeedbackCard';
 import { useCandidateExam, useExamSummary } from '@/api/candidate/exam';
-import { receiptRows } from '@/lib/submissionReceipt';
+import { mcqResultRows, receiptRows } from '@/lib/submissionReceipt';
 import { examPaths } from '@/lib/examSections';
 import { useCandidateAuth } from '@/stores/candidateAuth';
 
@@ -55,6 +57,25 @@ export default function CandidateSubmitted() {
                 </dl>
               </section>
             )}
+
+            {summary.data?.mcqResult && (
+              <section aria-label="Your MCQ result" className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-4 text-left dark:border-emerald-900 dark:bg-emerald-950/30">
+                <h2 className="mb-2 text-sm font-semibold text-foreground">Your MCQ result</h2>
+                <dl className="divide-y divide-border text-sm">
+                  {mcqResultRows(summary.data.mcqResult).map((r) => (
+                    <div key={r.label} className="flex justify-between gap-4 py-2">
+                      <dt className="text-muted-foreground">{r.label}</dt>
+                      <dd className="text-right font-medium text-foreground">{r.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {summary.data.mcqResult.hasWritten && (
+                  <p className="mt-2 text-xs text-muted-foreground">Written answers are marked separately and are not included in this score.</p>
+                )}
+              </section>
+            )}
+
+            {summary.data && <FeedbackCard applicationId={applicationId} feedbackGiven={summary.data.feedbackGiven} />}
 
             <p className="text-sm text-muted-foreground">
               Your answers will be reviewed by our team, and HR will contact you about the next steps. You can close this window.

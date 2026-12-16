@@ -143,6 +143,28 @@ export interface ExamSummaryDto {
   submittedAt: string | null;
   questionCount: number;
   answeredCount: number;
+  /**
+   * MCQ instant result (BRD 2.0): the auto-marked MCQ score, shown to the candidate as soon as
+   * the exam is submitted. null while in progress or when the exam has no MCQs. Written answers
+   * are marked later and are not included.
+   */
+  mcqResult: McqResultDto | null;
+  /** True once the candidate has sent the post-exam feedback for this attempt (BRD 2.0). */
+  feedbackGiven: boolean;
+}
+
+export interface McqResultDto {
+  /** After any negative marking; can be below 0. */
+  marks: number;
+  maxMarks: number;
+  /** 0-100, from max(0, marks). */
+  percentage: number;
+  total: number;
+  correct: number;
+  wrong: number;
+  unanswered: number;
+  /** True when the exam also has written questions (marked later). */
+  hasWritten: boolean;
 }
 
 export type SaveAnswerResult = { accepted: true; serverNow: string; lastSavedAt: string } | { accepted: false; reason: 'STALE' };

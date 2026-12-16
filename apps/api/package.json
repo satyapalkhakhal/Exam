@@ -16,6 +16,8 @@
     "seed": "tsx src/infrastructure/db/seed.ts",
     "admin:disable-integrations": "tsx src/scripts/disable-integrations.ts",
     "admin:reset-password": "tsx src/scripts/reset-admin-password.ts",
+    "admin:create": "tsx src/scripts/create-admin.ts",
+    "seed:hod-demo": "tsx src/scripts/seed-hod-demo.ts",
     "purge-candidates": "tsx src/scripts/purge-candidates.ts"
   },
   "dependencies": {

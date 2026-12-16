@@ -270,8 +270,10 @@ export const evaluationRepository = {
     return prisma.$transaction((tx) => fn(txMethods(tx)), { timeout: 15_000 });
   },
 
-  async listSubmissions(q: SubmissionListQuery, searchNames: boolean) {
+  /** departmentId: an HOD's department (only its job profiles); null = no filter. */
+  async listSubmissions(q: SubmissionListQuery, searchNames: boolean, departmentId: string | null = null) {
     const and: Prisma.ExamAttemptWhereInput[] = [{ status: { in: [...SUBMITTED_STATUSES] } }, evaluationFilter(q.evaluation), aiFilter(q.ai)];
+    if (departmentId) and.push({ candidate: { jobRole: { departmentId } } });
     if (q.jobRoleId) and.push({ candidate: { jobRoleId: q.jobRoleId } });
     if (q.driveId) and.push({ candidate: { driveId: q.driveId } });
     if (q.roundId) and.push({ candidate: { drive: { roundId: q.roundId } } });

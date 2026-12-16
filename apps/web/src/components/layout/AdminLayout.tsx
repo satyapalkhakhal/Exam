@@ -8,44 +8,35 @@ import { NavLink, Outlet, useNavigate } from 'react-router';
 import {
   LayoutDashboard, Users, FileQuestion, Settings, ClipboardCheck, Trophy, Mail, UserCog, Plug, ScrollText, LogOut, Menu, X,
   type LucideIcon,
-  School,
+  School, Building2,
 } from 'lucide-react';
-import { AdminRole } from '@exam/shared';
+import { ADMIN_ROLE_LABELS } from '@exam/shared';
+import { navFor } from '@/lib/adminNav';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useAdminAuth } from '@/stores/adminAuth';
 
-interface NavItem {
-  label: string;
-  to: string;
-  icon: LucideIcon;
-  roles: readonly AdminRole[];
-  end?: boolean;
-}
-
-const ALL: readonly AdminRole[] = [AdminRole.SUPER_ADMIN, AdminRole.EVALUATOR];
-const SA: readonly AdminRole[] = [AdminRole.SUPER_ADMIN];
-
-export const ADMIN_NAV: NavItem[] = [
-  { label: 'Dashboard', to: '/admin', icon: LayoutDashboard, roles: ALL, end: true },
-  { label: 'Candidates', to: '/admin/candidates', icon: Users, roles: SA },
-  { label: 'Questions', to: '/admin/questions', icon: FileQuestion, roles: SA },
-  { label: 'Job profiles & drives', to: '/admin/settings', icon: Settings, roles: SA },
-  { label: 'Colleges', to: '/admin/colleges', icon: School, roles: SA },
-  { label: 'Submissions', to: '/admin/submissions', icon: ClipboardCheck, roles: ALL },
-  { label: 'Leaderboard', to: '/admin/leaderboard', icon: Trophy, roles: SA },
-  { label: 'Email templates', to: '/admin/email-templates', icon: Mail, roles: SA },
-  { label: 'Admin Users', to: '/admin/users', icon: UserCog, roles: SA },
-  { label: 'Integrations', to: '/admin/integrations', icon: Plug, roles: SA },
-  { label: 'Audit log', to: '/admin/audit', icon: ScrollText, roles: SA },
-];
+const ICONS: Record<string, LucideIcon> = {
+  '/admin': LayoutDashboard,
+  '/admin/candidates': Users,
+  '/admin/questions': FileQuestion,
+  '/admin/settings': Settings,
+  '/admin/colleges': School,
+  '/admin/departments': Building2,
+  '/admin/submissions': ClipboardCheck,
+  '/admin/leaderboard': Trophy,
+  '/admin/email-templates': Mail,
+  '/admin/users': UserCog,
+  '/admin/integrations': Plug,
+  '/admin/audit': ScrollText,
+};
 
 export function AdminLayout() {
   const admin = useAdminAuth((s) => s.admin);
   const clear = useAdminAuth((s) => s.clear);
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const items = ADMIN_NAV.filter((i) => admin && i.roles.includes(admin.role));
+  const items = admin ? navFor(admin.role) : [];
 
   const signOut = async () => {
     try {
@@ -87,7 +78,9 @@ export function AdminLayout() {
           </button>
         </div>
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-3" aria-label="Admin">
-          {items.map(({ label, to, icon: Icon, end }) => (
+          {items.map(({ label, to, end }) => {
+            const Icon = ICONS[to] ?? Settings;
+            return (
             <NavLink
               key={to}
               to={to}
@@ -100,13 +93,15 @@ export function AdminLayout() {
               <Icon className="h-4 w-4 shrink-0" />
               <span>{label}</span>
             </NavLink>
-          ))}
+            );
+          })}
         </nav>
         <div className="space-y-1 border-t border-border p-3">
           <div className="min-w-0 px-2 py-2">
             <p className="truncate text-xs font-semibold text-foreground">{admin?.name ?? admin?.email}</p>
-            <p className="truncate text-[10px] capitalize text-muted-foreground">
-              {admin?.role.replace(/_/g, ' ').toLowerCase()}
+            <p className="truncate text-[10px] text-muted-foreground">
+              {admin ? ADMIN_ROLE_LABELS[admin.role] : ''}
+              {admin?.department ? ` · ${admin.department.name}` : ''}
             </p>
           </div>
           <button className="sidebar-item sidebar-item-inactive w-full text-destructive hover:text-destructive" onClick={signOut}>
@@ -127,6 +122,7 @@ export function AdminLayout() {
           <button onClick={() => setOpen(true)} className="-ml-1.5 rounded-lg p-1.5 text-muted-foreground hover:bg-muted/60 hover:text-foreground" aria-label="Open menu">
             <Menu className="h-5 w-5" />
           </button>
+          {admin?.department && <p className="truncate text-sm font-medium text-foreground">{admin.department.name}</p>}
         </header>
         <main className="flex-1 p-4 lg:p-6">
           <Outlet />

@@ -89,8 +89,12 @@ export const CandidateDecisionBulkSchema = z.object({
 });
 export type CandidateDecisionBulkInput = z.infer<typeof CandidateDecisionBulkSchema>;
 
-/** NOT_SUBMITTED: a PROJECT-round candidate who has not submitted the project. */
-export type DecisionSkipReason = 'NOT_FOUND' | 'NOT_EVALUATED' | 'NOT_SUBMITTED' | 'ALREADY_DECIDED';
+/**
+ * NOT_SUBMITTED: a PROJECT-round candidate who has not submitted the project.
+ * HOD_DECIDES: the job profile has a department, so only its HOD qualifies (Super Admin asked).
+ * OTHER_DEPARTMENT: an HOD asked about a candidate outside their department.
+ */
+export type DecisionSkipReason = 'NOT_FOUND' | 'NOT_EVALUATED' | 'NOT_SUBMITTED' | 'ALREADY_DECIDED' | 'HOD_DECIDES' | 'OTHER_DEPARTMENT';
 
 export interface CandidateDecisionBulkResultDto {
   updated: number;
@@ -158,6 +162,8 @@ export interface MarkingQuestionDto {
   correctOption: number | null;
   autoMarks: number | null;
   maxMarks: number;
+  /** Seconds the candidate spent on this question (from the exam events); null if never opened. */
+  timeSpentSec: number | null;
   evaluatorGuidance: string | null;
   answer: { text: string; wordCount: number; versions: { savedAt: string; wordCount: number }[] };
   integrity: { pasteAttempts: number; bulkInsert: { at: string; grown: number; typed: number }[] };

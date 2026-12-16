@@ -7,6 +7,7 @@ import { Navigate, Outlet } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { AdminRole } from '@exam/shared';
 import { apiFetch } from '@/lib/api';
+import { adminHome } from '@/lib/adminNav';
 import { useAdminAuth } from '@/stores/adminAuth';
 import type { AdminSelf } from '@/types/auth';
 
@@ -27,6 +28,6 @@ export function AdminRoute({ roles }: { roles?: readonly AdminRole[] }) {
     if (me.isPending) return <div className="p-8 text-sm text-muted-foreground" role="status">Loading…</div>;
     return <Navigate to="/admin/login" replace />;
   }
-  if (roles && !roles.includes(admin.role)) return <Navigate to="/admin" replace />;
+  if (roles && !roles.includes(admin.role)) return <Navigate to={adminHome(admin.role)} replace />;
   return <Outlet />;
 }

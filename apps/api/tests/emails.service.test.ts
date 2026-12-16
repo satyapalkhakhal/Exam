@@ -41,6 +41,7 @@ const cand = (n: number, over: Partial<EmailCandidate> = {}): EmailCandidate => 
   jobRoleName: 'Backend Engineer',
   jobProfileType: 'PLACEMENT',
   roundNumber: null,
+  round: { number: 1, name: null, type: 'TEST', durationMinutes: 60, windowStart: null, windowEnd: null },
   attempt: submitted,
   ...over,
 });
@@ -137,7 +138,7 @@ const send = (over: Partial<EmailSendInput> & Pick<EmailSendInput, 'candidateIds
 test('templates list as defaults until saved, then as custom with who saved them', async () => {
   const { service } = setup();
   const before = (await service.listTemplates()).templates;
-  assert.deepEqual(before.map((t) => t.key), ['SUBMISSION_RECEIVED', 'SHORTLISTED', 'REJECTED', 'ASSIGNMENT']);
+  assert.deepEqual(before.map((t) => t.key), ['SUBMISSION_RECEIVED', 'SHORTLISTED', 'REJECTED', 'ASSIGNMENT', 'EXAM_DETAILS', 'INTERVIEW_INVITE']);
   assert.ok(before.every((t) => t.isDefault && t.updatedAt === null));
   assert.equal(before[0]!.subject, DEFAULT_EMAIL_TEMPLATES.SUBMISSION_RECEIVED.subject);
   assert.ok(before[0]!.placeholders.some((p) => p.token === '{submittedAt}'));
@@ -501,4 +502,46 @@ test('worker attaches the stored file and drops an ASSIGNMENT whose candidate is
   const gone = processorSetup({ template: 'ASSIGNMENT', candidateResult: 'REJECTED', attachment: file });
   assert.equal(await gone.process('d1', { finalAttempt: false }), 'SKIPPED');
   assert.equal(gone.state.status, 'FAILED');
+});
+
+// ---- round details (BRD 2.0 HOD module) -------------------------------------------
+
+const ROUND2 = { number: 2, name: null, type: 'TEST' as const, durationMinutes: 45, windowStart: new Date('2026-12-20T04:30:00Z'), windowEnd: new Date('2026-12-20T12:30:00Z') };
+const INTERVIEW = { number: 3, name: 'Final interview', type: 'INTERVIEW' as const, durationMinutes: 60, windowStart: null, windowEnd: null };
+
+test('Exam details: rendered from the candidate drive (window, duration, login link); interview-round candidates skipped WRONG_ROUND', async () => {
+  const { service, created } = setup({ candidates: [cand(1, { round: ROUND2, attempt: null }), cand(2, { round: INTERVIEW, attempt: null })] });
+  const r = await service.send(send({ template: 'EXAM_DETAILS', candidateIds: [id(1), id(2)], nextRound: { instructions: 'Keep your ID handy' } }), ADMIN);
+  assert.equal(r.queued, 1);
+  assert.deepEqual(r.skipped.map((x) => [x.candidateId, x.reason]), [[id(2), 'WRONG_ROUND']]);
+  const d = created[0]!;
+  assert.equal(d.template, 'EXAM_DETAILS');
+  assert.match(d.subject, /Round 2 details — Backend Engineer/);
+  assert.match(d.text, /Duration: 45 minutes/);
+  assert.match(d.text, /Opens: /);
+  assert.match(d.text, /Keep your ID handy/);
+  assert.match(d.text, /Log in to the exam portal: https:\/\/onlineexam\.arihantplus\.com\/login/);
+});
+
+test('Interview invite: needs an interview-round candidate; date, venue and mode appear', async () => {
+  const { service, created } = setup({ candidates: [cand(1, { round: INTERVIEW, attempt: null }), cand(2, { round: ROUND2 })] });
+  const r = await service.send(
+    send({ template: 'INTERVIEW_INVITE', candidateIds: [id(1), id(2)], nextRound: { scheduledAt: '2026-12-22T05:00:00Z', venue: 'Arihant House, Indore' } }),
+    ADMIN,
+  );
+  assert.equal(r.queued, 1);
+  assert.equal(r.skipped[0]?.reason, 'WRONG_ROUND');
+  const d = created[0]!;
+  assert.match(d.text, /Round: Final interview/);
+  assert.match(d.text, /Venue: Arihant House, Indore/);
+  assert.match(d.text, /Mode: Face-to-face interview/);
+  assert.match(d.text, /Date and time: /);
+});
+
+test('round details previews render with sample data', async () => {
+  const { service } = setup();
+  const exam = await service.renderPreview('EXAM_DETAILS', {});
+  assert.match(exam.subject, /Round 2 details/);
+  const invite = await service.renderPreview('INTERVIEW_INVITE', {});
+  assert.match(invite.text, /Venue: /);
 });

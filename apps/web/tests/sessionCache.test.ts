@@ -5,8 +5,8 @@ import { useAdminAuth } from '../src/stores/adminAuth.js';
 import { bindCacheToAdminSession } from '../src/lib/sessionCache.js';
 import type { AdminSelf } from '../src/types/auth.js';
 
-const SA: AdminSelf = { id: 'sa-1', name: 'SA', email: 'sa@x.test', role: 'SUPER_ADMIN' as AdminSelf['role'] };
-const EV: AdminSelf = { id: 'ev-1', name: 'EV', email: 'ev@x.test', role: 'EVALUATOR' as AdminSelf['role'] };
+const SA: AdminSelf = { id: 'sa-1', name: 'SA', email: 'sa@x.test', role: 'SUPER_ADMIN' as AdminSelf['role'], department: null };
+const EV: AdminSelf = { id: 'ev-1', name: 'EV', email: 'ev@x.test', role: 'EVALUATOR' as AdminSelf['role'], department: null };
 const DASH = ['admin', 'dashboard'];
 
 test('signing out or switching admin clears cached data, so an Evaluator never sees a Super Admin payload (review I-1)', () => {

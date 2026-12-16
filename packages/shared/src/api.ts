@@ -47,7 +47,9 @@ export type ErrorCode =
   | 'STORAGE_NOT_CONFIGURED'
   | 'SUBMISSION_CLOSED'
   | 'INVALID_FILE_TYPE'
-  | 'UPLOADS_BUSY';
+  | 'UPLOADS_BUSY'
+  | 'NOT_SUBMITTED'
+  | 'FEEDBACK_EXISTS';
 
 export interface ApiSuccess<T> {
   success: true;

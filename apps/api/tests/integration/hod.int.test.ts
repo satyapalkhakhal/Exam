@@ -1,0 +1,152 @@
+// HOD module (BRD 2.0) end to end against exam_test: departments, HOD users,
+// department-scoped job profiles, rounds, questions and leaderboard, and the
+// rule that only a department's HOD qualifies its candidates (an interview
+// round needs no evaluation; HODs send no emails).
+
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import bcrypt from 'bcrypt';
+import request from 'supertest';
+import type { Express } from 'express';
+import { env } from '../../src/infrastructure/config/env.js';
+import { prisma } from '../../src/infrastructure/db/prisma.js';
+import { getRedis } from '../../src/infrastructure/redis/redis.js';
+import { createApp } from '../../src/app.js';
+import { createCandidate, createDrive } from './helpers.js';
+
+const SA = { email: 'super@hod.test', password: 'super-pass-123' };
+const HOD = { email: 'hod@hod.test', password: 'hod-pass-1234' };
+let app: Express;
+let sa: request.Agent;
+let hod: request.Agent;
+let techId = '';
+let opsId = '';
+
+async function signIn(creds: { email: string; password: string }) {
+  const stale = [...(await getRedis().keys('exam:otp:cd:admin_login:*')), ...(await getRedis().keys('exam:rl:*'))];
+  if (stale.length > 0) await getRedis().del(...stale);
+  const agent = request.agent(app);
+  const login = await agent.post('/api/admin/auth/login').send(creds);
+  assert.equal(login.status, 200, JSON.stringify(login.body));
+  const verify = await agent.post('/api/admin/auth/verify-otp').send({ challengeId: login.body.data.challengeId, code: '123456' });
+  assert.equal(verify.status, 200, JSON.stringify(verify.body));
+  return agent;
+}
+
+before(async () => {
+  assert.match(env.DATABASE_URL, /\/exam_test(\?|$)/);
+  assert.match(env.REDIS_URL, /\/15$/);
+  await prisma.$executeRawUnsafe(
+    'TRUNCATE TABLE admin_audit_logs, candidate_login_logs, activity_logs, candidate_status_history, email_dispatches, exam_attempts, project_submissions, candidate_accounts, candidates, questions, drives, colleges, exam_rounds, job_roles, admin_users, departments RESTART IDENTITY CASCADE',
+  );
+  await getRedis().flushdb();
+  await prisma.adminUser.create({ data: { email: SA.email, name: 'Hod Super', role: 'SUPER_ADMIN', passwordHash: await bcrypt.hash(SA.password, 4) } });
+  app = createApp();
+  sa = await signIn(SA);
+});
+
+after(async () => {
+  await prisma.$disconnect();
+  await getRedis().quit();
+});
+
+test('Super Admin manages departments; names are unique case-insensitively', async () => {
+  const tech = await sa.post('/api/admin/departments').send({ name: 'Technology' });
+  assert.equal(tech.status, 201, JSON.stringify(tech.body));
+  techId = tech.body.data.id;
+  opsId = (await sa.post('/api/admin/departments').send({ name: 'Operations' })).body.data.id;
+  assert.equal((await sa.post('/api/admin/departments').send({ name: 'technology' })).status, 409);
+  const list = await sa.get('/api/admin/departments');
+  assert.deepEqual(list.body.data.map((d: { name: string }) => d.name), ['Operations', 'Technology']);
+});
+
+test('an HOD needs a department; /me carries it; the department cannot be deactivated while the HOD is active', async () => {
+  const base = { name: 'Tech HOD', email: HOD.email, mobile: '9876543210', password: HOD.password, role: 'HOD' };
+  assert.equal((await sa.post('/api/admin/users').send(base)).status, 400);
+  const created = await sa.post('/api/admin/users').send({ ...base, departmentId: techId });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.deepEqual(created.body.data.department, { id: techId, name: 'Technology' });
+  hod = await signIn(HOD);
+  const me = await hod.get('/api/admin/auth/me');
+  assert.deepEqual(me.body.data.admin.department, { id: techId, name: 'Technology' });
+  assert.equal((await sa.patch(`/api/admin/departments/${techId}`).send({ active: false })).status, 409);
+  const mine = await hod.get('/api/admin/departments');
+  assert.deepEqual(mine.body.data.map((d: { id: string }) => d.id), [techId]);
+  assert.equal((await hod.post('/api/admin/departments').send({ name: 'X' })).status, 403);
+});
+
+let ownRoleId = '';
+let otherRoleId = '';
+
+test('HOD creates job profiles in their own department only and sees only those', async () => {
+  const own = await hod.post('/api/admin/roles').send({ name: 'Backend Engineer', type: 'PLACEMENT' });
+  assert.equal(own.status, 201, JSON.stringify(own.body));
+  assert.equal(own.body.data.department.id, techId);
+  ownRoleId = own.body.data.id;
+  assert.equal((await hod.post('/api/admin/roles').send({ name: 'Ops Analyst', type: 'PLACEMENT', departmentId: opsId })).status, 403);
+  const other = await sa.post('/api/admin/roles').send({ name: 'Ops Analyst', type: 'PLACEMENT', departmentId: opsId });
+  assert.equal(other.status, 201);
+  otherRoleId = other.body.data.id;
+  await sa.post('/api/admin/roles').send({ name: 'Legacy', type: 'PLACEMENT' });
+
+  const list = await hod.get('/api/admin/roles');
+  assert.deepEqual(list.body.data.map((r: { name: string }) => r.name), ['Backend Engineer']);
+  assert.equal((await sa.get('/api/admin/roles')).body.data.length, 3);
+  assert.equal((await hod.patch(`/api/admin/roles/${otherRoleId}`).send({ name: 'Mine now' })).status, 403);
+  assert.equal((await hod.patch(`/api/admin/roles/${ownRoleId}`).send({ name: 'Backend Developer' })).status, 200);
+  assert.equal((await hod.patch(`/api/admin/roles/${ownRoleId}`).send({ departmentId: opsId })).status, 403);
+});
+
+test('HOD adds rounds (incl. an interview round) and questions in their department only', async () => {
+  const r2 = await hod.post(`/api/admin/roles/${ownRoleId}/rounds`).send({ name: 'Technical test' });
+  assert.equal(r2.status, 201, JSON.stringify(r2.body));
+  const r3 = await hod.post(`/api/admin/roles/${ownRoleId}/rounds`).send({ name: 'Face-to-face', type: 'INTERVIEW' });
+  assert.equal(r3.status, 201);
+  assert.equal(r3.body.data.type, 'INTERVIEW');
+  assert.equal((await hod.post(`/api/admin/roles/${otherRoleId}/rounds`).send({})).status, 403);
+
+  const q = { roundId: r2.body.data.id, type: 'WRITTEN', questionText: 'Explain database indexes.', maxMarks: 10 };
+  const created = await hod.post('/api/admin/questions').send(q);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal((await hod.get('/api/admin/questions').query({ roundId: r2.body.data.id })).status, 200);
+  assert.equal((await hod.post('/api/admin/questions').send({ ...q, roundId: r3.body.data.id })).status, 409);
+  const otherRound = await prisma.examRound.findFirstOrThrow({ where: { jobRoleId: otherRoleId } });
+  assert.equal((await hod.post('/api/admin/questions').send({ ...q, roundId: otherRound.id })).status, 403);
+  assert.equal((await hod.get('/api/admin/questions').query({ roundId: otherRound.id })).status, 403);
+});
+
+test('HR-only areas stay closed to an HOD', async () => {
+  assert.equal((await hod.get('/api/admin/candidates')).status, 403);
+  assert.equal((await hod.get('/api/admin/colleges')).status, 403);
+  assert.equal((await hod.post('/api/admin/emails/send').send({})).status, 403);
+  assert.equal((await hod.get('/api/admin/dashboard')).status, 403);
+});
+
+test('only the HOD qualifies an interview-round candidate; Super Admin gets HOD_DECIDES; no evaluation needed', async () => {
+  const interview = await prisma.examRound.findFirstOrThrow({ where: { jobRoleId: ownRoleId, type: 'INTERVIEW' } });
+  const { driveId } = await createDrive(ownRoleId, { roundNumber: interview.roundNumber, college: 'HOD' });
+  const c = await createCandidate({ driveId, candidateCode: 'HOD-0001', fullName: 'Asha Rao', email: 'asha@hod.test' });
+
+  const board = await hod.get('/api/admin/leaderboard').query({ driveId });
+  assert.equal(board.status, 200, JSON.stringify(board.body));
+  assert.deepEqual(board.body.data.items.map((r: { candidateCode: string }) => r.candidateCode), ['HOD-0001']);
+
+  const bySa = await sa.post('/api/admin/candidates/bulk/result').send({ candidateIds: [c.id], decision: 'SHORTLISTED', sendEmail: false });
+  assert.equal(bySa.body.data.updated, 0);
+  assert.equal(bySa.body.data.skipped[0].reason, 'HOD_DECIDES');
+  assert.equal((await sa.post(`/api/admin/candidates/${c.id}/decision`).send({ decision: 'SHORTLISTED' })).status, 403);
+
+  assert.equal((await hod.post('/api/admin/candidates/bulk/result').send({ candidateIds: [c.id], decision: 'SHORTLISTED', sendEmail: true })).status, 400);
+  const ok = await hod.post(`/api/admin/candidates/${c.id}/decision`).send({ decision: 'SHORTLISTED' });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal((await prisma.candidate.findUniqueOrThrow({ where: { id: c.id } })).result, 'SHORTLISTED');
+});
+
+test("an HOD cannot see or decide another department's candidates", async () => {
+  const { driveId } = await createDrive(otherRoleId, { college: 'OPS' });
+  const c = await createCandidate({ driveId, candidateCode: 'OPS-0001', fullName: 'Ravi K', email: 'ravi@hod.test' });
+  assert.equal((await hod.get('/api/admin/leaderboard').query({ driveId })).status, 403);
+  assert.equal((await hod.post(`/api/admin/candidates/${c.id}/decision`).send({ decision: 'REJECTED' })).status, 403);
+  const bulk = await hod.post('/api/admin/candidates/bulk/result').send({ candidateIds: [c.id], decision: 'REJECTED', sendEmail: false });
+  assert.equal(bulk.body.data.skipped[0].reason, 'OTHER_DEPARTMENT');
+});

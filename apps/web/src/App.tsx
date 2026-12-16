@@ -5,8 +5,8 @@
 
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router';
-import { AdminRole } from '@exam/shared';
 import { AdminRoute } from '@/components/layout/AdminRoute';
+import { ROLE_GROUPS } from '@/lib/adminNav';
 import { CandidateRoute } from '@/components/layout/CandidateRoute';
 import CandidateLogin from '@/pages/candidate/Login';
 import CandidateRegister from '@/pages/candidate/Register';
@@ -26,6 +26,7 @@ const AdminUsers = lazy(() => import('@/pages/admin/AdminUsers'));
 const Integrations = lazy(() => import('@/pages/admin/Integrations'));
 const AuditLog = lazy(() => import('@/pages/admin/AuditLog'));
 const Roles = lazy(() => import('@/pages/admin/Roles'));
+const Departments = lazy(() => import('@/pages/admin/Departments'));
 const Colleges = lazy(() => import('@/pages/admin/Colleges'));
 const Questions = lazy(() => import('@/pages/admin/Questions'));
 const Candidates = lazy(() => import('@/pages/admin/Candidates'));
@@ -33,9 +34,10 @@ const CandidateDetail = lazy(() => import('@/pages/admin/CandidateDetail'));
 const Submissions = lazy(() => import('@/pages/admin/Submissions'));
 const Marking = lazy(() => import('@/pages/admin/Marking'));
 const Leaderboard = lazy(() => import('@/pages/admin/Leaderboard'));
+const Feedback = lazy(() => import('@/pages/admin/Feedback'));
 const EmailTemplates = lazy(() => import('@/pages/admin/EmailTemplates'));
 
-const SA = [AdminRole.SUPER_ADMIN] as const;
+const { SA, DASH, SA_HOD, MARKERS } = ROLE_GROUPS;
 const Fallback = <div className="p-8 text-sm text-muted-foreground" role="status">Loading…</div>;
 
 export function App() {
@@ -62,16 +64,24 @@ export function App() {
         <Route path="/admin/reset-password" element={<ResetPassword />} />
         <Route element={<AdminRoute />}>
           <Route element={<AdminLayout />}>
-            <Route path="/admin" element={<Dashboard />} />
-            <Route path="/admin/submissions" element={<Submissions />} />
-            <Route path="/admin/submissions/:attemptId" element={<Marking />} />
+            <Route element={<AdminRoute roles={DASH} />}>
+              <Route path="/admin" element={<Dashboard />} />
+            </Route>
+            <Route element={<AdminRoute roles={MARKERS} />}>
+              <Route path="/admin/submissions" element={<Submissions />} />
+              <Route path="/admin/submissions/:attemptId" element={<Marking />} />
+            </Route>
+            <Route element={<AdminRoute roles={SA_HOD} />}>
+              <Route path="/admin/questions" element={<Questions />} />
+              <Route path="/admin/settings" element={<Roles />} />
+              <Route path="/admin/leaderboard" element={<Leaderboard />} />
+              <Route path="/admin/feedback" element={<Feedback />} />
+            </Route>
             <Route element={<AdminRoute roles={SA} />}>
               <Route path="/admin/candidates" element={<Candidates />} />
               <Route path="/admin/candidates/:id" element={<CandidateDetail />} />
-              <Route path="/admin/questions" element={<Questions />} />
-              <Route path="/admin/settings" element={<Roles />} />
               <Route path="/admin/colleges" element={<Colleges />} />
-              <Route path="/admin/leaderboard" element={<Leaderboard />} />
+              <Route path="/admin/departments" element={<Departments />} />
               <Route path="/admin/email-templates" element={<EmailTemplates />} />
               <Route path="/admin/users" element={<AdminUsers />} />
               <Route path="/admin/integrations" element={<Integrations />} />

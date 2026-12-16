@@ -82,7 +82,7 @@ test('sample.csv is served as a CSV attachment', async () => {
   assert.equal(res.status, 200);
   assert.match(res.headers['content-type'] ?? '', /text\/csv/);
   assert.match(res.headers['content-disposition'] ?? '', /questions-sample\.csv/);
-  assert.match(res.text, /^type,question_text,max_marks,evaluator_guidance,display_order,option_a,option_b,option_c,option_d,correct_option\n/);
+  assert.match(res.text, /^type,question_text,max_marks,evaluator_guidance,display_order,option_a,option_b,option_c,option_d,correct_option,difficulty\n/);
 });
 
 test('import: preview then confirm inserts N rows; the same file again is 409 until forced', async () => {
@@ -397,7 +397,7 @@ test('a PROJECT round refuses question create, import preview and copy with 409'
   await prisma.examRound.update({ where: { id: project }, data: { type: 'PROJECT' } });
   const create = await sa.post('/api/admin/questions').send({ roundId: project, questionText: 'Describe your project', maxMarks: 5, evaluatorGuidance: null });
   assert.equal(create.status, 409, JSON.stringify(create.body));
-  assert.equal(create.body.error.message, 'This is a project round; it has no questions.');
+  assert.equal(create.body.error.message, 'Project and interview rounds have no questions.');
   const prev = await preview(sa, csv(['Explain X,5,']), project);
   assert.equal(prev.status, 409);
   const copy = await sa.post(`/api/admin/rounds/${project}/questions/copy`).send({ fromRoundId: roundId });

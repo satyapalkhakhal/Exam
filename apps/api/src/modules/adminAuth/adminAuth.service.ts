@@ -45,6 +45,8 @@ export interface AdminAuthRecord {
   passwordHash: string;
   failedLoginCount: number;
   lockedUntil: Date | null;
+  /** An HOD's department (null for the other roles). */
+  department: { id: string; name: string } | null;
 }
 
 export interface AdminAuthRepository {
@@ -103,7 +105,7 @@ const accountLocked = () =>
 const resetLinkInvalid = () =>
   new AppError(400, 'RESET_LINK_INVALID', 'This reset link is invalid or has expired. Request a new one.');
 
-const toPublic = (a: AdminAuthRecord): AdminPublic => ({ id: a.id, name: a.name, email: a.email, role: a.role });
+const toPublic = (a: AdminAuthRecord): AdminPublic => ({ id: a.id, name: a.name, email: a.email, role: a.role, department: a.department ?? null });
 
 export function createAdminAuthService(deps: AdminAuthDeps) {
   const now = deps.now ?? (() => new Date());

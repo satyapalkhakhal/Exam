@@ -17,6 +17,7 @@ const summary = {
   submittedAt: '2026-11-01T09:52:30.000Z',
   questionCount: 10,
   answeredCount: 8,
+  mcqResult: null, feedbackGiven: false,
 };
 
 test('receipt rows for a manual submission', () => {
@@ -78,4 +79,15 @@ test('receipt title adds Round 2 only when roundNumber set; internships are labe
   } as never);
   assert.equal(rows.find((r) => r.label === 'Job profile')?.value, 'AI & ML Engineer (Internship) · Round 2');
   assert.ok(!rows.some((r) => /college/i.test(r.label)), 'the college is never shown to candidates');
+});
+
+test('MCQ instant result rows: score with percentage, correct / wrong / not answered', async () => {
+  const { mcqResultRows } = await import('../src/lib/submissionReceipt.js');
+  const rows = Object.fromEntries(
+    mcqResultRows({ marks: 7.5, maxMarks: 10, percentage: 75, total: 10, correct: 8, wrong: 1, unanswered: 1, hasWritten: false }).map((r) => [r.label, r.value]),
+  );
+  assert.equal(rows['MCQ score'], '7.5 / 10 (75%)');
+  assert.equal(rows['Correct'], '8 of 10');
+  assert.equal(rows['Wrong'], '1');
+  assert.equal(rows['Not answered'], '1');
 });

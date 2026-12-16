@@ -31,9 +31,13 @@ datasource db {
   provider = "postgresql"
 }
 
+// HOD: head of one department (admin_users.department_id). Sets up that
+// department's job profiles, rounds and questions, marks its answers and is the
+// only one who shortlists/rejects its candidates (BRD 2.0 HOD module).
 enum AdminRole {
   SUPER_ADMIN
   EVALUATOR
+  HOD
 }
 
 enum EmailTemplateKey {
@@ -41,6 +45,8 @@ enum EmailTemplateKey {
   SHORTLISTED
   REJECTED
   ASSIGNMENT
+  EXAM_DETAILS
+  INTERVIEW_INVITE
 }
 
 // HR's outcome for an application, kept apart from its exam progress (status).
@@ -75,9 +81,19 @@ enum QuestionType {
 
 // TEST rounds are timed exams with questions; PROJECT rounds collect a project
 // (zip and/or GitHub URL) until the drive's windowEnd.
+// Optional question difficulty (BRD 2.0 MCQ management); null = not set.
+enum QuestionDifficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+// INTERVIEW: a face-to-face round, no online exam; HR emails the date, time and
+// venue and the HOD records the outcome.
 enum RoundType {
   TEST
   PROJECT
+  INTERVIEW
 }
 
 enum CandidateStatus {
@@ -145,6 +161,8 @@ model AdminUser {
   passwordHash     String    @map("password_hash")
   name             String
   role             AdminRole
+  // Set for (and only for) an HOD: check admin_users_hod_department_check.
+  departmentId     String?   @map("department_id") @db.Uuid
   active           Boolean   @default(true)
   failedLoginCount Int       @default(0) @map("failed_login_count")
   lockedUntil      DateTime? @map("locked_until") @db.Timestamptz(6)
@@ -163,8 +181,25 @@ model AdminUser {
   emailAttachments     EmailAttachment[]
   candidateResults     Candidate[]              @relation("CandidateResultBy")
   aiRuns               AiEvaluationRun[]
+  department           Department?              @relation(fields: [departmentId], references: [id], onDelete: Restrict)
 
+  @@index([departmentId])
   @@map("admin_users")
+}
+
+// A department (BRD 2.0). lower(name) is unique through the raw index
+// departments_name_key. Job profiles and HODs belong to one.
+model Department {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  jobRoles JobRole[]
+  hods     AdminUser[]
+
+  @@map("departments")
 }
 
 // A job profile. Name is unique per type, case-insensitively, through the raw
@@ -175,13 +210,17 @@ model JobRole {
   name              String
   type              JobProfileType @default(PLACEMENT)
   refApplicantCount Int            @default(0) @map("ref_applicant_count")
+  // null = no department: only the Super Admin decides its candidates.
+  departmentId      String?        @map("department_id") @db.Uuid
   active            Boolean        @default(true)
   createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   rounds     ExamRound[]
   candidates Candidate[]
 
+  @@index([departmentId])
   @@map("job_roles")
 }
 
@@ -268,6 +307,7 @@ model Question {
   normalizedTextHash String   @map("normalized_text_hash")
   maxMarks           Decimal  @map("max_marks") @db.Decimal(8, 2)
   evaluatorGuidance  String?  @map("evaluator_guidance")
+  difficulty         QuestionDifficulty?
   displayOrder       Int      @default(0) @map("display_order")
   active             Boolean  @default(true)
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -372,6 +412,7 @@ model Candidate {
   loginLogs    CandidateLoginLog[]
   history      CandidateStatusHistory[]
   emails       EmailDispatch[]
+  feedback     ExamFeedback[]
   project      ProjectSubmission?
 
   @@unique([accountId, driveId])
@@ -412,10 +453,40 @@ model ExamAttempt {
   questions    AttemptQuestion[]
   evaluation   AttemptEvaluation?
   activityLogs ActivityLog[]
+  feedback     ExamFeedback?
 
   @@index([candidateId])
   @@index([status, endsAt])
   @@map("exam_attempts")
+}
+
+enum FeedbackDifficulty {
+  TOO_EASY
+  JUST_RIGHT
+  TOO_HARD
+}
+
+// Post-exam candidate feedback (BRD 2.0): one row per attempt, one column per answer
+// so it can be summarised and exported across candidates. overall_rating is 1..5
+// (CHECK in the migration).
+model ExamFeedback {
+  id                    String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  attemptId             String             @unique @map("attempt_id") @db.Uuid
+  candidateId           String             @map("candidate_id") @db.Uuid
+  overallRating         Int                @map("overall_rating") @db.SmallInt
+  difficulty            FeedbackDifficulty
+  timeEnough            Boolean            @map("time_enough")
+  technicalIssues       Boolean            @map("technical_issues")
+  technicalIssueDetails String?            @map("technical_issue_details")
+  comments              String?
+  createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  attempt   ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  candidate Candidate   @relation(fields: [candidateId], references: [id], onDelete: Restrict)
+
+  @@index([candidateId])
+  @@index([createdAt])
+  @@map("exam_feedback")
 }
 
 model AttemptQuestion {

@@ -9,7 +9,11 @@ import { normalizeMobile } from './candidates.js';
 
 const email = z.string().trim().toLowerCase().email().max(254);
 const newPassword = z.string().min(8, 'Password must be at least 8 characters').max(72);
-const roleEnum = z.enum([AdminRole.SUPER_ADMIN, AdminRole.EVALUATOR]);
+/** A new admin password (also checked by the reset-admin-password script). */
+export const AdminNewPasswordSchema = newPassword;
+const roleEnum = z.enum([AdminRole.SUPER_ADMIN, AdminRole.EVALUATOR, AdminRole.HOD]);
+export const ADMIN_ROLE_LABELS: Record<AdminRole, string> = { SUPER_ADMIN: 'Super Admin', EVALUATOR: 'Evaluator', HOD: 'HOD' };
+const HOD_NEEDS_DEPARTMENT = 'Choose the HOD\'s department';
 // Login codes go to this number as well as the email. Same formats as candidate mobiles.
 const adminMobile = z
   .string()
@@ -46,13 +50,17 @@ export const AdminResetPasswordSchema = z.object({
 });
 export type AdminResetPasswordInput = z.infer<typeof AdminResetPasswordSchema>;
 
-export const AdminUserCreateSchema = z.object({
-  name: z.string().trim().min(1).max(120),
-  email,
-  role: roleEnum,
-  mobile: adminMobile,
-  password: newPassword,
-});
+export const AdminUserCreateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    email,
+    role: roleEnum,
+    mobile: adminMobile,
+    password: newPassword,
+    /** Required for an HOD; ignored for the other roles. */
+    departmentId: z.string().uuid().optional(),
+  })
+  .refine((v) => v.role !== 'HOD' || v.departmentId !== undefined, { message: HOD_NEEDS_DEPARTMENT, path: ['departmentId'] });
 export type AdminUserCreateInput = z.infer<typeof AdminUserCreateSchema>;
 
 // `password` here is the Super Admin's reset: it also clears the lockout.
@@ -64,6 +72,8 @@ export const AdminUserUpdateSchema = z
     // null removes the mobile (codes then go by email only).
     mobile: adminMobile.nullable().optional(),
     password: newPassword.optional(),
+    /** The HOD's department. Making someone an HOD needs one; leaving HOD clears it. */
+    departmentId: z.string().uuid().optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'Nothing to update' });
 export type AdminUserUpdateInput = z.infer<typeof AdminUserUpdateSchema>;
@@ -87,6 +97,8 @@ export interface AdminPublic {
   name: string;
   email: string;
   role: AdminRole;
+  /** An HOD's department; null for the other roles. */
+  department: { id: string; name: string } | null;
 }
 
 export interface Paginated<T> {

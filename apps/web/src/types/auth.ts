@@ -9,6 +9,8 @@ export interface AdminSelf {
   name: string;
   email: string;
   role: AdminRole;
+  /** An HOD's department; null for the other roles. */
+  department: { id: string; name: string } | null;
 }
 
 export type { CandidateSelf };

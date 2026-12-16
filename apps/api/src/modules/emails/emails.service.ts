@@ -24,6 +24,7 @@ import type {
   NextRoundInput,
   Paginated,
   JobProfileType,
+  RoundType,
 } from '@exam/shared';
 import { ATTACHMENT_TEMPLATES, EMAIL_ATTACHMENT_TYPES, EMAIL_TEMPLATE_KEYS, EMAIL_TEMPLATE_PLACEHOLDERS } from '@exam/shared';
 import { AppError, badRequest, conflict, unauthorized } from '../../shared/errors.js';
@@ -34,6 +35,7 @@ import {
   DEFAULT_HR_CONTACT,
   buildAssignmentEmail,
   buildRejectionEmail,
+  buildRoundDetailsEmail,
   buildShortlistEmail,
   buildSubmissionEmail,
   unknownPlaceholders,
@@ -74,6 +76,15 @@ export interface EmailCandidate {
   jobProfileType: JobProfileType;
   /** The candidate's round, only when the job profile has more than one round (else null). */
   roundNumber: number | null;
+  /** The round and drive the candidate is in now (round details emails). */
+  round: {
+    number: number;
+    name: string | null;
+    type: RoundType;
+    durationMinutes: number;
+    windowStart: Date | null;
+    windowEnd: Date | null;
+  };
   /** The current (non-RESET) attempt, if any. */
   attempt: {
     status: string;
@@ -146,6 +157,8 @@ export interface EmailsDeps {
   /** Adds one queue job per dispatch id. */
   enqueue: (dispatchIds: string[]) => Promise<void>;
   newBatchId: () => string;
+  /** Candidate login page for Exam details emails; defaults to the exam portal. */
+  loginUrl?: string;
 }
 
 const isCustom = (v: Partial<EmailTemplate>): v is EmailTemplate =>
@@ -256,6 +269,22 @@ export function createEmailsService(deps: EmailsDeps) {
     if (key === 'SUBMISSION_RECEIVED') return buildSubmissionEmail({ ...base, submittedAt: new Date(), submitType: 'MANUAL', answeredCount: 2, questionCount: 3 }, template);
     if (key === 'REJECTED') return buildRejectionEmail(base, template);
     if (key === 'ASSIGNMENT') return buildAssignmentEmail({ ...base, attachmentName: input.attachmentName || SAMPLE.attachmentName }, template);
+    if (key === 'EXAM_DETAILS' || key === 'INTERVIEW_INVITE') {
+      const start = new Date(Date.now() + 3 * 86_400_000);
+      return buildRoundDetailsEmail(
+        key,
+        {
+          ...base,
+          roundName: 'Round 2',
+          startsAt: start,
+          endsAt: new Date(start.getTime() + 8 * 3_600_000),
+          durationMinutes: 60,
+          loginUrl: deps.loginUrl,
+          details: toNextRound(input.nextRound) ?? (key === 'INTERVIEW_INVITE' ? { scheduledAt: start, venue: 'Arihant Capital, Indore' } : undefined),
+        },
+        template,
+      );
+    }
     const now = Date.now();
     const sample: AssessmentSummary = {
       startedAt: new Date(now - 52.5 * 60_000),
@@ -299,6 +328,21 @@ export function createEmailsService(deps: EmailsDeps) {
     }
     if (key === 'REJECTED') return buildRejectionEmail(base, template);
     if (key === 'ASSIGNMENT') return buildAssignmentEmail({ ...base, attachmentName }, template);
+    if (key === 'EXAM_DETAILS' || key === 'INTERVIEW_INVITE') {
+      return buildRoundDetailsEmail(
+        key,
+        {
+          ...base,
+          roundName: c.round.name?.trim() || `Round ${c.round.number}`,
+          startsAt: c.round.windowStart,
+          endsAt: c.round.windowEnd,
+          durationMinutes: c.round.type === 'TEST' ? c.round.durationMinutes : null,
+          loginUrl: deps.loginUrl,
+          details: nextRound,
+        },
+        template,
+      );
+    }
     const a = c.attempt;
     return buildSubmissionEmail(
       {
@@ -319,6 +363,8 @@ export function createEmailsService(deps: EmailsDeps) {
     if (key === 'SUBMISSION_RECEIVED' && !(c.attempt && (c.attempt.status === 'SUBMITTED' || c.attempt.status === 'AUTO_SUBMITTED'))) return 'NOT_SUBMITTED';
     if ((key === 'SHORTLISTED' || key === 'ASSIGNMENT') && c.result !== 'SHORTLISTED') return 'NOT_SHORTLISTED';
     if (key === 'REJECTED' && c.result !== 'REJECTED') return 'NOT_REJECTED';
+    if (key === 'EXAM_DETAILS' && c.round.type === 'INTERVIEW') return 'WRONG_ROUND';
+    if (key === 'INTERVIEW_INVITE' && c.round.type !== 'INTERVIEW') return 'WRONG_ROUND';
     return alreadySent ? 'ALREADY_SENT' : null;
   }
 
@@ -339,7 +385,12 @@ export function createEmailsService(deps: EmailsDeps) {
       loadTemplate(input.template),
     ]);
     const byId = new Map(found.map((c) => [c.id, c]));
-    const nextRound = input.template === 'SHORTLISTED' ? toNextRound(input.nextRound) : undefined;
+    const nextRound =
+      input.template === 'SHORTLISTED' || input.template === 'INTERVIEW_INVITE'
+        ? toNextRound(input.nextRound)
+        : input.template === 'EXAM_DETAILS' && input.nextRound?.instructions
+          ? { instructions: input.nextRound.instructions }
+          : undefined;
     const contact = contactOf(cfg);
 
     const batchId = deps.newBatchId();

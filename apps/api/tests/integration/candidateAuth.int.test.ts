@@ -251,6 +251,16 @@ test('logout revokes the session: refresh afterwards is 401', async () => {
   assert.equal((await agent.post('/api/candidate/auth/refresh')).status, 401);
 });
 
+test('logout is recorded as a LOGOUT activity (session history); a second logout records nothing', async () => {
+  const logouts = () => prisma.activityLog.count({ where: { eventType: 'LOGOUT', candidate: { OR: [{ id: candidateId }, { accountId: candidateId }] } } });
+  const before = await logouts();
+  const { agent } = await signIn();
+  assert.equal((await agent.post('/api/candidate/auth/logout')).status, 200);
+  assert.equal(await logouts(), before + 1);
+  assert.equal((await agent.post('/api/candidate/auth/logout')).status, 200);
+  assert.equal(await logouts(), before + 1);
+});
+
 test('the old /exam/info and /exam/* routes are gone', async () => {
   const { agent } = await signIn();
   assert.equal((await agent.get('/api/candidate/exam/info')).status, 404);

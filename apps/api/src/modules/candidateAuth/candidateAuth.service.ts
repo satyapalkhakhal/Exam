@@ -322,8 +322,18 @@ export function createCandidateAuthService(deps: CandidateAuthDeps) {
     return mint(account, rotated.token);
   }
 
-  async function logout(refreshToken: string | undefined): Promise<void> {
-    if (refreshToken) await revokeRefreshToken('candidate', refreshToken);
+  /** Ends the login and records LOGOUT on each eligible application (session history, BRD 2.0). */
+  async function logout(refreshToken: string | undefined, client?: ClientInfo): Promise<void> {
+    if (!refreshToken) return;
+    const accountId = await revokeRefreshToken('candidate', refreshToken);
+    if (!accountId || !client) return;
+    // The login is already ended; a failed history write must not block signing out.
+    try {
+      const account = await deps.repo.findById(accountId);
+      if (account) await logAll(account, 'LOGOUT', client);
+    } catch (err) {
+      logger.warn('Candidate logout could not be recorded', { err: err instanceof Error ? err.message : String(err) });
+    }
   }
 
   /** Used by the auth middleware: an account keeps access while it has an eligible application. */

@@ -95,6 +95,8 @@ export interface MarkingQuestion {
   correctOption: number | null;
   autoMarks: number | null;
   maxMarks: number;
+  /** Seconds spent on the question (from the exam events); null if never opened. */
+  timeSpentSec: number | null;
   evaluatorGuidance: string | null;
   answer: { text: string; wordCount: number; versions: { savedAt: string; wordCount: number }[] };
   integrity: { pasteAttempts: number; bulkInsert: { at: string; grown: number; typed: number }[] };

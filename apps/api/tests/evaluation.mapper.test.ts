@@ -130,6 +130,8 @@ test('marking view: per-question answer, versions, integrity and evaluation', ()
       correctOption: null,
       autoMarks: null,
       maxMarks: 10,
+      // Open from the start (paste at t0) until submit at t1; the tab was hidden only at t1.
+      timeSpentSec: Math.round((t1.getTime() - t0.getTime()) / 1000),
       evaluatorGuidance: 'Mentions retries',
       answer: { text: 'An operation...', wordCount: 2, versions: [{ savedAt: t0.toISOString(), wordCount: 1 }] },
       integrity: { pasteAttempts: 1, bulkInsert: [{ at: t1.toISOString(), grown: 400, typed: 3 }] },

@@ -7,7 +7,7 @@
 
 import { z } from 'zod';
 
-export const EMAIL_TEMPLATE_KEYS = ['SUBMISSION_RECEIVED', 'SHORTLISTED', 'REJECTED', 'ASSIGNMENT'] as const;
+export const EMAIL_TEMPLATE_KEYS = ['SUBMISSION_RECEIVED', 'SHORTLISTED', 'REJECTED', 'ASSIGNMENT', 'EXAM_DETAILS', 'INTERVIEW_INVITE'] as const;
 export const EmailTemplateKeySchema = z.enum(EMAIL_TEMPLATE_KEYS);
 export type EmailTemplateKey = z.infer<typeof EmailTemplateKeySchema>;
 
@@ -19,7 +19,17 @@ export const EMAIL_TEMPLATE_PLACEHOLDERS: Record<EmailTemplateKey, readonly stri
   SHORTLISTED: [...COMMON_EMAIL_PLACEHOLDERS, 'roundName', 'scheduledAt', 'confirmBy'],
   REJECTED: [...COMMON_EMAIL_PLACEHOLDERS],
   ASSIGNMENT: [...COMMON_EMAIL_PLACEHOLDERS],
+  EXAM_DETAILS: [...COMMON_EMAIL_PLACEHOLDERS, 'roundName', 'startsAt', 'endsAt', 'durationMinutes', 'loginLink'],
+  INTERVIEW_INVITE: [...COMMON_EMAIL_PLACEHOLDERS, 'roundName', 'scheduledAt', 'venue'],
 };
+
+/**
+ * Round details emails, sent by HR to candidates already in that round's drive:
+ * EXAM_DETAILS for an online test or project round (window and login link come
+ * from the candidate's drive), INTERVIEW_INVITE for a face-to-face interview round
+ * (date/time and venue entered when sending, in nextRound).
+ */
+export const ROUND_DETAILS_TEMPLATES: readonly EmailTemplateKey[] = ['EXAM_DETAILS', 'INTERVIEW_INVITE'];
 
 /** Templates that carry a file uploaded when sending (the assignment). */
 export const ATTACHMENT_TEMPLATES: readonly EmailTemplateKey[] = ['ASSIGNMENT'];
@@ -82,12 +92,19 @@ export type EmailPreviewInput = z.infer<typeof EmailPreviewSchema>;
 export const EmailSendSchema = z.object({
   template: EmailTemplateKeySchema,
   candidateIds: z.array(z.string().uuid()).min(1).max(1_000),
-  /** Used by SHORTLISTED only. */
+  /**
+   * SHORTLISTED: the next round's details. INTERVIEW_INVITE: scheduledAt and venue are required
+   * (mode, link, instructions, confirmBy optional). EXAM_DETAILS: instructions only (optional).
+   */
   nextRound: NextRoundSchema.optional(),
   /** Send even to candidates who already have a QUEUED or SENT email of this template. */
   resend: z.boolean().optional(),
   /** Required by ASSIGNMENT (an id from POST /admin/emails/attachments); not allowed for the others. */
   attachmentId: z.string().uuid().optional(),
+}).superRefine((v, ctx) => {
+  if (v.template !== 'INTERVIEW_INVITE') return;
+  if (!v.nextRound?.scheduledAt) ctx.addIssue({ code: 'custom', message: 'Enter the interview date and time', path: ['nextRound', 'scheduledAt'] });
+  if (!v.nextRound?.venue) ctx.addIssue({ code: 'custom', message: 'Enter the interview venue', path: ['nextRound', 'venue'] });
 });
 export type EmailSendInput = z.infer<typeof EmailSendSchema>;
 
@@ -124,7 +141,8 @@ export interface EmailRenderedDto {
   text: string;
 }
 
-export type EmailSkipReason = 'NOT_FOUND' | 'INELIGIBLE' | 'NOT_SUBMITTED' | 'NOT_SHORTLISTED' | 'NOT_REJECTED' | 'ALREADY_SENT';
+/** WRONG_ROUND: Exam details to someone in an interview round, or an Interview invite to someone in a test/project round. */
+export type EmailSkipReason = 'NOT_FOUND' | 'INELIGIBLE' | 'NOT_SUBMITTED' | 'NOT_SHORTLISTED' | 'NOT_REJECTED' | 'ALREADY_SENT' | 'WRONG_ROUND';
 
 export interface EmailSendResultDto {
   batchId: string;

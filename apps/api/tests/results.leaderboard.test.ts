@@ -159,7 +159,7 @@ test('results export: AI marks per question, AI %, composite, basis and the weig
   const rows = SPECS.map(row);
   const repo = {
     drives: async () => [testDrive({ exam: 60, x: 20, xii: 10, cpi: 10 })],
-    submittedAttempts: async () => rows,
+    questionTimeEvents: async () => new Map(), submittedAttempts: async () => rows,
   } as unknown as ResultsRepository;
   const service = createResultsService({ repo, getFlagsBatch: async () => new Map(), emailReady: async () => true, sendEmails: async () => ({ batchId: 'b', queued: 0, skipped: [] }) });
   const { sheets } = await service.resultsExport({});
@@ -179,7 +179,7 @@ test('results export: one sheet per drive, named by the drive, with Job profile/
   const rows = SPECS.map(row);
   const repo = {
     drives: async () => [testDrive()],
-    submittedAttempts: async () => rows,
+    questionTimeEvents: async () => new Map(), submittedAttempts: async () => rows,
   } as unknown as ResultsRepository;
   const service = createResultsService({ repo, getFlagsBatch: async () => new Map(), emailReady: async () => true, sendEmails: async () => ({ batchId: 'b', queued: 0, skipped: [] }) });
   const { label, sheets } = await service.resultsExport({ driveId: 'role' });
@@ -229,7 +229,7 @@ test('provisional composite includes MCQ marks', () => {
 
 test('export has MCQ columns and no per-MCQ columns', async () => {
   const noMcq = row({ code: 'W', submittedAt: '2026-11-01T11:00:00Z', human: { total: 12, marks: [6, 6] }, ai: [6, 6] });
-  const repo = { drives: async () => [testDrive()], submittedAttempts: async () => [mcqRow(MIXED), noMcq] } as unknown as ResultsRepository;
+  const repo = { drives: async () => [testDrive()], questionTimeEvents: async () => new Map(), submittedAttempts: async () => [mcqRow(MIXED), noMcq] } as unknown as ResultsRepository;
   const service = createResultsService({ repo, getFlagsBatch: async () => new Map(), emailReady: async () => true, sendEmails: async () => ({ batchId: 'b', queued: 0, skipped: [] }) });
   const sheet = (await service.resultsExport({})).sheets[0]!;
   const headers = sheet.columns.map((c) => c.header);
@@ -246,10 +246,12 @@ test('export has MCQ columns and no per-MCQ columns', async () => {
 
 test('export of an MCQ-only drive has no per-question columns', async () => {
   const only = mcqRow({ code: 'O', submittedAt: '2026-11-01T10:00:00Z', human: null, ai: [] });
-  const repo = { drives: async () => [testDrive()], submittedAttempts: async () => [only] } as unknown as ResultsRepository;
+  const repo = { drives: async () => [testDrive()], questionTimeEvents: async () => new Map(), submittedAttempts: async () => [only] } as unknown as ResultsRepository;
   const service = createResultsService({ repo, getFlagsBatch: async () => new Map(), emailReady: async () => true, sendEmails: async () => ({ batchId: 'b', queued: 0, skipped: [] }) });
   const headers = (await service.resultsExport({})).sheets[0]!.columns.map((c) => c.header);
-  assert.deepEqual(headers.filter((h) => /^Q\d/.test(h)), []);
+  assert.deepEqual(headers.filter((h) => /^Q\d+ (marks|AI marks)$/.test(h)), []);
+  // Time per question (BRD 2.0) covers MCQs too.
+  assert.ok(headers.some((h) => /^Q\d+ time \(s\)$/.test(h)));
 });
 
 test('PROJECT drive: rows are the submitted projects (earliest first) with `project` filled and no marks or composite', async () => {

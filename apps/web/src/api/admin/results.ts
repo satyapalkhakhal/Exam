@@ -49,6 +49,8 @@ export function useLeaderboard(driveId: string, sort: LeaderboardSort = 'human')
 
 export const resultsExportUrl = (driveId: string) => `/api/admin/exports/results.xlsx?driveId=${encodeURIComponent(driveId)}`;
 export const activityExportUrl = (driveId: string) => `/api/admin/exports/activity.xlsx?driveId=${encodeURIComponent(driveId)}`;
+export const resultsCsvUrl = (driveId: string) => `/api/admin/exports/results.csv?driveId=${encodeURIComponent(driveId)}`;
+export const activityCsvUrl = (driveId: string) => `/api/admin/exports/activity.csv?driveId=${encodeURIComponent(driveId)}`;
 
 /** Shortlist / reject several candidates; with sendEmail the matching email is queued too. */
 export function useBulkDecision() {

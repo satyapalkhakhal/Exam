@@ -1,6 +1,7 @@
 // modules/exam/exam.routes.ts
 // /api/candidate/exams: the candidate's exam list, and per application
-// (/:applicationId) detail, start, state, resume, autosave, events and submit.
+// (/:applicationId) detail, start, state, resume, autosave, events, submit and the
+// post-exam feedback.
 // All run as the signed-in account; resolveApplication 404s an application that
 // is not the account's own or not eligible. The answer beacon and the events endpoint are
 // what the page sends on pagehide, so they also accept the refresh cookie when
@@ -20,7 +21,7 @@ import { sameOriginOnly } from '../../shared/middleware/sameOriginOnly.js';
 import { resolveApplication } from '../../shared/middleware/resolveApplication.js';
 import { validate } from '../../shared/middleware/validate.js';
 import { createExamController } from './exam.controller.js';
-import { ApplicationParamsSchema, ApplicationQuestionParamsSchema, ExamEventsSchema, ExamStartSchema, SaveAnswerSchema, SubmitExamSchema } from './exam.schemas.js';
+import { ApplicationParamsSchema, ApplicationQuestionParamsSchema, ExamEventsSchema, ExamFeedbackSchema, ExamStartSchema, SaveAnswerSchema, SubmitExamSchema } from './exam.schemas.js';
 import { SaveChoiceSchema } from '@exam/shared';
 import type { ExamService } from './exam.service.js';
 
@@ -43,6 +44,7 @@ export function createExamRouter(
   r.post('/:applicationId/start', strict, appParams, ownApp, validate({ body: ExamStartSchema }), c.start);
   r.get('/:applicationId/state', strict, appParams, ownApp, c.state);
   r.get('/:applicationId/summary', strict, appParams, ownApp, c.summary);
+  r.post('/:applicationId/feedback', strict, appParams, ownApp, candidateExamWriteLimiter, validate({ body: ExamFeedbackSchema }), c.feedback);
   r.post('/:applicationId/resume', strict, appParams, ownApp, c.resume);
   r.put(
     '/:applicationId/answers/:attemptQuestionId',

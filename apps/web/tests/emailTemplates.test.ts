@@ -73,3 +73,30 @@ test('formatFileSize', () => {
   assert.equal(formatFileSize(340 * 1024), '340 KB');
   assert.equal(formatFileSize(1.25 * 1024 * 1024), '1.3 MB');
 });
+
+test('round details templates: variant, payload and missing fields', async () => {
+  const { nextRoundVariant, nextRoundFor, nextRoundMissing } = await import('../src/lib/emailTemplates.js');
+  assert.equal(nextRoundVariant('EXAM_DETAILS'), 'instructions');
+  assert.equal(nextRoundVariant('INTERVIEW_INVITE'), 'interview');
+  assert.equal(nextRoundVariant('REJECTED'), null);
+  const f = { ...EMPTY_NEXT_ROUND, instructions: ' Bring ID ', venue: ' Hall A ', scheduledAt: '2026-12-20T10:00' };
+  assert.deepEqual(nextRoundFor('EXAM_DETAILS', f), { instructions: 'Bring ID' });
+  assert.equal(nextRoundFor('EXAM_DETAILS', EMPTY_NEXT_ROUND), undefined);
+  assert.equal(nextRoundFor('REJECTED', f), undefined);
+  assert.equal(nextRoundFor('INTERVIEW_INVITE', f)?.venue, 'Hall A');
+  assert.match(nextRoundMissing('INTERVIEW_INVITE', EMPTY_NEXT_ROUND) ?? '', /date and time/);
+  assert.match(nextRoundMissing('INTERVIEW_INVITE', { ...EMPTY_NEXT_ROUND, scheduledAt: '2026-12-20T10:00' }) ?? '', /venue/);
+  assert.equal(nextRoundMissing('INTERVIEW_INVITE', f), null);
+  assert.equal(nextRoundMissing('EXAM_DETAILS', EMPTY_NEXT_ROUND), null);
+});
+
+test('new skip reasons have plain labels', () => {
+  assert.equal(skipReasonLabel('WRONG_ROUND'), 'Not in a round this email fits');
+  assert.equal(decisionSkipLabel('HOD_DECIDES'), 'The department HOD decides');
+  assert.equal(decisionSkipLabel('OTHER_DEPARTMENT'), 'Belongs to another department');
+});
+
+test('decisionTitle says Select for an interview round', () => {
+  assert.equal(decisionTitle('SHORTLISTED', 2, true), 'Select 2 candidates');
+  assert.equal(decisionTitle('REJECTED', 1, true), 'Reject 1 candidate');
+});

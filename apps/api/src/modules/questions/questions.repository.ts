@@ -62,7 +62,7 @@ export async function assertMcqCap(tx: Prisma.TransactionClient, roundId: string
 export const questionsRepository: QuestionsRepository = {
   async roundLockState(roundId) {
     const round = await prisma.examRound.findUnique({ where: { id: roundId }, select: { questionsLocked: true, type: true } });
-    return round ? { locked: round.questionsLocked, isProject: round.type === 'PROJECT' } : null;
+    return round ? { locked: round.questionsLocked, isProject: round.type !== 'TEST' } : null;
   },
 
   findById(id) {
@@ -205,6 +205,7 @@ export const questionsRepository: QuestionsRepository = {
           correctOption: q.correctOption,
           maxMarks: q.maxMarks,
           evaluatorGuidance: q.evaluatorGuidance,
+          difficulty: q.difficulty,
           displayOrder: base + i + 1,
           active: true,
         };

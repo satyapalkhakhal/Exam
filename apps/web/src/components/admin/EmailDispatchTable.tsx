@@ -17,6 +17,8 @@ export const TEMPLATE_NAMES: Record<EmailTemplateKey, string> = {
   SHORTLISTED: 'Shortlisted',
   REJECTED: 'Not selected',
   ASSIGNMENT: 'Round 2 assignment',
+  EXAM_DETAILS: 'Exam details',
+  INTERVIEW_INVITE: 'Interview invite',
 };
 const STATUS_TEXT: Record<EmailDispatchStatus, string> = { QUEUED: 'Queued', SENT: 'Sent', FAILED: 'Failed' };
 

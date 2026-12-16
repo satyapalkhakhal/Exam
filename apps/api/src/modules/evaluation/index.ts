@@ -9,7 +9,7 @@ import { createEvaluationService } from './evaluation.service.js';
 export { createEvaluationRouter } from './evaluation.routes.js';
 export { createEvaluationService, LOCK_TTL_MS } from './evaluation.service.js';
 export type { EvaluationService } from './evaluation.service.js';
-export { toMarkingView, toSubmissionView, toCandidatePii, num } from './evaluation.mapper.js';
+export { attemptQuestionTimes, toMarkingView, toSubmissionView, toCandidatePii, num } from './evaluation.mapper.js';
 export { combinedTotals, percentageOf, validateMarks } from './marks.js';
 
 export async function flagCountsFor(candidateIds: string[]): Promise<Map<string, { counts: Record<string, number>; nearbyCount: number | null }>> {
