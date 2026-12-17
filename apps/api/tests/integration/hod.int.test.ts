@@ -172,7 +172,7 @@ test('only the HOD qualifies an interview-round candidate; Super Admin gets HOD_
 
   assert.equal((await sa.put('/api/admin/feature-control').send({ role: 'HOD', feature: 'CANDIDATE_EMAILS', enabled: false })).status, 200);
   assert.equal((await hod.post('/api/admin/candidates/bulk/result').send({ candidateIds: [c.id], decision: 'SHORTLISTED', sendEmail: true })).status, 400);
-  assert.equal((await sa.put('/api/admin/feature-control').send({ role: 'HOD', enabled: true })).status, 200);
+  assert.equal((await sa.put('/api/admin/feature-control').send({ role: 'HOD', feature: 'CANDIDATE_EMAILS', enabled: true })).status, 200);
   const ok = await hod.post(`/api/admin/candidates/${c.id}/decision`).send({ decision: 'SHORTLISTED' });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.equal((await prisma.candidate.findUniqueOrThrow({ where: { id: c.id } })).result, 'SHORTLISTED');

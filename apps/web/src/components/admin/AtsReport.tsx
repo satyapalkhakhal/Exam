@@ -5,6 +5,7 @@
 // resume line it came from, quoted exactly, so the score can be checked by eye.
 // Loaded only when opened (it reads the resume, and the read is audited).
 
+import { useHasFeature } from '@/lib/useHasFeature';
 import { useState } from 'react';
 import { CheckCircle2, ChevronDown, ChevronRight, ScanSearch, XCircle } from 'lucide-react';
 import type { AtsKeywordDto, AtsReportDto, AtsStatus } from '@exam/shared';
@@ -129,6 +130,7 @@ function Report({ r }: { r: AtsReportDto }) {
 function Gate({ candidateId }: { candidateId: string }) {
   const gate = useAtsGate(candidateId);
   const override = useAtsOverride(candidateId);
+  const canDecide = useHasFeature('DECISIONS');
   const [reason, setReason] = useState('');
   const [asking, setAsking] = useState(false);
   const g = gate.data;
@@ -138,7 +140,7 @@ function Gate({ candidateId }: { candidateId: string }) {
     : g.verdict === 'SHORTLIST' ? `Passed ATS${g.score !== null ? ` (score ${g.score})` : ' (no JD to score against)'}: the exam is visible.`
     : g.verdict === 'OVERRIDE' ? 'Let through by HR: the exam is visible.'
     : 'Waiting for a readable resume: the exam stays hidden until it is uploaded and screened.';
-  const canOverride = g.verdict === 'REJECT' || g.verdict === null;
+  const canOverride = canDecide && (g.verdict === 'REJECT' || g.verdict === null);
   return (
     <div className="space-y-2 rounded-md border border-border bg-muted/40 px-3 py-2">
       <p>

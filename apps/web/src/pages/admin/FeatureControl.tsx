@@ -1,23 +1,64 @@
 // src/pages/admin/FeatureControl.tsx
-// Super Admin switches features on and off per role. Super Admin always has every
-// feature (shown locked on). A role a feature cannot be given yet shows a dash. A
-// change applies to that role's next request (the API checks every call); their
-// sidebar updates when they next load the app.
+// Super Admin switches every feature on and off for HOD and Evaluator. Only Super
+// Admin opens this page, and Super Admin always has every feature (shown locked on),
+// so nobody can lock themselves out or hand out this page. Turning on a sensitive
+// feature (admin users, integrations, audit log) asks to confirm first. A change
+// applies to that role's next request (the API checks every call); their sidebar
+// updates when they next load the app.
 
-import { ClipboardCheck, FileQuestion, LayoutDashboard, Mail, MessageSquare, Trophy, Users, type LucideIcon } from 'lucide-react';
+import { useState } from 'react';
+import {
+  Bot,
+  Building2,
+  ClipboardCheck,
+  Download,
+  FileQuestion,
+  FileUp,
+  Gavel,
+  LayoutDashboard,
+  Mail,
+  MailPlus,
+  MapPin,
+  MessageSquare,
+  Plug,
+  RotateCcw,
+  School,
+  ScrollText,
+  Settings,
+  Trophy,
+  UserCog,
+  UserPlus,
+  Users,
+  type LucideIcon,
+} from 'lucide-react';
 import { CONTROLLED_ROLES, type ControlledRole, type FeatureKey } from '@exam/shared';
 import { Switch } from '@/components/ui/switch';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useFeatureControl, useSetFeature } from '@/api/admin/featureControl';
 import { formatIst } from '@/lib/istTime';
 
 const ICONS: Record<FeatureKey, LucideIcon> = {
   DASHBOARD: LayoutDashboard,
   CANDIDATES: Users,
+  CANDIDATE_IMPORT: UserPlus,
+  DECISIONS: Gavel,
   CANDIDATE_EMAILS: Mail,
   QUESTIONS: FileQuestion,
+  QUESTION_IMPORT: FileUp,
+  JOB_PROFILES: Settings,
+  DRIVES: MapPin,
+  COLLEGES: School,
+  DEPARTMENTS: Building2,
   SUBMISSIONS: ClipboardCheck,
+  REOPEN_MARKING: RotateCcw,
+  AI_MARKING: Bot,
   LEADERBOARD: Trophy,
+  EXPORTS: Download,
   FEEDBACK: MessageSquare,
+  EMAIL_TEMPLATES: MailPlus,
+  ADMIN_USERS: UserCog,
+  INTEGRATIONS: Plug,
+  AUDIT_LOG: ScrollText,
 };
 
 const ROLE_LABEL: Record<ControlledRole, string> = { HOD: 'HOD', EVALUATOR: 'Evaluator' };
@@ -26,11 +67,9 @@ export default function FeatureControl() {
   const q = useFeatureControl();
   const set = useSetFeature();
   const features = q.data?.features ?? [];
+  const [confirming, setConfirming] = useState<{ role: ControlledRole; key: FeatureKey; label: string } | null>(null);
 
-  const countFor = (role: ControlledRole) => {
-    const avail = features.filter((f) => f.roles[role] !== undefined);
-    return { on: avail.filter((f) => f.roles[role]).length, of: avail.length };
-  };
+  const countFor = (role: ControlledRole) => ({ on: features.filter((f) => f.roles[role]).length, of: features.length });
 
   return (
     <div className="space-y-4">
@@ -100,7 +139,10 @@ export default function FeatureControl() {
                       <div className="flex items-start gap-3">
                         <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                         <div>
-                          <div className="font-medium">{f.label}</div>
+                          <div className="font-medium">
+                            {f.label}
+                            {f.sensitive && <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-700">Sensitive</span>}
+                          </div>
                           <div className="text-xs text-muted-foreground">{f.description}</div>
                         </div>
                       </div>
@@ -112,17 +154,17 @@ export default function FeatureControl() {
                       const on = f.roles[role];
                       return (
                         <td key={role} className="px-3 py-3 text-center">
-                          {on === undefined ? (
-                            <span className="text-muted-foreground" title="Not available for this role">—</span>
-                          ) : (
-                            <Switch
-                              checked={on}
-                              disabled={set.isPending}
-                              aria-label={`${f.label} for ${ROLE_LABEL[role]}`}
-                              className="data-[state=checked]:bg-green-600"
-                              onCheckedChange={(enabled) => set.mutate({ role, feature: f.key, enabled })}
-                            />
-                          )}
+                          <Switch
+                            checked={on}
+                            disabled={set.isPending}
+                            aria-label={`${f.label} for ${ROLE_LABEL[role]}`}
+                            className="data-[state=checked]:bg-green-600"
+                            onCheckedChange={(enabled) =>
+                              enabled && f.sensitive
+                                ? setConfirming({ role, key: f.key, label: f.label })
+                                : set.mutate({ role, feature: f.key, enabled })
+                            }
+                          />
                         </td>
                       );
                     })}
@@ -133,6 +175,20 @@ export default function FeatureControl() {
           </table>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirming !== null}
+        title={confirming ? `Give ${ROLE_LABEL[confirming.role]}s "${confirming.label}"?` : ''}
+        description="This feature reaches every department and is normally kept for Super Admins. Every use is still recorded in the audit log."
+        confirmLabel="Turn on"
+        isPending={set.isPending}
+        onConfirm={() => {
+          if (confirming) set.mutate({ role: confirming.role, feature: confirming.key, enabled: true });
+          setConfirming(null);
+        }}
+        onOpenChange={(o) => !o && setConfirming(null)}
+        variant="default"
+      />
     </div>
   );
 }

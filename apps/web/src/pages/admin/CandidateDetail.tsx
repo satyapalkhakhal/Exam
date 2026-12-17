@@ -46,7 +46,7 @@ import { historyChangeText } from '@/lib/historyChange';
 import { contactPatch } from '@/lib/contactPatch';
 import { statusText } from './Candidates';
 import { AdminRole, CANDIDATE_SOURCES, CANDIDATE_SOURCE_DETAIL_LABELS, CANDIDATE_SOURCE_LABELS } from '@exam/shared';
-import { useCanEmail } from '@/lib/useCanEmail';
+import { useHasFeature } from '@/lib/useHasFeature';
 import { useAdminAuth } from '@/stores/adminAuth';
 
 /** Activity metadata is arbitrary JSON; never hand an object to React as a child. */
@@ -290,7 +290,7 @@ export default function CandidateDetail() {
   const [resetReason, setResetReason] = useState('');
   // Emails: Super Admin, and an HOD while Feature Control gives the role "Send emails".
   const isHod = useAdminAuth((s) => s.admin?.role) === AdminRole.HOD;
-  const canEmail = useCanEmail();
+  const canEmail = useHasFeature('CANDIDATE_EMAILS');
 
   if (isPending) return <p className="text-sm text-muted-foreground" role="status">Loading…</p>;
   if (error || !data) return <p className="text-sm text-destructive" role="alert">{error?.message ?? 'Candidate not found'}</p>;

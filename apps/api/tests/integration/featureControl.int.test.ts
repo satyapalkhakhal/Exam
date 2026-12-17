@@ -12,6 +12,7 @@ import { env } from '../../src/infrastructure/config/env.js';
 import { prisma } from '../../src/infrastructure/db/prisma.js';
 import { getRedis } from '../../src/infrastructure/redis/redis.js';
 import { createApp } from '../../src/app.js';
+import { FEATURES } from '@exam/shared';
 import { createCandidate, createDrive } from './helpers.js';
 
 const SA = { email: 'super@fc.test', password: 'super-pass-123' };
@@ -35,6 +36,11 @@ async function signIn(creds: { email: string; password: string }) {
 }
 
 const set = (body: object) => sa.put('/api/admin/feature-control').send(body);
+
+/** Every switch back to its default. */
+async function restoreDefaults() {
+  for (const f of FEATURES) for (const role of ['HOD', 'EVALUATOR'] as const) await set({ role, feature: f.key, enabled: f.defaults[role] });
+}
 
 before(async () => {
   assert.match(env.DATABASE_URL, /\/exam_test(\?|$)/);
@@ -69,16 +75,19 @@ test('the matrix starts at the defaults; only Super Admin may read or change it'
   const m = await sa.get('/api/admin/feature-control');
   assert.equal(m.status, 200, JSON.stringify(m.body));
   const byKey = Object.fromEntries(m.body.data.features.map((f: { key: string; roles: object }) => [f.key, f.roles]));
-  assert.deepEqual(byKey.CANDIDATE_EMAILS, { HOD: true });
+  assert.equal(m.body.data.features.length, 21);
+  assert.deepEqual(byKey.CANDIDATE_EMAILS, { HOD: true, EVALUATOR: false });
   assert.deepEqual(byKey.SUBMISSIONS, { HOD: true, EVALUATOR: true });
-  assert.deepEqual(byKey.DASHBOARD, { EVALUATOR: true });
+  assert.deepEqual(byKey.DASHBOARD, { HOD: false, EVALUATOR: true });
+  assert.deepEqual(byKey.ADMIN_USERS, { HOD: false, EVALUATOR: false });
   assert.equal((await hod.get('/api/admin/feature-control')).status, 403);
   assert.equal((await hod.put('/api/admin/feature-control').send({ role: 'HOD', enabled: true })).status, 403);
   assert.equal((await set({ role: 'SUPER_ADMIN', enabled: false })).status, 400, 'Super Admin cannot be switched');
-  assert.equal((await set({ role: 'HOD', feature: 'DASHBOARD', enabled: true })).status, 400, 'not available for HOD');
   const me = await hod.get('/api/admin/auth/me');
-  assert.deepEqual(me.body.data.admin.features.sort(), ['CANDIDATES', 'CANDIDATE_EMAILS', 'FEEDBACK', 'LEADERBOARD', 'QUESTIONS', 'SUBMISSIONS']);
-  assert.equal((await sa.get('/api/admin/auth/me')).body.data.admin.features.length, 7);
+  assert.deepEqual(me.body.data.admin.features.sort(), [
+    'CANDIDATES', 'CANDIDATE_EMAILS', 'CANDIDATE_IMPORT', 'DECISIONS', 'FEEDBACK', 'JOB_PROFILES', 'LEADERBOARD', 'QUESTIONS', 'QUESTION_IMPORT', 'SUBMISSIONS',
+  ]);
+  assert.equal((await sa.get('/api/admin/auth/me')).body.data.admin.features.length, 21);
 });
 
 test('an HOD with "Send emails" reads templates and emails only their own department', async () => {
@@ -91,7 +100,7 @@ test('an HOD with "Send emails" reads templates and emails only their own depart
   assert.equal((await hod.get('/api/admin/emails')).status, 403, 'an HOD lists one candidate at a time');
   assert.equal((await hod.get('/api/admin/emails').query({ candidateId: ownCandidate })).status, 200);
   assert.equal((await hod.get('/api/admin/emails').query({ candidateId: otherCandidate })).status, 403);
-  assert.equal((await ev.get('/api/admin/email-templates')).status, 403, 'evaluators never email');
+  assert.equal((await ev.get('/api/admin/email-templates')).status, 403, 'evaluators do not email by default');
 });
 
 test('switching a feature off closes it for that role only, and is audited', async () => {
@@ -112,7 +121,47 @@ test('switching a feature off closes it for that role only, and is audited', asy
 
   assert.equal((await set({ role: 'EVALUATOR', enabled: true })).status, 200);
   assert.equal((await ev.get('/api/admin/dashboard')).status, 200);
-  assert.equal((await set({ role: 'HOD', enabled: true })).status, 200);
+  assert.equal((await ev.get('/api/admin/audit')).status, 200, 'All on gives every feature');
+  await restoreDefaults();
   assert.equal((await hod.get('/api/admin/candidates')).status, 200);
+  assert.equal((await ev.get('/api/admin/audit')).status, 403);
   assert.ok((await prisma.adminAuditLog.count({ where: { action: 'FEATURE_ACCESS_CHANGED' } })) >= 5);
+});
+
+test('any feature can be given to any role; Super-Admin-only areas follow their switch', async () => {
+  assert.equal((await ev.get('/api/admin/audit')).status, 403);
+  assert.equal((await ev.get('/api/admin/candidates')).status, 403);
+  assert.equal((await set({ role: 'EVALUATOR', feature: 'AUDIT_LOG', enabled: true })).status, 200);
+  assert.equal((await set({ role: 'EVALUATOR', feature: 'CANDIDATES', enabled: true })).status, 200);
+  assert.equal((await ev.get('/api/admin/audit')).status, 200);
+  assert.equal((await ev.get('/api/admin/candidates')).status, 200);
+  assert.equal((await hod.get('/api/admin/dashboard')).status, 403);
+  assert.equal((await set({ role: 'HOD', feature: 'DASHBOARD', enabled: true })).status, 200);
+  assert.equal((await hod.get('/api/admin/dashboard')).status, 200);
+  assert.equal((await hod.post('/api/admin/colleges').send({ name: 'Y College', shortCode: 'YC' })).status, 403);
+  assert.equal((await hod.post('/api/admin/questions/import/confirm').send({})).status, 400, 'question import is on for HODs by default');
+  assert.equal((await set({ role: 'HOD', feature: 'QUESTION_IMPORT', enabled: false })).status, 200);
+  assert.equal((await hod.post('/api/admin/questions/import/confirm').send({})).status, 403);
+  // Feature Control itself never moves.
+  assert.equal((await ev.get('/api/admin/feature-control')).status, 403);
+  await set({ role: 'EVALUATOR', feature: 'AUDIT_LOG', enabled: false });
+  await set({ role: 'EVALUATOR', feature: 'CANDIDATES', enabled: false });
+  await set({ role: 'HOD', feature: 'DASHBOARD', enabled: false });
+  await set({ role: 'HOD', feature: 'QUESTION_IMPORT', enabled: true });
+});
+
+test('"Admin users" never lets a role create, promote to or edit a Super Admin, or edit itself', async () => {
+  assert.equal((await set({ role: 'HOD', feature: 'ADMIN_USERS', enabled: true })).status, 200);
+  const base = { name: 'New Ev', email: 'new-ev@fc.test', mobile: '9876500009', password: 'new-ev-pass-1' };
+  assert.equal((await hod.post('/api/admin/users').send({ ...base, role: 'SUPER_ADMIN' })).status, 403);
+  const made = await hod.post('/api/admin/users').send({ ...base, role: 'EVALUATOR' });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.equal((await hod.patch(`/api/admin/users/${made.body.data.id}`).send({ role: 'SUPER_ADMIN' })).status, 403);
+  const saRow = await prisma.adminUser.findUniqueOrThrow({ where: { email: SA.email } });
+  const hodRow = await prisma.adminUser.findUniqueOrThrow({ where: { email: HOD.email } });
+  assert.equal((await hod.patch(`/api/admin/users/${saRow.id}`).send({ name: 'Renamed' })).status, 403);
+  assert.equal((await hod.patch(`/api/admin/users/${hodRow.id}`).send({ name: 'Me' })).status, 403);
+  assert.equal((await hod.patch(`/api/admin/users/${made.body.data.id}`).send({ name: 'Renamed Ev' })).status, 200);
+  await set({ role: 'HOD', feature: 'ADMIN_USERS', enabled: false });
+  assert.equal((await hod.get('/api/admin/users')).status, 403);
 });
