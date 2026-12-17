@@ -3,8 +3,8 @@
 // HODs (own department only, blind like Evaluators) and Super Admins mark; only
 // a Super Admin reopens a submitted evaluation.
 
+import { requireFeature } from '../featureControl/featureControl.js';
 import { Router } from 'express';
-import { authorize } from '../../shared/middleware/authorize.js';
 import { validate } from '../../shared/middleware/validate.js';
 import { ownDepartment, param } from '../../shared/middleware/departmentScope.js';
 import { createEvaluationController } from './evaluation.controller.js';
@@ -16,13 +16,13 @@ export function createEvaluationRouter(service: EvaluationService): Router {
   const r = Router();
   const own = ownDepartment('attempt', param('attemptId'));
   const params = [validate({ params: AttemptIdParamsSchema }), own];
-  r.use(authorize('SUPER_ADMIN', 'EVALUATOR', 'HOD'));
+  r.use(requireFeature('SUBMISSIONS'));
   r.get('/', validate({ query: SubmissionListQuerySchema }), c.list);
-  r.post('/ai/accept', authorize('SUPER_ADMIN'), validate({ body: AiAcceptSchema }), c.acceptAi);
+  r.post('/ai/accept', requireFeature('AI_MARKING'), validate({ body: AiAcceptSchema }), c.acceptAi);
   r.get('/:attemptId', params, c.marking);
   r.post('/:attemptId/lock', params, c.lock);
   r.delete('/:attemptId/lock', params, c.unlock);
   r.put('/:attemptId/evaluation', validate({ params: AttemptIdParamsSchema, body: EvaluationSaveSchema }), own, c.save);
-  r.post('/:attemptId/reopen', authorize('SUPER_ADMIN'), validate({ params: AttemptIdParamsSchema, body: ReopenSchema }), c.reopen);
+  r.post('/:attemptId/reopen', requireFeature('REOPEN_MARKING'), validate({ params: AttemptIdParamsSchema, body: ReopenSchema }), c.reopen);
   return r;
 }

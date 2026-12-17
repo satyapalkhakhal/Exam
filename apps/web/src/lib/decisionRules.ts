@@ -8,10 +8,11 @@ import { AdminRole, type CandidateResult } from '@exam/shared';
 
 export type DecisionAccess = 'DECIDE' | 'READ_ONLY';
 
-export function decisionAccess(role: AdminRole | undefined, hasDepartment: boolean): DecisionAccess {
+/** `canDecide`: the role has Feature Control's "Shortlist / reject" (Super Admin: always). */
+export function decisionAccess(role: AdminRole | undefined, hasDepartment: boolean, canDecide = role === AdminRole.SUPER_ADMIN || role === AdminRole.HOD): DecisionAccess {
+  if (!role || !canDecide) return 'READ_ONLY';
   if (role === AdminRole.HOD) return 'DECIDE';
-  if (role === AdminRole.SUPER_ADMIN && !hasDepartment) return 'DECIDE';
-  return 'READ_ONLY';
+  return hasDepartment ? 'READ_ONLY' : 'DECIDE';
 }
 
 /** Verb for the action button / dialog title, and the past participle for the summary. */

@@ -6,6 +6,7 @@
 // A question is Written (marked by an evaluator) or Multiple choice: 4 options A–D,
 // one correct, auto-marked (spec 2026-11-10 MCQ questions). The type is fixed once created.
 
+import { useHasFeature } from '@/lib/useHasFeature';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -230,6 +231,8 @@ function SortableRow({ q, index, locked, onEdit, onToggle }: { q: Question; inde
 }
 
 export default function Questions() {
+  const canEdit = useHasFeature('QUESTIONS');
+  const canImport = useHasFeature('QUESTION_IMPORT');
   const roles = useRoles();
   const options = questionRoundOptions(roles.data ?? []);
   const [roundId, setRoundId] = useState('');
@@ -270,9 +273,9 @@ export default function Questions() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold text-foreground">Questions</h1>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={!effectiveRoundId || locked} onClick={() => setCopying(true)}>Copy from another round…</Button>
-          <Button variant="outline" disabled={!effectiveRoundId || locked} onClick={() => setImporting(true)} title="Word or PDF question paper, or a CSV/XLSX sheet">Import questions</Button>
-          <Button disabled={!effectiveRoundId || locked} onClick={() => setDialog({ editing: null })}>Add question</Button>
+          {canEdit && <Button variant="outline" disabled={!effectiveRoundId || locked} onClick={() => setCopying(true)}>Copy from another round…</Button>}
+          {canImport && <Button variant="outline" disabled={!effectiveRoundId || locked} onClick={() => setImporting(true)} title="Word or PDF question paper, or a CSV/XLSX sheet">Import questions</Button>}
+          {canEdit && <Button disabled={!effectiveRoundId || locked} onClick={() => setDialog({ editing: null })}>Add question</Button>}
         </div>
       </div>
 

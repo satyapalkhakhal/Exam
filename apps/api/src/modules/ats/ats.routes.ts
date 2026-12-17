@@ -2,10 +2,10 @@
 // GET  /api/admin/candidates/:id/ats  ATS report (Super Admin, or the HOD of the candidate's department)
 // POST /api/admin/roles/jd-file       JD file (PDF/DOCX, multipart "file") -> text for the job profile form
 
+import { requireFeature } from '../featureControl/featureControl.js';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { ok } from '../../shared/http.js';
 import { unauthorized } from '../../shared/errors.js';
-import { authorize } from '../../shared/middleware/authorize.js';
 import { ownDepartment, param } from '../../shared/middleware/departmentScope.js';
 import { adminUploadLimiter } from '../../shared/middleware/rateLimit.js';
 import { validate } from '../../shared/middleware/validate.js';
@@ -24,14 +24,15 @@ const wrap = (fn: Handler) => (req: Request, res: Response, next: NextFunction) 
 /** Mounted under /admin/candidates behind authenticateAdmin. */
 export function createAtsCandidateRouter(service: AtsService, screening: AtsScreening): Router {
   const r = Router();
-  const access = [authorize('SUPER_ADMIN', 'HOD'), validate({ params: IdParamsSchema }), ownDepartment('candidate', param('id'))];
+  const scoped = [validate({ params: IdParamsSchema }), ownDepartment('candidate', param('id'))];
   const idOf = (req: Request) => (req.params as { id: string }).id;
   // The stored screening result (no resume is read, nothing audited).
-  r.get('/:id/ats-gate', ...access, wrap(async (req, res) => ok(res, await screening.gateFor(idOf(req)))));
+  r.get('/:id/ats-gate', requireFeature('CANDIDATES', 'DECISIONS'), ...scoped, wrap(async (req, res) => ok(res, await screening.gateFor(idOf(req)))));
   // HR lets a rejected (or unscreenable) new candidate see and take the exam.
   r.post(
     '/:id/ats-override',
-    ...access,
+    requireFeature('DECISIONS'),
+    ...scoped,
     validate({ body: OverrideSchema }),
     wrap(async (req, res) => {
       if (!req.admin) throw unauthorized();
@@ -40,7 +41,7 @@ export function createAtsCandidateRouter(service: AtsService, screening: AtsScre
   );
   r.get(
     '/:id/ats',
-    authorize('SUPER_ADMIN', 'HOD'),
+    requireFeature('CANDIDATES'),
     validate({ params: IdParamsSchema }),
     ownDepartment('candidate', param('id')),
     wrap(async (req, res) => {
@@ -54,6 +55,6 @@ export function createAtsCandidateRouter(service: AtsService, screening: AtsScre
 /** Mounted under /admin/roles behind authenticateAdmin. */
 export function createJdFileRouter(service: AtsService): Router {
   const r = Router();
-  r.post('/jd-file', authorize('SUPER_ADMIN', 'HOD'), adminUploadLimiter, wrap(async (req, res) => ok(res, await service.jdFromFile(req))));
+  r.post('/jd-file', requireFeature('JOB_PROFILES'), adminUploadLimiter, wrap(async (req, res) => ok(res, await service.jdFromFile(req))));
   return r;
 }

@@ -2,9 +2,9 @@
 // PUT /api/candidate/resume (signed-in candidate, multipart field "file") and
 // GET /api/admin/candidates/:id/resume (Super Admin only, like all candidate PII).
 
+import { requireFeature } from '../featureControl/featureControl.js';
 import { Router } from 'express';
 import { authenticateCandidate, type CandidateReadinessCheck } from '../../shared/middleware/authenticateCandidate.js';
-import { authorize } from '../../shared/middleware/authorize.js';
 import { ownDepartment, param } from '../../shared/middleware/departmentScope.js';
 import { candidateResumeLimiter } from '../../shared/middleware/rateLimit.js';
 import { validate } from '../../shared/middleware/validate.js';
@@ -28,6 +28,6 @@ export function createCandidateResumeRouter(
 export function createAdminResumeRouter(service: ResumesService): Router {
   const c = createResumesController(service);
   const r = Router();
-  r.get('/:id/resume', authorize('SUPER_ADMIN', 'HOD'), validate({ params: IdParamsSchema }), ownDepartment('candidate', param('id')), c.download);
+  r.get('/:id/resume', requireFeature('CANDIDATES'), validate({ params: IdParamsSchema }), ownDepartment('candidate', param('id')), c.download);
   return r;
 }

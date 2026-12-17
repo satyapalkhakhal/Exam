@@ -1,10 +1,11 @@
 // modules/emails/emails.routes.ts
-// router.ts mounts both routers behind authenticateAdmin, authorize('SUPER_ADMIN',
-// 'HOD') and the "Send emails" feature switch, at /admin/email-templates and
-// /admin/emails (not at /admin, which would gate the evaluator routes mounted after
-// it). An HOD reads and previews templates and emails their own department's
-// candidates; editing templates and test sends stay Super Admin only.
+// router.ts mounts both routers behind authenticateAdmin and Feature Control, at
+// /admin/email-templates ("Send emails" or "Email templates") and /admin/emails
+// ("Send emails"). Editing, resetting and test-sending templates need "Email
+// templates". An HOD emails only their own department's candidates and lists one
+// own-department candidate's email history at a time.
 
+import { requireFeature } from '../featureControl/featureControl.js';
 import { Router } from 'express';
 import { uploadEmailAttachment } from '../../shared/middleware/upload.js';
 import type { NextFunction, Request, Response } from 'express';
@@ -27,7 +28,7 @@ export function createEmailTemplatesRouter(service: EmailsService): Router {
   const params = EmailTemplateKeyParamsSchema;
   const r = Router();
   r.get('/', c.listTemplates);
-  const superAdmin = authorize('SUPER_ADMIN');
+  const superAdmin = requireFeature('EMAIL_TEMPLATES');
   r.put('/:key', superAdmin, validate({ params, body: EmailTemplateUpdateSchema }), c.saveTemplate);
   r.post('/:key/reset', superAdmin, validate({ params }), c.resetTemplate);
   r.post('/:key/preview', validate({ params, body: EmailPreviewSchema }), c.preview);

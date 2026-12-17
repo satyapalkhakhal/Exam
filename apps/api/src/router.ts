@@ -44,29 +44,29 @@ const superAdminOnly = [authenticateAdmin, authorize('SUPER_ADMIN')];
 export const router = Router();
 
 router.use('/admin/auth', createAdminAuthRouter(adminAuthService));
-router.use('/admin/users', ...superAdminOnly, createAdminUsersRouter(adminUsersService));
-router.use('/admin/audit', ...superAdminOnly, createAuditRouter(audit));
-router.use('/admin/integrations', ...superAdminOnly, createIntegrationsRouter(integrationsService));
-router.use('/admin/ai-evaluations', ...superAdminOnly, createAiEvaluationRouter(aiEvaluation));
+router.use('/admin/users', authenticateAdmin, requireFeature('ADMIN_USERS'), createAdminUsersRouter(adminUsersService));
+router.use('/admin/audit', authenticateAdmin, requireFeature('AUDIT_LOG'), createAuditRouter(audit));
+router.use('/admin/integrations', authenticateAdmin, requireFeature('INTEGRATIONS'), createIntegrationsRouter(integrationsService));
+router.use('/admin/ai-evaluations', authenticateAdmin, requireFeature('AI_MARKING'), createAiEvaluationRouter(aiEvaluation));
+// Feature Control is Super Admin only and never one of its own switches.
 router.use('/admin/feature-control', ...superAdminOnly, createFeatureControlRouter());
-// Super Admin, and HODs while Feature Control gives them "Send emails" (own department;
-// templates read-only). Per-route roles inside.
-const emailSenders = [authenticateAdmin, authorize('SUPER_ADMIN', 'HOD'), requireFeature('CANDIDATE_EMAILS')];
-router.use('/admin/email-templates', ...emailSenders, createEmailTemplatesRouter(emails));
-router.use('/admin/emails', ...emailSenders, createEmailsRouter(emails));
+// Templates: read and preview with "Send emails" or "Email templates"; editing needs
+// "Email templates" (per route inside). Sending: "Send emails" (HOD: own department).
+router.use('/admin/email-templates', authenticateAdmin, requireFeature('CANDIDATE_EMAILS', 'EMAIL_TEMPLATES'), createEmailTemplatesRouter(emails));
+router.use('/admin/emails', authenticateAdmin, requireFeature('CANDIDATE_EMAILS'), createEmailsRouter(emails));
 router.use('/admin/departments', authenticateAdmin, createDepartmentsRouter(departments));
 // Per-route roles inside: Super Admin and HOD (own department only).
-router.use('/admin/feedback', authenticateAdmin, requireFeature('FEEDBACK'), createFeedbackRouter(feedback));
+router.use('/admin/feedback', authenticateAdmin, createFeedbackRouter(feedback));
 router.use('/admin/roles', authenticateAdmin, createJdFileRouter(ats));
 router.use('/admin/roles', authenticateAdmin, createJobRolesRouter(jobRoles));
-router.use('/admin/rounds', authenticateAdmin, requireFeature('QUESTIONS'), createRoundQuestionsRouter(questions));
-router.use('/admin/questions', authenticateAdmin, requireFeature('QUESTIONS'), createQuestionsRouter(questions));
+router.use('/admin/rounds', authenticateAdmin, createRoundQuestionsRouter(questions));
+router.use('/admin/questions', authenticateAdmin, createQuestionsRouter(questions));
 // Per-route Super Admin guard inside: /admin/candidates/:id/decision (results router) is also open to HODs.
-router.use('/admin/candidates', authenticateAdmin, requireFeature('CANDIDATES'), createCandidatesRouter(candidates));
-router.use('/admin/candidates', authenticateAdmin, requireFeature('CANDIDATES'), createAdminResumeRouter(resumes));
-router.use('/admin/candidates', authenticateAdmin, requireFeature('CANDIDATES'), createAtsCandidateRouter(ats, atsScreening));
-router.use('/admin/candidates', authenticateAdmin, requireFeature('CANDIDATES'), createAdminProjectRouter(projects));
-router.use('/admin/submissions', authenticateAdmin, requireFeature('SUBMISSIONS'), createEvaluationRouter(evaluation));
+router.use('/admin/candidates', authenticateAdmin, createCandidatesRouter(candidates));
+router.use('/admin/candidates', authenticateAdmin, createAdminResumeRouter(resumes));
+router.use('/admin/candidates', authenticateAdmin, createAtsCandidateRouter(ats, atsScreening));
+router.use('/admin/candidates', authenticateAdmin, createAdminProjectRouter(projects));
+router.use('/admin/submissions', authenticateAdmin, createEvaluationRouter(evaluation));
 // Last /admin mount: dashboard, leaderboard, decisions, exports (per-route roles).
 router.use('/admin', authenticateAdmin, createDrivesRouter(drives));
 router.use('/admin', authenticateAdmin, createResultsRouter(results));

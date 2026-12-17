@@ -6,8 +6,8 @@
 // ownDepartment. The guard is per route, not router-wide, so requests for the
 // decision routes that share this prefix (results router) pass through untouched.
 
+import { requireFeature } from '../featureControl/featureControl.js';
 import { Router } from 'express';
-import { authorize } from '../../shared/middleware/authorize.js';
 import { adminUploadLimiter } from '../../shared/middleware/rateLimit.js';
 import { uploadSpreadsheet } from '../../shared/middleware/upload.js';
 import { validate } from '../../shared/middleware/validate.js';
@@ -31,17 +31,18 @@ import {
 export function createCandidatesRouter(service: CandidatesService): Router {
   const c = createCandidatesController(service);
   const r = Router();
-  const sa = authorize('SUPER_ADMIN', 'HOD');
+  const sa = requireFeature('CANDIDATES');
+  const add = requireFeature('CANDIDATE_IMPORT');
   const own = ownDepartment('candidate', param('id'));
   const ownDrive = ownDepartment('drive', bodyField('driveId'));
   r.get('/', sa, validate({ query: CandidateListQuerySchema }), c.list);
-  r.post('/', sa, validate({ body: CandidateCreateSchema }), ownDrive, c.create);
-  r.get('/template.csv', sa, c.template);
+  r.post('/', add, validate({ body: CandidateCreateSchema }), ownDrive, c.create);
+  r.get('/template.csv', add, c.template);
   r.get('/ids', sa, validate({ query: CandidateListQuerySchema }), c.matchingIds);
   r.get('/export.xlsx', sa, validate({ query: CandidateListQuerySchema }), c.exportList);
-  r.post('/import/preview', sa, adminUploadLimiter, uploadSpreadsheet('file'), validate({ body: CandidateImportPreviewBodySchema }), ownDrive, c.preview);
+  r.post('/import/preview', add, adminUploadLimiter, uploadSpreadsheet('file'), validate({ body: CandidateImportPreviewBodySchema }), ownDrive, c.preview);
   // The preview is bound to the admin who made it, so its drive was checked there.
-  r.post('/import/confirm', sa, validate({ body: ImportConfirmSchema }), c.confirm);
+  r.post('/import/confirm', add, validate({ body: ImportConfirmSchema }), c.confirm);
   r.get('/:id', sa, validate({ params: IdParamsSchema, query: CandidateDetailQuerySchema }), own, c.detail);
   r.get('/:id/contact', sa, validate({ params: IdParamsSchema }), own, c.contact);
   r.patch('/:id', sa, validate({ params: IdParamsSchema, body: CandidateUpdateSchema }), own, ownDrive, c.update);

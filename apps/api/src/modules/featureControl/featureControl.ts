@@ -1,15 +1,16 @@
 // modules/featureControl/featureControl.ts
 // Feature Control: the per-role feature switches Super Admin sets on its page,
 // stored in system_configs under 'access.features' (cached 60 s per process, so
-// a change reaches other API processes within a minute). requireFeature gates a
-// route; Super Admin always passes. A denial is a 403, audited like authorize().
+// a change reaches other API processes within a minute). requireFeature is the
+// access check for every admin feature route: Super Admin always passes, HOD and
+// Evaluator pass while their role has the feature on. Department scoping
+// (ownDepartment) still follows it for HODs. A denial is a 403, audited.
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import {
   FEATURES,
   FeatureSwitchSchema,
   CONTROLLED_ROLES,
-  type ControlledRole,
   featuresFor,
   resolveFeatures,
   type FeatureControlDto,
@@ -21,7 +22,7 @@ import { logger } from '../../infrastructure/logger/logger.js';
 import { prisma } from '../../infrastructure/db/prisma.js';
 import { audit } from '../audit/index.js';
 import { getConfig, setConfig } from '../systemConfig/index.js';
-import { badRequest, forbidden, unauthorized } from '../../shared/errors.js';
+import { forbidden, unauthorized } from '../../shared/errors.js';
 import { ok } from '../../shared/http.js';
 import { validate } from '../../shared/middleware/validate.js';
 
@@ -33,15 +34,16 @@ export async function featuresForRole(role: string): Promise<FeatureKey[]> {
   return featuresFor(role, await stored());
 }
 
-/**
- * True unless the role is one Feature Control switches for this feature and the
- * switch is off. Roles a feature cannot be given are left to the route's
- * authorize() check, so a gate never opens a route to a new role by itself.
- */
+/** Super Admin: always. HOD / Evaluator: while the switch is on. Any other role: never. */
 export async function hasFeature(role: string, feature: FeatureKey): Promise<boolean> {
-  const def = FEATURES.find((f) => f.key === feature)!;
-  if (def.defaults[role as ControlledRole] === undefined) return true;
+  if (role === 'SUPER_ADMIN') return true;
+  if (!(CONTROLLED_ROLES as readonly string[]).includes(role)) return false;
   return (await featuresForRole(role)).includes(feature);
+}
+
+async function hasAny(role: string, features: readonly FeatureKey[]): Promise<boolean> {
+  for (const f of features) if (await hasFeature(role, f)) return true;
+  return false;
 }
 
 async function matrix(): Promise<FeatureControlDto> {
@@ -52,16 +54,15 @@ async function matrix(): Promise<FeatureControlDto> {
       key: f.key,
       label: f.label,
       description: f.description,
-      roles: Object.fromEntries(CONTROLLED_ROLES.filter((r) => f.defaults[r] !== undefined).map((r) => [r, now[r][f.key]])),
+      sensitive: f.sensitive ?? false,
+      roles: { HOD: now.HOD[f.key], EVALUATOR: now.EVALUATOR[f.key] },
     })),
     updatedAt: row?.updatedAt.toISOString() ?? null,
   };
 }
 
 async function setSwitch(input: FeatureSwitchInput, actor: { id: string; ip: string | null }): Promise<FeatureControlDto> {
-  const keys = input.feature ? [input.feature] : FEATURES.map((f) => f.key);
-  const supported = keys.filter((k) => FEATURES.find((f) => f.key === k)!.defaults[input.role] !== undefined);
-  if (supported.length === 0) throw badRequest('This feature cannot be given to this role.');
+  const supported = input.feature ? [input.feature] : FEATURES.map((f) => f.key);
   const current = resolveFeatures(await stored());
   const next: FeatureMatrix = { HOD: { ...current.HOD }, EVALUATOR: { ...current.EVALUATOR } };
   for (const k of supported) next[input.role][k] = input.enabled;
@@ -77,12 +78,12 @@ async function setSwitch(input: FeatureSwitchInput, actor: { id: string; ip: str
   return matrix();
 }
 
-/** Route gate: the signed-in admin's role must have the feature switched on. Follows authenticateAdmin. */
-export function requireFeature(feature: FeatureKey) {
+/** Route gate: the signed-in admin's role must have one of these features on. Follows authenticateAdmin. */
+export function requireFeature(...features: FeatureKey[]) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     const admin = req.admin;
     if (!admin) return next(unauthorized());
-    hasFeature(admin.role, feature)
+    hasAny(admin.role, features)
       .then(async (allowed) => {
         if (allowed) return next();
         await audit
@@ -91,7 +92,7 @@ export function requireFeature(feature: FeatureKey) {
             action: 'PERMISSION_DENIED',
             entity: 'route',
             entityId: `${req.method} ${req.baseUrl}${req.path}`,
-            metadata: { role: admin.role, feature },
+            metadata: { role: admin.role, features },
             ip: req.ip ?? null,
           })
           .catch((err: unknown) => logger.error('audit write failed', { requestId: req.id, message: err instanceof Error ? err.message : 'unknown' }));

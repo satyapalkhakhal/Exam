@@ -1,6 +1,6 @@
 // modules/audit/audit.routes.ts
 // GET /api/admin/audit (list with filters). Mounted in router.ts behind
-// authenticateAdmin + authorize('SUPER_ADMIN'), so this file holds no auth.
+// authenticateAdmin + the "Audit log" feature switch, so this file holds no auth.
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { AuditListQuerySchema, type AuditListQuery } from '@exam/shared';
