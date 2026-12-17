@@ -40,9 +40,16 @@ export interface AtsParsedResumeDto {
   sections: AtsResumeSectionDto[];
 }
 
+/** SHORTLIST: score at or above the job profile's cut-off; REJECT: below it. */
+export type AtsVerdict = 'SHORTLIST' | 'REJECT';
+
 export interface AtsReportDto {
   status: AtsStatus;
   jobRole: { id: string; name: string };
+  /** The job profile's cut-off score (0–100). */
+  passScore: number;
+  /** null unless status is OK. */
+  verdict: AtsVerdict | null;
   resumeFileName: string | null;
   /** 0–100; null unless status is OK. */
   score: number | null;
@@ -52,4 +59,27 @@ export interface AtsReportDto {
   parsed: AtsParsedResumeDto | null;
   /** When this report was computed (ISO). */
   generatedAt: string;
+}
+
+/** The stored screening result of one application (new applications only). OVERRIDE = HR let them through. */
+export type AtsGateVerdict = 'SHORTLIST' | 'REJECT' | 'OVERRIDE';
+
+/** Admin view of an application's ATS gate. */
+export interface AtsGateDto {
+  /** false = added before screening existed (or a Round 2 entry): never gated. */
+  required: boolean;
+  /** null = not screened yet (no readable resume). */
+  verdict: AtsGateVerdict | null;
+  score: number | null;
+  checkedAt: string | null;
+}
+
+/** Candidate dashboard: why some exams are not listed yet. */
+export interface CandidateScreeningDto {
+  /** A new application is waiting for the resume. */
+  resumeRequired: boolean;
+  /** The resume could not be read (old .doc or a scanned image): upload a PDF or Word (.docx) file. */
+  resumeUnreadable: boolean;
+  /** Applications whose resume did not pass ATS screening (final). */
+  rejected: { applicationId: string; jobRole: { id: string; name: string } }[];
 }

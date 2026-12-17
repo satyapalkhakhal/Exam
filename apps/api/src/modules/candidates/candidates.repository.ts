@@ -258,6 +258,8 @@ export const candidatesRepository: CandidatesRepository = {
               majorCpi: r.majorCpi,
               discipline: r.discipline,
               programme: r.programme,
+              // Added from now on: the exam stays hidden until the resume passes ATS.
+              atsRequired: true,
               extra: r.extra as Prisma.InputJsonValue,
               jobRoleId: input.jobRoleId,
               driveId: input.driveId,
@@ -453,6 +455,8 @@ export const candidatesRepository: CandidatesRepository = {
             majorCpi: data.majorCpi ?? null,
             discipline: data.discipline ?? null,
             programme: data.programme ?? null,
+            // Added from now on: the exam stays hidden until the resume passes ATS.
+            atsRequired: true,
             source: data.source,
             // Campus entries carry no referrer / profile link.
             sourceDetail: data.source === 'CAMPUS' ? null : (data.sourceDetail ?? null),

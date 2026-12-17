@@ -20,7 +20,7 @@ import { scoreResume } from './ats.scorer.js';
 export const JD_MAX_BYTES = 5 * 1024 * 1024;
 
 export interface AtsSource {
-  jobRole: { id: string; name: string; description: string };
+  jobRole: { id: string; name: string; description: string; atsPassScore: number };
   accountId: string;
   resume: { key: string; fileName: string; mimeType: string; text: string | null } | null;
 }
@@ -62,6 +62,8 @@ export function createAtsService(deps: AtsDeps) {
     if (!src) throw notFound('Candidate not found');
     const base = {
       jobRole: { id: src.jobRole.id, name: src.jobRole.name },
+      passScore: src.jobRole.atsPassScore,
+      verdict: null,
       resumeFileName: src.resume?.fileName ?? null,
       score: null,
       breakdown: null,
@@ -94,6 +96,7 @@ export function createAtsService(deps: AtsDeps) {
       status: 'OK',
       ...base,
       score: s.score,
+      verdict: s.score >= src.jobRole.atsPassScore ? 'SHORTLIST' : 'REJECT',
       breakdown: {
         keywordScore: s.keywordScore,
         titleMatched: s.titleMatched,

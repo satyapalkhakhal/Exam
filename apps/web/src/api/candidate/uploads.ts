@@ -59,12 +59,15 @@ export async function uploadFile<T>(path: string, file: Blob, fileName: string, 
 // ---- resume -----------------------------------------------------------------------
 
 export function useUploadResume() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ file, onProgress }: { file: File; onProgress?: (loaded: number, total: number) => void }) =>
       uploadFile<ResumeInfoDto>('/resume', file, file.name, onProgress),
     onSuccess: (resume) => {
       const { candidate, setCandidate } = useCandidateAuth.getState();
       if (candidate) setCandidate({ ...candidate, resume });
+      // New applications are screened on upload: their exams (or a rejection) appear now.
+      void qc.invalidateQueries({ queryKey: examsKey });
     },
   });
 }

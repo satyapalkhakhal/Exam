@@ -118,6 +118,7 @@ test('a job profile needs a job description; it can be read from a DOCX upload',
   const made = await sa.post('/api/admin/roles').send({ name: 'Data Analyst', description: `We hire analysts.\n${file.body.data.text}`, type: 'PLACEMENT' });
   assert.equal(made.status, 201, JSON.stringify(made.body));
   assert.match(made.body.data.description, /Power BI/);
+  assert.equal(made.body.data.atsPassScore, 50, 'default cut-off');
   assert.equal((await sa.patch(`/api/admin/roles/${made.body.data.id}`).send({ description: '' })).status, 400);
 });
 
@@ -145,6 +146,17 @@ test('ATS report: statuses, then a verbatim score with quoted evidence (cached, 
   const acc = await prisma.candidate.findUniqueOrThrow({ where: { id: cand }, select: { account: { select: { resumeText: true } } } });
   assert.match(acc.account.resumeText ?? '', /Backend Engineer at Acme/);
   assert.ok((await prisma.adminAuditLog.count({ where: { action: 'RESUME_ATS_VIEWED', entityId: cand } })) >= 1);
+
+  assert.equal(r.passScore, 50);
+  assert.equal(r.verdict, r.score >= 50 ? 'SHORTLIST' : 'REJECT');
+
+  // The verdict follows the job profile's cut-off.
+  assert.equal((await sa.patch(`/api/admin/roles/${roleId}`).send({ atsPassScore: 101 })).status, 400);
+  assert.equal((await sa.patch(`/api/admin/roles/${roleId}`).send({ atsPassScore: r.score + 1 })).status, 200);
+  const rejected = (await sa.get(url)).body.data;
+  assert.deepEqual([rejected.verdict, rejected.passScore], ['REJECT', r.score + 1]);
+  assert.equal((await sa.patch(`/api/admin/roles/${roleId}`).send({ atsPassScore: r.score })).status, 200);
+  assert.equal((await sa.get(url)).body.data.verdict, 'SHORTLIST');
 
   await giveResume(Buffer.from('\xd0\xcf\x11\xe0'), 'application/msword', 'cv.doc');
   assert.equal((await sa.get(url)).body.data.status, 'UNSUPPORTED_FORMAT');

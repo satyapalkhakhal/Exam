@@ -18,8 +18,8 @@ export function useRoles() {
 
 /** POST a new job profile (name required, Round 1 is created with it), or PATCH an existing one. */
 export type SaveRole =
-  | { id?: undefined; name: string; description: string; type: JobProfileType; refApplicantCount?: number; departmentId?: string }
-  | { id: string; name?: string; description?: string; type?: JobProfileType; refApplicantCount?: number; active?: boolean; departmentId?: string | null };
+  | { id?: undefined; name: string; description: string; atsPassScore?: number; type: JobProfileType; refApplicantCount?: number; departmentId?: string }
+  | { id: string; name?: string; description?: string; atsPassScore?: number; type?: JobProfileType; refApplicantCount?: number; active?: boolean; departmentId?: string | null };
 
 export function useSaveRole() {
   const qc = useQueryClient();
