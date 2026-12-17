@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router';
 import {
   LayoutDashboard, Users, FileQuestion, Settings, ClipboardCheck, Trophy, Mail, UserCog, Plug, ScrollText, LogOut, Menu, X,
+  SlidersHorizontal,
   type LucideIcon,
   School, Building2,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ const ICONS: Record<string, LucideIcon> = {
   '/admin/users': UserCog,
   '/admin/integrations': Plug,
   '/admin/audit': ScrollText,
+  '/admin/feature-control': SlidersHorizontal,
 };
 
 export function AdminLayout() {
@@ -36,7 +38,7 @@ export function AdminLayout() {
   const clear = useAdminAuth((s) => s.clear);
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const items = admin ? navFor(admin.role) : [];
+  const items = admin ? navFor(admin.role, admin.features) : [];
 
   const signOut = async () => {
     try {

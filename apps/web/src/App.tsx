@@ -25,6 +25,8 @@ const Dashboard = lazy(() => import('@/pages/admin/Dashboard'));
 const AdminUsers = lazy(() => import('@/pages/admin/AdminUsers'));
 const Integrations = lazy(() => import('@/pages/admin/Integrations'));
 const AuditLog = lazy(() => import('@/pages/admin/AuditLog'));
+const FeatureControl = lazy(() => import('@/pages/admin/FeatureControl'));
+const NoAccess = lazy(() => import('@/pages/admin/NoAccess'));
 const Roles = lazy(() => import('@/pages/admin/Roles'));
 const Departments = lazy(() => import('@/pages/admin/Departments'));
 const Colleges = lazy(() => import('@/pages/admin/Colleges'));
@@ -66,18 +68,27 @@ export function App() {
         <Route path="/admin/reset-password" element={<ResetPassword />} />
         <Route element={<AdminRoute />}>
           <Route element={<AdminLayout />}>
-            <Route element={<AdminRoute roles={DASH} />}>
+            <Route path="/admin/no-access" element={<NoAccess />} />
+            <Route element={<AdminRoute roles={DASH} feature="DASHBOARD" />}>
               <Route path="/admin" element={<Dashboard />} />
             </Route>
-            <Route element={<AdminRoute roles={MARKERS} />}>
+            <Route element={<AdminRoute roles={MARKERS} feature="SUBMISSIONS" />}>
               <Route path="/admin/submissions" element={<Submissions />} />
               <Route path="/admin/submissions/:attemptId" element={<Marking />} />
             </Route>
             <Route element={<AdminRoute roles={SA_HOD} />}>
-              <Route path="/admin/questions" element={<Questions />} />
               <Route path="/admin/settings" element={<Roles />} />
+            </Route>
+            <Route element={<AdminRoute roles={SA_HOD} feature="QUESTIONS" />}>
+              <Route path="/admin/questions" element={<Questions />} />
+            </Route>
+            <Route element={<AdminRoute roles={SA_HOD} feature="LEADERBOARD" />}>
               <Route path="/admin/leaderboard" element={<Leaderboard />} />
+            </Route>
+            <Route element={<AdminRoute roles={SA_HOD} feature="FEEDBACK" />}>
               <Route path="/admin/feedback" element={<Feedback />} />
+            </Route>
+            <Route element={<AdminRoute roles={SA_HOD} feature="CANDIDATES" />}>
               {/* HOD: own department's candidates only (the API scopes every call). */}
               <Route path="/admin/candidates" element={<Candidates />} />
               <Route path="/admin/candidates/:id" element={<CandidateDetail />} />
@@ -91,6 +102,7 @@ export function App() {
               <Route path="/admin/users" element={<AdminUsers />} />
               <Route path="/admin/integrations" element={<Integrations />} />
               <Route path="/admin/audit" element={<AuditLog />} />
+              <Route path="/admin/feature-control" element={<FeatureControl />} />
             </Route>
           </Route>
         </Route>

@@ -45,7 +45,7 @@ export default function Login() {
 
   const { register, handleSubmit, formState: { errors } } = useForm<Values>({ resolver: zodResolver(schema) });
 
-  if (admin) return <Navigate to={adminHome(admin.role)} replace />;
+  if (admin) return <Navigate to={adminHome(admin.role, admin.features)} replace />;
 
   const submitCreds = (values: Values) =>
     login.mutate(values, {
@@ -64,7 +64,7 @@ export default function Login() {
       {
         onSuccess: ({ admin: a }) => {
           setAdmin(a);
-          navigate(adminHome(a.role), { replace: true });
+          navigate(adminHome(a.role, a.features), { replace: true });
         },
         onError: (e) => setOtpError(loginErrorMessage(e)),
       },

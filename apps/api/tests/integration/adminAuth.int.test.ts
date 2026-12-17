@@ -2,6 +2,7 @@
 // against the exam_test database and Redis db 15, with the static OTP (no
 // messaging channel is configured in exam_test).
 
+import { FEATURE_KEYS } from '@exam/shared';
 import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import bcrypt from 'bcrypt';
@@ -66,7 +67,7 @@ const cookieHeader = (res: request.Response): string[] => {
 
 test('login -> verify 123456 -> /me is 200; cookies are httpOnly, SameSite=Strict, path /api/admin', async () => {
   const { agent, verify } = await signIn(SA);
-  assert.deepEqual(verify.body.data, { admin: { id: superId, name: 'Int Super', email: SA.email, role: 'SUPER_ADMIN', department: null, canAddDrives: false } });
+  assert.deepEqual(verify.body.data, { admin: { id: superId, name: 'Int Super', email: SA.email, role: 'SUPER_ADMIN', department: null, canAddDrives: false, features: [...FEATURE_KEYS] } });
   const cookies = cookieHeader(verify);
   for (const name of ['exam_admin_at', 'exam_admin_rt']) {
     const c = cookies.find((x) => x.startsWith(`${name}=`));
@@ -77,7 +78,7 @@ test('login -> verify 123456 -> /me is 200; cookies are httpOnly, SameSite=Stric
   }
   const me = await agent.get('/api/admin/auth/me');
   assert.equal(me.status, 200);
-  assert.deepEqual(me.body.data, { admin: { id: superId, name: 'Int Super', email: SA.email, role: 'SUPER_ADMIN', department: null, canAddDrives: false } });
+  assert.deepEqual(me.body.data, { admin: { id: superId, name: 'Int Super', email: SA.email, role: 'SUPER_ADMIN', department: null, canAddDrives: false, features: [...FEATURE_KEYS] } });
   const success = await prisma.adminAuditLog.count({ where: { adminId: superId, action: 'ADMIN_LOGIN_SUCCESS' } });
   assert.equal(success, 1);
 });

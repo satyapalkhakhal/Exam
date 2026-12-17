@@ -36,7 +36,7 @@ export function DecisionDialog({
   /** Distinct job profiles in the selection; a line warns when it is more than one. */
   /** Distinct drives in the selection; above 1 the dialog warns (results are usually decided per drive). */
   driveCount?: number;
-  /** An HOD cannot send emails (the API refuses it): the option is hidden and sendEmail is false. */
+  /** False when the admin's role lacks "Send emails" (Feature Control; the API refuses it): the option is hidden and sendEmail is false. */
   canEmail?: boolean;
   /** Face-to-face interview round: the actions read Selected / Rejected and no evaluation is needed. */
   interview?: boolean;

@@ -12,7 +12,7 @@
 // tested without a database.
 
 import bcrypt from 'bcrypt';
-import type { AdminPublic, AdminRole } from '@exam/shared';
+import type { AdminPublic, AdminRole, FeatureKey } from '@exam/shared';
 import { AppError, unauthorized } from '../../shared/errors.js';
 import { maskEmail } from '../../shared/utils/piiMask.js';
 import { sha256 } from '../../shared/utils/hash.js';
@@ -90,6 +90,8 @@ export interface AdminAuthDeps {
   webUrl: string;
   /** Log the live link (non-production, where email may not be configured). */
   logResetLinks?: boolean;
+  /** Feature Control: the features the role has now (Super Admin: all). */
+  featuresFor?: (role: AdminRole) => Promise<FeatureKey[]>;
   now?: () => Date;
 }
 
@@ -107,9 +109,10 @@ const accountLocked = () =>
 const resetLinkInvalid = () =>
   new AppError(400, 'RESET_LINK_INVALID', 'This reset link is invalid or has expired. Request a new one.');
 
-const toPublic = (a: AdminAuthRecord): AdminPublic => ({ id: a.id, name: a.name, email: a.email, role: a.role, department: a.department ?? null, canAddDrives: a.role === 'HOD' && a.canAddDrives });
+const toPublicBase = (a: AdminAuthRecord): Omit<AdminPublic, 'features'> => ({ id: a.id, name: a.name, email: a.email, role: a.role, department: a.department ?? null, canAddDrives: a.role === 'HOD' && a.canAddDrives });
 
 export function createAdminAuthService(deps: AdminAuthDeps) {
+  const toPublic = async (a: AdminAuthRecord): Promise<AdminPublic> => ({ ...toPublicBase(a), features: deps.featuresFor ? await deps.featuresFor(a.role) : [] });
   const now = deps.now ?? (() => new Date());
   const AUTH = 'admin_auth';
 
@@ -160,7 +163,7 @@ export function createAdminAuthService(deps: AdminAuthDeps) {
     const fam = await peekRefreshFamily('admin', refreshToken);
     if (!fam) throw unauthorized();
     return {
-      admin: toPublic(admin),
+      admin: (await toPublic(admin)),
       accessToken: signAccess('admin', { sub: admin.id, role: admin.role, fam }),
       refreshToken,
     };
@@ -200,7 +203,7 @@ export function createAdminAuthService(deps: AdminAuthDeps) {
       throw unauthorized();
     }
     return {
-      admin: toPublic(admin),
+      admin: (await toPublic(admin)),
       accessToken: signAccess('admin', { sub: admin.id, role: admin.role, fam: rotated.family }),
       refreshToken: rotated.token,
     };
@@ -221,7 +224,7 @@ export function createAdminAuthService(deps: AdminAuthDeps) {
   async function me(adminId: string): Promise<{ admin: AdminPublic }> {
     const admin = await deps.repo.findById(adminId);
     if (!admin || !admin.active) throw unauthorized();
-    return { admin: toPublic(admin) };
+    return { admin: (await toPublic(admin)) };
   }
 
   /**

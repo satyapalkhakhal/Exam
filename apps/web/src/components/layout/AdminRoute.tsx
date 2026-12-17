@@ -5,13 +5,14 @@
 
 import { Navigate, Outlet } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { AdminRole } from '@exam/shared';
+import type { AdminRole, FeatureKey } from '@exam/shared';
 import { apiFetch } from '@/lib/api';
 import { adminHome } from '@/lib/adminNav';
 import { useAdminAuth } from '@/stores/adminAuth';
 import type { AdminSelf } from '@/types/auth';
 
-export function AdminRoute({ roles }: { roles?: readonly AdminRole[] }) {
+/** `feature`: the screen also needs this Feature Control switch on for the admin's role. */
+export function AdminRoute({ roles, feature }: { roles?: readonly AdminRole[]; feature?: FeatureKey }) {
   const admin = useAdminAuth((s) => s.admin);
   const setAdmin = useAdminAuth((s) => s.setAdmin);
   const me = useQuery({
@@ -28,6 +29,7 @@ export function AdminRoute({ roles }: { roles?: readonly AdminRole[] }) {
     if (me.isPending) return <div className="p-8 text-sm text-muted-foreground" role="status">Loading…</div>;
     return <Navigate to="/admin/login" replace />;
   }
-  if (roles && !roles.includes(admin.role)) return <Navigate to={adminHome(admin.role)} replace />;
+  const blocked = (roles && !roles.includes(admin.role)) || (feature && admin.features && !admin.features.includes(feature));
+  if (blocked) return <Navigate to={adminHome(admin.role, admin.features)} replace />;
   return <Outlet />;
 }
