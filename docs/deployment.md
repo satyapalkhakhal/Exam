@@ -113,7 +113,7 @@ If any of BUCKET / ACCESS_KEY_ID / SECRET_ACCESS_KEY is missing while ENDPOINT i
 5. Seed once: `docker exec exam_api_production node dist/infrastructure/db/seed.js` (7 roles, settings, Super Admin, empty integration rows).
 6. `./deploy/deploy-web.sh production`
 7. Install `deploy/nginx/exam.conf`, then run `nginx -t && systemctl reload nginx`.
-8. Object storage. `STORAGE_NETWORK` is required by the compose file from this release on (it names the external network exam_api joins); the other `STORAGE_*` lines may be deleted until you want resume/project uploads. On the in-house RustFS create a private bucket `exam-private` (no public policy, no anonymous read) and an access key whose policy allows only `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on `exam-private/*`. Put the values and `STORAGE_NETWORK` in the env file (§4), then redeploy the API. Admins download through the API (audited); files are never served from the bucket directly.
+8. Object storage. `STORAGE_NETWORK` names the external network exam_api joins; if it is unset `deploy-api.sh` uses `exam_storage`, and it creates the network when it doesn't exist. The other `STORAGE_*` lines may be deleted until you want resume/project uploads. On the in-house RustFS create a private bucket `exam-private` (no public policy, no anonymous read) and an access key whose policy allows only `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on `exam-private/*`. Put the values and `STORAGE_NETWORK` in the env file (§4), then redeploy the API. Admins download through the API (audited); files are never served from the bucket directly.
 9. Add the cron entry for `backup-db.sh` (daily, e.g. 02:00). Dumps hold candidate PII: the script uses `umask 077`, a 700 directory, 600 files, and moves a dump into place only after `pg_dump` succeeds. Set `BACKUP_AGE_RECIPIENT` to encrypt with `age` (`.sql.gz.age`).
 
 ## 7. Go-live checklist (before candidates get the link)
@@ -182,7 +182,7 @@ row is changed or removed; existing questions become `WRITTEN`.
    request params were dropped by validation). Deploying it restores autosave.
 
 - Update: `git pull` → `./deploy/deploy-api.sh production [--migrate]` → `./deploy/deploy-web.sh production`.
-- `deploy-api.sh` tags every image with its timestamp and keeps the last 3 per environment: `exam-api:<tag>` for production, `exam-api-uat:<tag>` for UAT. To roll back, run `deploy-api.sh production --image exam-api:<tag>` (or `deploy-api.sh uat --image exam-api-uat:<tag>`).
+- `deploy-api.sh` tags every image with its timestamp and keeps the last 3 per environment: `exam-api:<tag>` for production, `exam-api-uat:<tag>` for UAT. To roll back, run `deploy-api.sh production --image exam-api:<tag>` (or `deploy-api.sh uat --image exam-api-uat:<tag>`); the timestamp alone also works. If a new image doesn't pass `/health` within 90s, the script puts the previous image back by itself. It works with Compose v2 or the old v1 and removes the old API container before starting the new one, so no manual `docker rm` is needed.
 - Migrations only add things. A migration that removes something must ship as a separate, later release.
 
 ## 10. After the exam
