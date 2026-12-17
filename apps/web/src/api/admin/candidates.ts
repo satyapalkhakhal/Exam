@@ -6,7 +6,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { apiFetch, apiFetchBlob } from '@/lib/api';
 import type { ImportPreview, ImportResult } from '@/lib/importState';
 import type { Paged } from './users';
-import type { CandidateExamStatsDto, CandidateMatchingIdsDto, CandidateSource, CandidateMoveResultDto, ProjectFileContentDto, ProjectFileListDto, ProjectKind, ProjectSubmissionDto, ResumeInfoDto, RoundType } from '@exam/shared';
+import type { AtsGateDto, AtsReportDto, CandidateExamStatsDto, CandidateMatchingIdsDto, CandidateSource, CandidateMoveResultDto, ProjectFileContentDto, ProjectFileListDto, ProjectKind, ProjectSubmissionDto, ResumeInfoDto, RoundType } from '@exam/shared';
 import { candidateQuery, type CandidateFilters } from '@/lib/candidateQuery';
 
 /** Exam progress only; shortlist / reject and "evaluated" live under Result. */
@@ -299,4 +299,30 @@ export function previewCandidateImport(
 
 export function confirmCandidateImport(a: { previewId: string; force?: boolean }): Promise<ImportResult> {
   return apiFetch('admin', '/candidates/import/confirm', { method: 'POST', json: a.force ? a : { previewId: a.previewId } });
+}
+
+/** ATS report: the candidate's resume parsed and scored verbatim against the job profile's JD. Fetched on demand. */
+export function useAtsReport(candidateId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['admin', 'candidates', candidateId, 'ats'],
+    queryFn: () => apiFetch<AtsReportDto>('admin', `/candidates/${encodeURIComponent(candidateId)}/ats`),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+const atsGateKey = (candidateId: string) => ['admin', 'candidates', candidateId, 'ats-gate'] as const;
+
+/** The stored ATS screening result of a new application (whether its exam is shown to the candidate). */
+export function useAtsGate(candidateId: string) {
+  return useQuery({ queryKey: atsGateKey(candidateId), queryFn: () => apiFetch<AtsGateDto>('admin', `/candidates/${encodeURIComponent(candidateId)}/ats-gate`) });
+}
+
+/** HR lets a rejected (or unscreenable) new candidate see and take the exam. Audited. */
+export function useAtsOverride(candidateId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (reason: string) => apiFetch<AtsGateDto>('admin', `/candidates/${encodeURIComponent(candidateId)}/ats-override`, { method: 'POST', json: { reason } }),
+    onSuccess: (gate) => qc.setQueryData(atsGateKey(candidateId), gate),
+  });
 }

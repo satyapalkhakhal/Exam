@@ -222,9 +222,21 @@ model Department {
 // A job profile. Name is unique per type, case-insensitively, through the raw
 // expression index job_roles_name_type_key (lower(name), type) in migration
 // 20261110090000; Prisma cannot declare expression indexes.
+/// SHORTLIST / REJECT: the automatic ATS result. OVERRIDE: HR let a candidate through.
+enum AtsVerdict {
+  SHORTLIST
+  REJECT
+  OVERRIDE
+}
+
 model JobRole {
   id                String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name              String
+  // Job description (JD). Required for every new or edited profile (API); '' only on
+  // profiles made before JDs existed. ATS resume scoring matches it verbatim.
+  description       String         @default("") @db.Text
+  // ATS cut-off: a resume scoring below this (0–100) against the JD is shown as Reject.
+  atsPassScore      Int            @default(50) @map("ats_pass_score")
   type              JobProfileType @default(PLACEMENT)
   refApplicantCount Int            @default(0) @map("ref_applicant_count")
   // null = no department: only the Super Admin decides its candidates.
@@ -383,6 +395,9 @@ model CandidateAccount {
   resumeMimeType   String?   @map("resume_mime_type")
   resumeSize       Int?      @map("resume_size")
   resumeUploadedAt DateTime? @map("resume_uploaded_at") @db.Timestamptz(6)
+  // Text extracted verbatim from the resume for ATS scoring; cleared on every upload and
+  // filled lazily on the first ATS read (null = not extracted yet).
+  resumeText       String?   @map("resume_text") @db.Text
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -415,6 +430,13 @@ model Candidate {
   // The Round 1 entry this entry was promoted from ("Move shortlisted to Round 2").
   promotedFromId String?          @map("promoted_from_id") @db.Uuid
   eligible       Boolean          @default(true)
+  // ATS screening (new applications only): the exam stays hidden until the resume is
+  // uploaded and passes the job profile's cut-off. false for everyone added before it
+  // existed and for Round 2 entries. The first verdict is final; HR can override.
+  atsRequired    Boolean          @default(false) @map("ats_required")
+  atsVerdict     AtsVerdict?      @map("ats_verdict")
+  atsScore       Int?             @map("ats_score")
+  atsCheckedAt   DateTime?        @map("ats_checked_at") @db.Timestamptz(6)
   locationExempt Boolean          @default(false) @map("location_exempt")
   status         CandidateStatus  @default(NOT_STARTED)
   result         CandidateResult?

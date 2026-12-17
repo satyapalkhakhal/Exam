@@ -56,7 +56,7 @@ after(async () => {
 });
 
 async function newRole(name: string, type: 'PLACEMENT' | 'INTERNSHIP' = 'PLACEMENT') {
-  const res = await saAgent.post('/api/admin/roles').send({ name, type });
+  const res = await saAgent.post('/api/admin/roles').send({ description: 'Build and run backend services with Node.js, PostgreSQL and Redis for the hiring team.', name, type });
   assert.equal(res.status, 201, JSON.stringify(res.body));
   return res.body.data as { id: string; rounds: { id: string; roundNumber: number }[] };
 }
@@ -81,10 +81,10 @@ test('create job profile creates Round 1', async () => {
 
 test('same name allowed once per type', async () => {
   await newRole('Data Engineer', 'PLACEMENT');
-  const intern = await saAgent.post('/api/admin/roles').send({ name: 'Data Engineer', type: 'INTERNSHIP' });
+  const intern = await saAgent.post('/api/admin/roles').send({ description: 'Build and run backend services with Node.js, PostgreSQL and Redis for the hiring team.', name: 'Data Engineer', type: 'INTERNSHIP' });
   assert.equal(intern.status, 201, JSON.stringify(intern.body));
   assert.equal(intern.body.data.type, 'INTERNSHIP');
-  assert.equal((await saAgent.post('/api/admin/roles').send({ name: 'data engineer', type: 'PLACEMENT' })).status, 409);
+  assert.equal((await saAgent.post('/api/admin/roles').send({ description: 'Build and run backend services with Node.js, PostgreSQL and Redis for the hiring team.', name: 'data engineer', type: 'PLACEMENT' })).status, 409);
 });
 
 test('colleges: short code upper-cased; duplicate name or code is 409; evaluator POST is 403', async () => {

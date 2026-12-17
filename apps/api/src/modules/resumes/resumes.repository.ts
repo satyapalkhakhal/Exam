@@ -19,6 +19,8 @@ export const resumesRepository: ResumesRepository = {
           resumeMimeType: data.mimeType,
           resumeSize: data.size,
           resumeUploadedAt: data.uploadedAt,
+          // A new file: the ATS text is re-extracted on the next report.
+          resumeText: null,
         },
       });
       await writeAudit(tx, audit);

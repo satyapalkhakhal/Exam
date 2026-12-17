@@ -271,7 +271,7 @@ export default function Questions() {
         <h1 className="text-xl font-semibold text-foreground">Questions</h1>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" disabled={!effectiveRoundId || locked} onClick={() => setCopying(true)}>Copy from another round…</Button>
-          <Button variant="outline" disabled={!effectiveRoundId || locked} onClick={() => setImporting(true)}>Import CSV/XLSX</Button>
+          <Button variant="outline" disabled={!effectiveRoundId || locked} onClick={() => setImporting(true)} title="Word or PDF question paper, or a CSV/XLSX sheet">Import questions</Button>
           <Button disabled={!effectiveRoundId || locked} onClick={() => setDialog({ editing: null })}>Add question</Button>
         </div>
       </div>

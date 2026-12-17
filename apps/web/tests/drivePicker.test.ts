@@ -9,7 +9,7 @@ const drive = (over: Partial<DriveDto>): DriveDto => ({
   windowStart: null, windowEnd: null, isOpen: false, instructions: '', active: true, counts: { candidates: 0, started: 0 }, ...over,
 });
 const role = (over: Partial<JobRoleDto>): JobRoleDto => ({
-  id: 'j1', name: 'Quant Analyst', type: 'PLACEMENT', refApplicantCount: 0, active: true, department: null, counts: { candidates: 0 }, rounds: [], ...over,
+  id: 'j1', description: '', atsPassScore: 50, name: 'Quant Analyst', type: 'PLACEMENT', refApplicantCount: 0, active: true, department: null, counts: { candidates: 0 }, rounds: [], ...over,
 });
 const round = (id: string, n: number, drives: DriveDto[] = []) => ({
   id, roundNumber: n, name: null, type: 'TEST' as const, projectKind: 'CODE' as const, durationMinutes: 60, questionsLocked: false, mcqNegativeMarks: 0, weights: { exam: 70, x: 10, xii: 10, cpi: 10 }, counts: { questions: 0 }, drives,

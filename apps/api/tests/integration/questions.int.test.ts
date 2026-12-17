@@ -11,6 +11,7 @@ import { env } from '../../src/infrastructure/config/env.js';
 import { prisma } from '../../src/infrastructure/db/prisma.js';
 import { getRedis } from '../../src/infrastructure/redis/redis.js';
 import { createApp } from '../../src/app.js';
+import { zipSync, strToU8 } from 'fflate';
 
 const SA = { email: 'super@questions.test', password: 'super-pass-123' };
 const SA2 = { email: 'super2@questions.test', password: 'super-pass-456' };
@@ -402,4 +403,53 @@ test('a PROJECT round refuses question create, import preview and copy with 409'
   assert.equal(prev.status, 409);
   const copy = await sa.post(`/api/admin/rounds/${project}/questions/copy`).send({ fromRoundId: roundId });
   assert.equal(copy.status, 409);
+});
+
+// ---- question papers in Word / PDF ----------------------------------------------------
+
+const docxPaper = (lines: string[]) =>
+  Buffer.from(zipSync({ 'word/document.xml': strToU8(`<w:document><w:body>${lines.map((l) => `<w:p><w:r><w:t>${l.replace(/&/g, '&amp;')}</w:t></w:r></w:p>`).join('')}</w:body></w:document>`) }));
+
+const PAPER = [
+  '1. Brand Building Intern', 'Objective: Brand.', 'MCQ questions',
+  '1. What is the primary objective of brand building?', 'A. Followers only | B. Build recognition, trust and preference | C. Ad spend | D. Pages',
+  'Practical questions', '2. Suggest one brand campaign for young investors.',
+  'Answer key: 1-B',
+  '2. Product Marketing Intern', 'Objective: Product.', 'MCQ questions',
+  '1. What does GTM stand for?', 'A. Growth Tracking | B. Go-to-Market | C. Global Tech | D. General Trading',
+  '2. What is cross-selling?', 'A. Selling a relevant additional product | B. Repeat sale | C. Giveaway | D. Closing',
+  'Practical questions', '3. Prepare a seven-day launch plan for a new feature. (8 marks)',
+  'Answer key: 1-B, 2-A',
+];
+
+test('a Word question paper imports without a spreadsheet: section by job profile, default marks, verbatim text', async () => {
+  const role = await prisma.jobRole.create({ data: { name: 'Product Marketing Intern', rounds: { create: { roundNumber: 1 } } }, include: { rounds: true } });
+  const rid = role.rounds[0]!.id;
+  const file = docxPaper(PAPER);
+  const prev = await sa.post('/api/admin/questions/import/preview').field('roundId', rid).field('mcqMarks', '2').attach('file', file, 'paper.docx');
+  assert.equal(prev.status, 200, JSON.stringify(prev.body));
+  const p = prev.body.data;
+  assert.deepEqual(p.document, { sections: [{ title: 'Brand Building Intern', questions: 2 }, { title: 'Product Marketing Intern', questions: 3 }], selected: 1 });
+  assert.deepEqual(p.errors, []);
+  assert.deepEqual(
+    p.valid.map((r: { type: string; questionText: string; maxMarks: number; correctOption: number | null }) => [r.type, r.questionText, r.maxMarks, r.correctOption]),
+    [['MCQ', 'What does GTM stand for?', 2, 1], ['MCQ', 'What is cross-selling?', 2, 0], ['WRITTEN', 'Prepare a seven-day launch plan for a new feature.', 8, null]],
+  );
+  const ok1 = await sa.post('/api/admin/questions/import/confirm').send({ previewId: p.previewId });
+  assert.equal(ok1.status, 200, JSON.stringify(ok1.body));
+  assert.equal(ok1.body.data.imported, 3);
+
+  // Another section of the same paper is a separate import, not "already imported".
+  const other = await sa.post('/api/admin/questions/import/preview').field('roundId', rid).field('section', '0').attach('file', file, 'paper.docx');
+  assert.equal(other.status, 200);
+  assert.equal(other.body.data.document.selected, 0);
+  assert.equal((await sa.post('/api/admin/questions/import/confirm').send({ previewId: other.body.data.previewId })).status, 200);
+});
+
+test('a fake .docx or .pdf, or a paper with no questions, is refused', async () => {
+  assert.equal((await preview(sa, Buffer.from('not a zip'), roundId, 'q.docx')).status, 400);
+  assert.equal((await preview(sa, Buffer.from('PK\u0003\u0004junk'), roundId, 'q.pdf')).status, 400);
+  const none = await preview(sa, docxPaper(['Just a cover page', 'Nothing to see here']), roundId, 'q.docx');
+  assert.equal(none.status, 400);
+  assert.match(none.body.error?.message ?? JSON.stringify(none.body), /No questions found/);
 });

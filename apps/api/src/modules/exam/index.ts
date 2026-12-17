@@ -8,6 +8,7 @@
 import { candidateAuthService } from '../candidateAuth/index.js';
 import { driveExamSettings } from '../drives/index.js';
 import { enqueueAutoSubmit, removeAutoSubmit } from '../../infrastructure/queue/autoSubmit.queue.js';
+import { atsScreening } from '../ats/index.js';
 import { examRepository } from './exam.repository.js';
 import { createExamService } from './exam.service.js';
 import { bindExamFamily, resolveExamFamily } from './sessionBinding.js';
@@ -37,6 +38,7 @@ export const examService = createExamService({
   },
   queue: { enqueue: (id, endsAt) => enqueueAutoSubmit(id, endsAt), remove: removeAutoSubmit },
   bindFamily: bindExamFamily,
+  screening: atsScreening,
 });
 
 export const examAuth = { isActive: candidateAuthService.isActive, ready: candidateAuthService.readiness, resolveFamily: resolveExamFamily };

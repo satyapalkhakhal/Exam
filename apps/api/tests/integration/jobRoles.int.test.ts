@@ -64,8 +64,8 @@ test('unauthenticated is 401; any admin can list roles', async () => {
 });
 
 test('Super Admin creates a role with default settings; duplicate name is 409; evaluator is 403', async () => {
-  assert.equal((await evAgent.post('/api/admin/roles').send({ name: 'Nope' })).status, 403);
-  const res = await saAgent.post('/api/admin/roles').send({ name: 'Backend Engineer', refApplicantCount: 36 });
+  assert.equal((await evAgent.post('/api/admin/roles').send({ description: 'Build and run backend services with Node.js, PostgreSQL and Redis for the hiring team.', name: 'Nope' })).status, 403);
+  const res = await saAgent.post('/api/admin/roles').send({ description: 'Build and run backend services with Node.js, PostgreSQL and Redis for the hiring team.', name: 'Backend Engineer', refApplicantCount: 36 });
   assert.equal(res.status, 201, JSON.stringify(res.body));
   assert.equal(res.body.data.name, 'Backend Engineer');
   assert.equal(res.body.data.refApplicantCount, 36);
@@ -77,12 +77,12 @@ test('Super Admin creates a role with default settings; duplicate name is 409; e
     { n: 1, d: 60, l: false, w: { exam: 70, x: 10, xii: 10, cpi: 10 }, drives: [] },
   );
   assert.deepEqual(res.body.data.counts, { candidates: 0 });
-  assert.equal((await saAgent.post('/api/admin/roles').send({ name: 'Backend Engineer' })).status, 409);
-  assert.equal((await saAgent.post('/api/admin/roles').send({ name: ' ' })).status, 400);
+  assert.equal((await saAgent.post('/api/admin/roles').send({ description: 'Build and run backend services with Node.js, PostgreSQL and Redis for the hiring team.', name: 'Backend Engineer' })).status, 409);
+  assert.equal((await saAgent.post('/api/admin/roles').send({ description: 'Build and run backend services with Node.js, PostgreSQL and Redis for the hiring team.', name: ' ' })).status, 400);
 });
 
 test('PATCH renames and deactivates; unknown id is 404; evaluator 403', async () => {
-  const { id } = (await saAgent.post('/api/admin/roles').send({ name: 'Temp Role' })).body.data;
+  const { id } = (await saAgent.post('/api/admin/roles').send({ description: 'Build and run backend services with Node.js, PostgreSQL and Redis for the hiring team.', name: 'Temp Role' })).body.data;
   assert.equal((await evAgent.patch(`/api/admin/roles/${id}`).send({ active: false })).status, 403);
   const res = await saAgent.patch(`/api/admin/roles/${id}`).send({ name: 'Temp Role 2', active: false });
   assert.equal(res.status, 200, JSON.stringify(res.body));

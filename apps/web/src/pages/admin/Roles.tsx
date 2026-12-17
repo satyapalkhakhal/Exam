@@ -11,15 +11,17 @@
 // drives and activation stay with HR, so the drives are listed read-only with a leaderboard link.
 
 import { useEffect, useState } from 'react';
+import type React from 'react';
 import { Link } from 'react-router';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Lock } from 'lucide-react';
-import { AdminRole, PROJECT_KIND_LABELS, ROUND_TYPE_LABELS, collegeCodeOf, collegeNameOf, examAvailability, JOB_PROFILE_TYPES, JOB_PROFILE_TYPE_LABELS, type DriveDto, type ExamAvailability, type JobProfileType, type RoundDto, type RoundType } from '@exam/shared';
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Lock, Upload } from 'lucide-react';
+import { AdminRole, PROJECT_KIND_LABELS, ROUND_TYPE_LABELS, ATS_PASS_SCORE_DEFAULT, collegeCodeOf, collegeNameOf, examAvailability, JOB_DESCRIPTION_MAX, JOB_DESCRIPTION_MIN, JOB_PROFILE_TYPES, JOB_PROFILE_TYPE_LABELS, type DriveDto, type ExamAvailability, type JobProfileType, type RoundDto, type RoundType } from '@exam/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -27,7 +29,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DriveFormDialog } from '@/components/admin/DriveFormDialog';
 import { CopyQuestionsDialog } from '@/components/admin/CopyQuestionsDialog';
-import { useRoles, useSaveRole, type JobRole } from '@/api/admin/roles';
+import { useJdFromFile, useRoles, useSaveRole, type JobRole } from '@/api/admin/roles';
 import { useDepartments } from '@/api/admin/departments';
 import { useAdminAuth } from '@/stores/adminAuth';
 import { useAddRound, useSaveDrive, useUpdateRound } from '@/api/admin/drives';
@@ -46,6 +48,12 @@ const AVAIL: Record<ExamAvailability, string> = {
 
 const roleSchema = z.object({
   name: z.string().trim().min(1, 'Enter a job profile name').max(120, 'At most 120 characters'),
+  description: z
+    .string()
+    .trim()
+    .min(JOB_DESCRIPTION_MIN, `Enter the job description (at least ${JOB_DESCRIPTION_MIN} characters), or upload it as PDF/DOCX`)
+    .max(JOB_DESCRIPTION_MAX, `At most ${JOB_DESCRIPTION_MAX} characters`),
+  atsPassScore: z.coerce.number({ invalid_type_error: 'Enter a score from 0 to 100' }).int('Whole numbers only').min(0, 'At least 0').max(100, 'At most 100'),
   type: z.enum(JOB_PROFILE_TYPES),
   // '' = no department (legacy job profile); only the Super Admin sees the field.
   departmentId: z.string(),
@@ -54,20 +62,30 @@ type RoleValues = z.infer<typeof roleSchema>;
 
 function RoleDialog({ role, canPickDepartment, onClose }: { role: JobRole | 'new' | null; canPickDepartment: boolean; onClose: () => void }) {
   const save = useSaveRole();
+  const jdFile = useJdFromFile();
   const departments = useDepartments(canPickDepartment);
   const existing = role !== null && role !== 'new' ? role : null;
-  const { register, handleSubmit, reset, formState: { errors } } = useForm<RoleValues>({
+  const { register, handleSubmit, reset, setValue, watch, formState: { errors } } = useForm<RoleValues>({
     resolver: zodResolver(roleSchema),
-    values: { name: existing?.name ?? '', type: existing?.type ?? 'PLACEMENT', departmentId: existing?.department?.id ?? '' },
+    values: { name: existing?.name ?? '', description: existing?.description ?? '', atsPassScore: existing?.atsPassScore ?? ATS_PASS_SCORE_DEFAULT, type: existing?.type ?? 'PLACEMENT', departmentId: existing?.department?.id ?? '' },
   });
+  const jdLength = watch('description')?.trim().length ?? 0;
   const close = () => {
     reset();
     save.reset();
+    jdFile.reset();
     onClose();
+  };
+  const onJdFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    // The file's text replaces the field verbatim; it can still be edited before saving.
+    jdFile.mutate(file, { onSuccess: (r) => setValue('description', r.text, { shouldValidate: true, shouldDirty: true }) });
   };
   return (
     <Dialog open={role !== null} onOpenChange={(o) => !o && close()}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>{existing ? `Edit ${existing.name}` : 'Add job profile'}</DialogTitle>
           <DialogDescription>
@@ -82,18 +100,46 @@ function RoleDialog({ role, canPickDepartment, onClose }: { role: JobRole | 'new
             const before = existing?.department?.id ?? '';
             if (existing) {
               save.mutate(
-                { id: existing.id, name: v.name, type: v.type, ...(canPickDepartment && v.departmentId !== before ? { departmentId: v.departmentId || null } : {}) },
+                { id: existing.id, name: v.name, description: v.description, atsPassScore: v.atsPassScore, type: v.type, ...(canPickDepartment && v.departmentId !== before ? { departmentId: v.departmentId || null } : {}) },
                 { onSuccess: close },
               );
             } else {
-              save.mutate({ name: v.name, type: v.type, ...(canPickDepartment && v.departmentId ? { departmentId: v.departmentId } : {}) }, { onSuccess: close });
+              save.mutate({ name: v.name, description: v.description, atsPassScore: v.atsPassScore, type: v.type, ...(canPickDepartment && v.departmentId ? { departmentId: v.departmentId } : {}) }, { onSuccess: close });
             }
           })}
         >
           <div className="space-y-3 px-6 pb-4">
             <div className="space-y-1.5">
-              <Label htmlFor="role-name">Job profile name</Label>
+              <Label htmlFor="role-name">Job profile name (job title)</Label>
               <Input id="role-name" autoComplete="off" error={errors.name?.message} {...register('name')} />
+            </div>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="role-jd">Job description <span className="text-destructive">*</span></Label>
+                <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-primary hover:underline">
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  {jdFile.isPending ? 'Reading…' : 'Upload PDF / DOCX'}
+                  <input type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="sr-only" disabled={jdFile.isPending} onChange={onJdFile} />
+                </label>
+              </div>
+              <Textarea
+                id="role-jd"
+                rows={8}
+                className="max-h-72 font-mono text-xs"
+                placeholder={'Paste the JD, or upload it.\n\nRequirements:\n- Node.js, SQL\nGood to have:\n- AWS'}
+                error={errors.description?.message}
+                {...register('description')}
+              />
+              {jdFile.isError && <p role="alert" className="text-xs text-destructive">{jdFile.error.message}</p>}
+              {jdFile.isSuccess && <p className="text-xs text-muted-foreground">Text taken from {jdFile.data.fileName}. Review it before saving.</p>}
+              <p className="text-xs text-muted-foreground">
+                Required ({jdLength}/{JOB_DESCRIPTION_MAX}). Resumes are ATS-scored against its keywords verbatim; list skills under headings like "Requirements:" and "Good to have:".
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="role-ats">ATS cut-off score (0–100)</Label>
+              <Input id="role-ats" type="number" min={0} max={100} step={1} className="w-32" error={errors.atsPassScore?.message} {...register('atsPassScore')} />
+              <p className="text-xs text-muted-foreground">Resumes scoring below this are marked <strong>Reject</strong>; at or above, <strong>Shortlist</strong>.</p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="role-type">Type</Label>
@@ -501,6 +547,7 @@ export default function Roles() {
                 <Badge variant={r.type === 'INTERNSHIP' ? 'secondary' : 'outline'}>{JOB_PROFILE_TYPE_LABELS[r.type]}</Badge>
                 {r.department ? <Badge variant="secondary">{r.department.name}</Badge> : !isHod && <Badge variant="outline" title="HR qualifies its candidates">No department</Badge>}
                 {!r.active && <Badge variant="outline">Inactive</Badge>}
+                {!r.description.trim() && <Badge variant="destructive" title="Add a job description: it is required, and ATS resume scoring needs it">JD missing</Badge>}
                 {sum.openNow > 0 && (
                   <Badge className="border-transparent bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">{sum.openNow} open now</Badge>
                 )}

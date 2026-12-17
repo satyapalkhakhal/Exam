@@ -26,6 +26,7 @@ import { SendEmailDialog } from '@/components/admin/SendEmailDialog';
 import { ResultBadge } from '@/components/admin/ResultBadge';
 import { EmailDispatchTable } from '@/components/admin/EmailDispatchTable';
 import { CandidateFiles } from '@/components/admin/CandidateFiles';
+import { AtsReport } from '@/components/admin/AtsReport';
 import { useRoles } from '@/api/admin/roles';
 import { allDrives } from '@/lib/drivePicker';
 import {
@@ -340,6 +341,7 @@ export default function CandidateDetail() {
         </section>
       )}
       <CandidateFiles candidateId={c.id} roundType={data.roundType ?? 'TEST'} projectKind={data.projectKind ?? 'CODE'} resume={data.resume ?? null} project={data.project ?? null} />
+      <AtsReport key={c.id} candidateId={c.id} hasResume={Boolean(data.resume)} />
       {(eligibility.error || reset.error) && (
         <p role="alert" className="text-sm text-destructive">{(eligibility.error ?? reset.error)?.message}</p>
       )}

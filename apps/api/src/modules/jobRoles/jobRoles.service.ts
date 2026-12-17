@@ -7,7 +7,7 @@
 // without drives (blind marking). An HOD's new profile always goes to their own
 // department. Each write is audited in the same transaction as the change.
 
-import type { JobProfileType, JobRoleCreateInput, JobRoleDto, JobRoleUpdateInput } from '@exam/shared';
+import { ATS_PASS_SCORE_DEFAULT, type JobProfileType, type JobRoleCreateInput, type JobRoleDto, type JobRoleUpdateInput } from '@exam/shared';
 import { badRequest, forbidden, notFound } from '../../shared/errors.js';
 import type { AuditRecord } from '../audit/index.js';
 import { toRoundDto, type DriveRow, type RoundRow } from '../drives/index.js';
@@ -15,6 +15,8 @@ import { toRoundDto, type DriveRow, type RoundRow } from '../drives/index.js';
 export interface JobRoleRow {
   id: string;
   name: string;
+  description: string;
+  atsPassScore: number;
   type: JobProfileType;
   refApplicantCount: number;
   active: boolean;
@@ -31,7 +33,7 @@ export interface JobRolesRepository {
   departmentActive(id: string): Promise<boolean | null>;
   /** Creates the role and its Round 1; throws CONFLICT when (name, type) is taken (case-insensitive). */
   create(
-    data: { name: string; type: JobProfileType; refApplicantCount: number; departmentId: string | null },
+    data: { name: string; description: string; atsPassScore: number; type: JobProfileType; refApplicantCount: number; departmentId: string | null },
     audit: (id: string) => AuditRecord,
   ): Promise<JobRoleRow>;
   /** Throws CONFLICT when the new (name, type) is taken. */
@@ -56,6 +58,8 @@ export interface Viewer {
 const toDto = (r: JobRoleRow, drivesByRound: Map<string, DriveRow[]> | null): JobRoleDto => ({
   id: r.id,
   name: r.name,
+  description: r.description,
+  atsPassScore: r.atsPassScore,
   type: r.type,
   refApplicantCount: r.refApplicantCount,
   active: r.active,
@@ -93,7 +97,7 @@ export function createJobRolesService(repo: JobRolesRepository, deps: JobRolesDe
     const departmentId = viewer.role === 'HOD' ? viewer.departmentId : (input.departmentId ?? null);
     if (viewer.role === 'HOD' && !departmentId) throw forbidden('Your account has no department.');
     if (departmentId) await checkDepartment(departmentId);
-    const row = await repo.create({ name: input.name, type: input.type, refApplicantCount: input.refApplicantCount ?? 0, departmentId }, (id) => ({
+    const row = await repo.create({ name: input.name, description: input.description, atsPassScore: input.atsPassScore ?? ATS_PASS_SCORE_DEFAULT, type: input.type, refApplicantCount: input.refApplicantCount ?? 0, departmentId }, (id) => ({
       adminId: viewer.id,
       action: 'JOB_ROLE_CREATED',
       entity: ENTITY,

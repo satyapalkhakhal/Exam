@@ -46,6 +46,8 @@ export interface ResumesDeps {
   audit: (entry: AuditRecord) => Promise<void>;
   warn: (message: string, meta: Record<string, unknown>) => void;
   now: () => Date;
+  /** Runs ATS screening for the account's new applications once the resume is stored. */
+  afterUpload?: (accountId: string) => Promise<void>;
 }
 
 export function createResumesService(deps: ResumesDeps) {
@@ -85,6 +87,7 @@ export function createResumesService(deps: ResumesDeps) {
         deps.warn('old resume object not deleted', { key: previousKey, message: err instanceof Error ? err.message : 'unknown' }),
       );
     }
+    await deps.afterUpload?.(accountId);
     return { fileName: file.fileName, size: file.size, uploadedAt: uploadedAt.toISOString() };
   }
 

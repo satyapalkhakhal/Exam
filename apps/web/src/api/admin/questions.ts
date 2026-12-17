@@ -80,10 +80,20 @@ export function useUnlockQuestions(roundId: string) {
   });
 }
 
-export function previewQuestionImport(file: File, roundId: string): Promise<ImportPreview<Record<string, unknown>>> {
+/** Word/PDF question papers: which section to import and the marks for questions with none written. */
+export interface QuestionDocumentOptions {
+  section?: number;
+  mcqMarks?: number;
+  writtenMarks?: number;
+}
+
+export function previewQuestionImport(file: File, roundId: string, opts: QuestionDocumentOptions = {}): Promise<ImportPreview<Record<string, unknown>>> {
   const body = new FormData();
   body.append('file', file);
   body.append('roundId', roundId);
+  if (opts.section !== undefined) body.append('section', String(opts.section));
+  if (opts.mcqMarks !== undefined) body.append('mcqMarks', String(opts.mcqMarks));
+  if (opts.writtenMarks !== undefined) body.append('writtenMarks', String(opts.writtenMarks));
   return apiFetch('admin', '/questions/import/preview', { method: 'POST', body });
 }
 

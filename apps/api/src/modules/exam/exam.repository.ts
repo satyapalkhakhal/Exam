@@ -13,6 +13,7 @@
 // activity_logs are append-only: nothing here updates or deletes them.
 
 import crypto from 'node:crypto';
+import { ATS_PASSED } from '../ats/ats.screening.js';
 import { prisma } from '../../infrastructure/db/prisma.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { ActiveQuestion, AttemptQuestionInput } from './mcqShuffle.js';
@@ -351,14 +352,15 @@ export const examRepository = {
 
   /** True when the application exists, is eligible and belongs to the account. */
   async ownsApplication(accountId: string, applicationId: string): Promise<boolean> {
-    const row = await prisma.candidate.findFirst({ where: { id: applicationId, accountId, eligible: true }, select: { id: true } });
+    // A new application whose resume has not passed ATS screening is not the candidate's to open yet.
+    const row = await prisma.candidate.findFirst({ where: { id: applicationId, accountId, eligible: true, ...ATS_PASSED }, select: { id: true } });
     return row !== null;
   },
 
   /** The account's eligible applications (one when `applicationId` is given), ordered by role name, with the current attempt and its counts. */
   async listApplications(accountId: string, applicationId?: string) {
     const rows = await prisma.candidate.findMany({
-      where: { accountId, eligible: true, ...(applicationId ? { id: applicationId } : {}) },
+      where: { accountId, eligible: true, ...ATS_PASSED, ...(applicationId ? { id: applicationId } : {}) },
       orderBy: [{ jobRole: { name: 'asc' } }, { drive: { round: { roundNumber: 'asc' } } }, { id: 'asc' }],
       select: {
         id: true,

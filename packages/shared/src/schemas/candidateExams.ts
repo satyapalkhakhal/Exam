@@ -5,6 +5,7 @@
 // exam once. Every exam-engine route is scoped by :applicationId, which the
 // API checks belongs to the signed-in account.
 
+import type { CandidateScreeningDto } from './ats.js';
 import { z } from 'zod';
 import type { JobProfileType } from './drives.js';
 import type { ProjectKind, RoundType } from '../enums.js';
@@ -106,7 +107,9 @@ export const PROJECT_VIEWER_MAX_FILE_BYTES = 1024 * 1024;
 
 export interface CandidateExamListDto {
   serverNow: string;
+  /** New applications are listed only once the resume has passed ATS screening. */
   exams: CandidateExamDto[];
+  screening: CandidateScreeningDto;
 }
 
 export interface CandidateExamDetailDto {

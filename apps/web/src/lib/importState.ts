@@ -25,6 +25,8 @@ export interface ImportPreview<V = unknown> {
   updates?: V[];
   /** 1-based file rows that become a new role for an existing person (docs/multi-exam.md). Optional until the API ships. */
   linkedRows?: number[];
+  /** Question import from a Word/PDF paper: its sections and the one previewed (rows = question numbers). */
+  document?: { sections: { title: string; questions: number }[]; selected: number };
 }
 
 export interface ImportResult {
