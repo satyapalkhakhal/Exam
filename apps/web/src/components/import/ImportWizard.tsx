@@ -16,6 +16,7 @@ import {
 } from '@/lib/importState';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -31,7 +32,7 @@ export interface ImportWizardProps {
   templateUrl: string;
   /** Optional filled-in example file, offered next to the header-only template. */
   sampleUrl?: string;
-  previewFn: (file: File, targetId: string, opts?: { updateExisting?: boolean }) => Promise<ImportPreview<Row>>;
+  previewFn: (file: File, targetId: string, opts?: { updateExisting?: boolean; section?: number; mcqMarks?: number; writtenMarks?: number }) => Promise<ImportPreview<Row>>;
   confirmFn: (a: { previewId: string; force?: boolean }) => Promise<ImportResult>;
   /** Called after a successful import so the host page can refresh. */
   onImported?: () => void;
@@ -62,6 +63,9 @@ const COLUMNS: Record<ImportWizardProps['kind'], Column[]> = {
 
 const DUP_TEXT = { IN_FILE: 'Repeated in this file', EXISTS: 'Already exists' } as const;
 const ACCEPT = '.csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+// Questions can also come straight from a question paper written in Word or PDF.
+const ACCEPT_QUESTIONS = `${ACCEPT},.docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document`;
+const isDocument = (f: File | null) => !!f && /\.(docx|pdf)$/i.test(f.name);
 
 export function ImportWizard({ kind, targets, templateUrl, sampleUrl, previewFn, confirmFn, onImported, defaultTargetId }: ImportWizardProps) {
   const [state, dispatch] = useReducer(
@@ -73,6 +77,9 @@ export function ImportWizard({ kind, targets, templateUrl, sampleUrl, previewFn,
   // Candidates only: existing (not yet started) candidates in the file are moved to the
   // chosen job profile and their details refreshed, instead of being skipped.
   const [updateExisting, setUpdateExisting] = useState(false);
+  // Word/PDF question papers: marks for questions that don't state their own.
+  const [mcqMarks, setMcqMarks] = useState('1');
+  const [writtenMarks, setWrittenMarks] = useState('10');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -90,10 +97,16 @@ export function ImportWizard({ kind, targets, templateUrl, sampleUrl, previewFn,
     }
   };
 
-  const preview = () =>
+  const doc = kind === 'QUESTIONS' && isDocument(file);
+  const preview = (section?: number) =>
     run(async () => {
       if (!file || !targetId) return;
-      dispatch({ type: 'PREVIEW_OK', preview: await previewFn(file, targetId, kind === 'CANDIDATES' ? { updateExisting } : undefined) });
+      const opts = kind === 'CANDIDATES'
+        ? { updateExisting }
+        : doc
+          ? { section, mcqMarks: Number(mcqMarks) || 1, writtenMarks: Number(writtenMarks) || 10 }
+          : undefined;
+      dispatch({ type: 'PREVIEW_OK', preview: await previewFn(file, targetId, opts) });
     });
 
   const confirm = (force: boolean) =>
@@ -153,16 +166,36 @@ export function ImportWizard({ kind, targets, templateUrl, sampleUrl, previewFn,
             )}
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="imp-file">CSV or XLSX file (max 5 MB)</Label>
+            <Label htmlFor="imp-file">{kind === 'QUESTIONS' ? 'Question paper (Word or PDF) or CSV / XLSX (max 5 MB)' : 'CSV or XLSX file (max 5 MB)'}</Label>
             <input
               id="imp-file"
               ref={fileRef}
               type="file"
-              accept={ACCEPT}
+              accept={kind === 'QUESTIONS' ? ACCEPT_QUESTIONS : ACCEPT}
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
               className="block w-full text-sm file:mr-3 file:rounded-md file:border file:border-input file:bg-background file:px-3 file:py-1.5 file:text-sm"
             />
           </div>
+          {kind === 'QUESTIONS' && !doc && (
+            <p className="text-xs text-muted-foreground">
+              No spreadsheet needed: upload the question paper as .docx or .pdf. Number each question (1. …), write MCQ options as
+              "A. … | B. … | C. … | D. …" or one per line, and give answers as "Answer: B" or an "Answer key: 1-B, 2-C" line.
+              Questions without options are imported as written questions.
+            </p>
+          )}
+          {doc && (
+            <div className="grid grid-cols-2 gap-3 rounded-md border border-border p-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="imp-mcq-marks">Marks per MCQ</Label>
+                <Input id="imp-mcq-marks" type="number" min={0.5} max={100} step={0.5} value={mcqMarks} onChange={(e) => setMcqMarks(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="imp-written-marks">Marks per written question</Label>
+                <Input id="imp-written-marks" type="number" min={0.5} max={100} step={0.5} value={writtenMarks} onChange={(e) => setWrittenMarks(e.target.value)} />
+              </div>
+              <p className="col-span-2 text-xs text-muted-foreground">Used when a question doesn't state its own marks, e.g. "(5 marks)". Text is imported exactly as written.</p>
+            </div>
+          )}
           {kind === 'CANDIDATES' && (
             <label className="flex items-start gap-2 text-sm">
               <input
@@ -181,7 +214,7 @@ export function ImportWizard({ kind, targets, templateUrl, sampleUrl, previewFn,
             </label>
           )}
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="button" onClick={preview} disabled={busy || !file || !targetId}>
+            <Button type="button" onClick={() => preview()} disabled={busy || !file || !targetId}>
               <FileUp className="mr-1.5 h-4 w-4" />
               {busy ? 'Reading…' : 'Preview'}
             </Button>
@@ -199,6 +232,21 @@ export function ImportWizard({ kind, targets, templateUrl, sampleUrl, previewFn,
 
       {state.step === 'preview' && p && (
         <div className="space-y-3">
+          {p.document && (
+            <div className="space-y-1.5 rounded-md border border-border bg-muted/40 p-3">
+              <Label htmlFor="imp-section">Section of the paper to import</Label>
+              <Select id="imp-section" value={String(p.document.selected)} disabled={busy} onChange={(e) => preview(Number(e.target.value))}>
+                {p.document.sections.map((s, i) => (
+                  <option key={i} value={i}>{s.title} ({s.questions} questions)</option>
+                ))}
+              </Select>
+              {p.document.sections.length > 1 && (
+                <p className="text-xs text-muted-foreground">
+                  This paper has {p.document.sections.length} sections. The one matching this round's job profile is picked first; import each section into its own round. Row = question number.
+                </p>
+              )}
+            </div>
+          )}
           <div className="flex flex-wrap gap-2" aria-label="Preview summary">
             <Badge variant="outline">{p.summary.total} rows</Badge>
             <Badge variant="default">{p.summary.valid} valid</Badge>

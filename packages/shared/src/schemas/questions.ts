@@ -95,7 +95,14 @@ export const QuestionListQuerySchema = z.object({
 });
 export type QuestionListQuery = z.infer<typeof QuestionListQuerySchema>;
 
-export const ImportPreviewBodySchema = z.object({ roundId: z.string().uuid() });
+export const ImportPreviewBodySchema = z.object({
+  roundId: z.string().uuid(),
+  /** Word/PDF question papers only: which section (0-based) to import, and default marks when a question has none written. */
+  section: z.coerce.number().int().min(0).max(200).optional(),
+  mcqMarks: z.coerce.number().min(0.5).max(100).optional(),
+  writtenMarks: z.coerce.number().min(0.5).max(100).optional(),
+});
+export type ImportPreviewBodyInput = z.infer<typeof ImportPreviewBodySchema>;
 
 export const ImportConfirmSchema = z.object({
   previewId: z.string().uuid(),
@@ -150,6 +157,8 @@ export interface ImportPreviewDto<T> {
   updates?: T[];
   /** Candidate import: row numbers of valid rows that attach to an existing account under a new role. */
   linkedRows?: number[];
+  /** Question import from a Word/PDF paper: its sections, and the one previewed (rows = question numbers). */
+  document?: { sections: { title: string; questions: number }[]; selected: number };
 }
 
 export interface QuestionImportRow {

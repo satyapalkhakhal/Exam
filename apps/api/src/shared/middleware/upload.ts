@@ -30,8 +30,28 @@ const uploader = multer({
   },
 });
 
-export function uploadSpreadsheet(field = 'file'): RequestHandler {
-  const single = uploader.single(field);
+// Question import also takes a question paper written in Word or PDF. Browsers
+// label these inconsistently, so the service checks the leading bytes too.
+const DOCUMENTS: Record<string, readonly string[]> = {
+  '.docx': ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/octet-stream', 'application/zip'],
+  '.pdf': ['application/pdf', 'application/octet-stream', 'application/x-pdf'],
+};
+const questionUploader = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 10 },
+  fileFilter(_req, file, cb) {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const mimes = ALLOWED[ext] ?? DOCUMENTS[ext];
+    if (!mimes || !mimes.includes(file.mimetype.toLowerCase())) {
+      cb(badRequest('Only .csv, .xlsx, .docx and .pdf files are supported'));
+      return;
+    }
+    cb(null, true);
+  },
+});
+
+export function uploadSpreadsheet(field = 'file', opts: { documents?: boolean } = {}): RequestHandler {
+  const single = (opts.documents ? questionUploader : uploader).single(field);
   return (req: Request, res: Response, next: NextFunction) => {
     single(req, res, (err: unknown) => {
       if (!err) return next();

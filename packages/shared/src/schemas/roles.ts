@@ -7,9 +7,18 @@ import { JOB_PROFILE_TYPES, type JobProfileType, type RoundDto } from './drives.
 
 const roleName = z.string().trim().min(1).max(120);
 const refCount = z.number().int().min(0).max(100_000);
+export const JOB_DESCRIPTION_MIN = 50;
+export const JOB_DESCRIPTION_MAX = 20_000;
+/** The job description (JD): compulsory. ATS scoring matches its keywords verbatim against resumes. */
+const jobDescription = z
+  .string({ required_error: 'Job description is required' })
+  .trim()
+  .min(JOB_DESCRIPTION_MIN, `Job description must be at least ${JOB_DESCRIPTION_MIN} characters`)
+  .max(JOB_DESCRIPTION_MAX, `Job description must be at most ${JOB_DESCRIPTION_MAX} characters`);
 
 export const JobRoleCreateSchema = z.object({
   name: roleName,
+  description: jobDescription,
   type: z.enum(JOB_PROFILE_TYPES).default('PLACEMENT'),
   refApplicantCount: refCount.optional(),
   /** Super Admin: optional. An HOD's job profile always goes to their own department (this is ignored). */
@@ -20,6 +29,8 @@ export type JobRoleCreateInput = z.infer<typeof JobRoleCreateSchema>;
 export const JobRoleUpdateSchema = z
   .object({
     name: roleName.optional(),
+    /** Can be replaced, never cleared. */
+    description: jobDescription.optional(),
     type: z.enum(JOB_PROFILE_TYPES).optional(),
     refApplicantCount: refCount.optional(),
     active: z.boolean().optional(),
@@ -32,6 +43,8 @@ export type JobRoleUpdateInput = z.infer<typeof JobRoleUpdateSchema>;
 export interface JobRoleDto {
   id: string;
   name: string;
+  /** '' only on job profiles created before JDs were required. */
+  description: string;
   type: JobProfileType;
   refApplicantCount: number;
   active: boolean;

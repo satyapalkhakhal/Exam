@@ -225,6 +225,9 @@ model Department {
 model JobRole {
   id                String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name              String
+  // Job description (JD). Required for every new or edited profile (API); '' only on
+  // profiles made before JDs existed. ATS resume scoring matches it verbatim.
+  description       String         @default("") @db.Text
   type              JobProfileType @default(PLACEMENT)
   refApplicantCount Int            @default(0) @map("ref_applicant_count")
   // null = no department: only the Super Admin decides its candidates.
@@ -383,6 +386,9 @@ model CandidateAccount {
   resumeMimeType   String?   @map("resume_mime_type")
   resumeSize       Int?      @map("resume_size")
   resumeUploadedAt DateTime? @map("resume_uploaded_at") @db.Timestamptz(6)
+  // Text extracted verbatim from the resume for ATS scoring; cleared on every upload and
+  // filled lazily on the first ATS read (null = not extracted yet).
+  resumeText       String?   @map("resume_text") @db.Text
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 

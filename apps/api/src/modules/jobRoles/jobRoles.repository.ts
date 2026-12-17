@@ -20,6 +20,7 @@ type Record_ = Prisma.JobRoleGetPayload<{ include: typeof include }>;
 const toRow = (r: Record_): JobRoleRow => ({
   id: r.id,
   name: r.name,
+  description: r.description,
   type: r.type,
   refApplicantCount: r.refApplicantCount,
   active: r.active,

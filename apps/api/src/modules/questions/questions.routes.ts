@@ -40,7 +40,7 @@ export function createQuestionsRouter(service: QuestionsService): Router {
     '/import/preview',
     superAdmin,
     adminUploadLimiter,
-    uploadSpreadsheet('file'),
+    uploadSpreadsheet('file', { documents: true }),
     validate({ body: ImportPreviewBodySchema }),
     ownRound(bodyField('roundId')),
     c.preview,

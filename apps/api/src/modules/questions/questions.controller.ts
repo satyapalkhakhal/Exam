@@ -3,6 +3,7 @@
 // header-only CSV so nothing in it can be imported by accident.
 
 import type { NextFunction, Request, Response } from 'express';
+import type { ImportPreviewBodyInput } from '@exam/shared';
 import { ok } from '../../shared/http.js';
 import { badRequest, unauthorized } from '../../shared/errors.js';
 import type { QuestionsService } from './questions.service.js';
@@ -39,8 +40,8 @@ export function createQuestionsController(service: QuestionsService) {
     copyFrom: wrap(async (req, res) => ok(res, await service.copyFrom(idOf(req), req.body, actorId(req), ipOf(req)))),
     preview: wrap(async (req, res) => {
       if (!req.file) throw badRequest('A file is required');
-      const { roundId } = req.body as { roundId: string };
-      return ok(res, await service.previewImport(req.file, roundId, actorId(req)));
+      const { roundId, section, mcqMarks, writtenMarks } = req.body as ImportPreviewBodyInput;
+      return ok(res, await service.previewImport(req.file, roundId, actorId(req), { section, mcqMarks, writtenMarks }));
     }),
     confirm: wrap(async (req, res) => ok(res, await service.confirmImport(req.body, actorId(req), ipOf(req)))),
     template: wrap((_req, res) => {
