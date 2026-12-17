@@ -29,3 +29,13 @@ test('landing page: HOD goes to job profiles, others to the dashboard', () => {
   assert.equal(adminHome('SUPER_ADMIN'), '/admin');
   assert.equal(adminHome('EVALUATOR'), '/admin');
 });
+
+test('Feature Control: a switched-off feature leaves the sidebar; the landing page follows', () => {
+  const hod = navFor('HOD', ['CANDIDATES', 'SUBMISSIONS']).map((n) => n.label);
+  assert.deepEqual(hod, ['Candidates', 'Job profiles', 'Submissions']);
+  assert.deepEqual(navFor('EVALUATOR', ['SUBMISSIONS']).map((n) => n.label), ['Submissions']);
+  assert.equal(adminHome('EVALUATOR', ['SUBMISSIONS']), '/admin/submissions');
+  assert.equal(adminHome('EVALUATOR', []), '/admin/no-access');
+  assert.equal(adminHome('HOD', []), '/admin/settings');
+  assert.ok(labels('SUPER_ADMIN').includes('Feature control'));
+});

@@ -2,6 +2,7 @@
 // Barrel: the admin sign-in service wired to Prisma, Redis, the OTP module and
 // the audit log, plus the token helpers the candidate auth module reuses.
 
+import { featuresForRole } from '../featureControl/featureControl.js';
 import bcrypt from 'bcrypt';
 import { env } from '../../infrastructure/config/env.js';
 import { audit } from '../audit/index.js';
@@ -47,4 +48,5 @@ export const adminAuthService = createAdminAuthService({
   sendEmail: async (msg) => sendEmail(msg, await getEmailConfig()),
   webUrl: env.PUBLIC_WEB_URL,
   logResetLinks: env.NODE_ENV !== 'production',
+  featuresFor: featuresForRole,
 });

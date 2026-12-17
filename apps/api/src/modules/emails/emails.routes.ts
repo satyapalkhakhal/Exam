@@ -1,11 +1,17 @@
 // modules/emails/emails.routes.ts
-// Super Admin only: router.ts mounts both routers behind authenticateAdmin +
-// authorize('SUPER_ADMIN'), at /admin/email-templates and /admin/emails (not at
-// /admin, which would gate the evaluator routes mounted after it).
+// router.ts mounts both routers behind authenticateAdmin, authorize('SUPER_ADMIN',
+// 'HOD') and the "Send emails" feature switch, at /admin/email-templates and
+// /admin/emails (not at /admin, which would gate the evaluator routes mounted after
+// it). An HOD reads and previews templates and emails their own department's
+// candidates; editing templates and test sends stay Super Admin only.
 
 import { Router } from 'express';
 import { uploadEmailAttachment } from '../../shared/middleware/upload.js';
+import type { NextFunction, Request, Response } from 'express';
+import { authorize } from '../../shared/middleware/authorize.js';
+import { bodyField, ownDepartment, ownDepartmentCandidates, queryField } from '../../shared/middleware/departmentScope.js';
 import { validate } from '../../shared/middleware/validate.js';
+import { forbidden } from '../../shared/errors.js';
 import { createEmailsController } from './emails.controller.js';
 import type { EmailsService } from './emails.service.js';
 import {
@@ -21,18 +27,22 @@ export function createEmailTemplatesRouter(service: EmailsService): Router {
   const params = EmailTemplateKeyParamsSchema;
   const r = Router();
   r.get('/', c.listTemplates);
-  r.put('/:key', validate({ params, body: EmailTemplateUpdateSchema }), c.saveTemplate);
-  r.post('/:key/reset', validate({ params }), c.resetTemplate);
+  const superAdmin = authorize('SUPER_ADMIN');
+  r.put('/:key', superAdmin, validate({ params, body: EmailTemplateUpdateSchema }), c.saveTemplate);
+  r.post('/:key/reset', superAdmin, validate({ params }), c.resetTemplate);
   r.post('/:key/preview', validate({ params, body: EmailPreviewSchema }), c.preview);
-  r.post('/:key/test', validate({ params, body: EmailPreviewSchema }), c.test);
+  r.post('/:key/test', superAdmin, validate({ params, body: EmailPreviewSchema }), c.test);
   return r;
 }
 
 export function createEmailsRouter(service: EmailsService): Router {
   const c = createEmailsController(service);
   const r = Router();
-  r.post('/send', validate({ body: EmailSendSchema }), c.send);
+  r.post('/send', validate({ body: EmailSendSchema }), ownDepartmentCandidates(bodyField('candidateIds')), c.send);
   r.post('/attachments', uploadEmailAttachment(), c.uploadAttachment);
-  r.get('/', validate({ query: EmailDispatchListQuerySchema }), c.list);
+  // An HOD sees only one of their own candidates' email history at a time.
+  const hodNeedsCandidate = (req: Request, _res: Response, next: NextFunction) =>
+    next(req.admin?.role === 'HOD' && !(req.query as { candidateId?: string }).candidateId ? forbidden('Choose a candidate.') : undefined);
+  r.get('/', validate({ query: EmailDispatchListQuerySchema }), hodNeedsCandidate, ownDepartment('candidate', queryField('candidateId')), c.list);
   return r;
 }

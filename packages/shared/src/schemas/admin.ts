@@ -3,6 +3,7 @@
 // filter, shared by the API (validation) and the web forms. bcrypt only reads
 // the first 72 bytes, so new passwords are capped there.
 
+import type { FeatureKey } from './features.js';
 import { z } from 'zod';
 import { AdminRole } from '../enums.js';
 import { normalizeMobile } from './candidates.js';
@@ -105,6 +106,8 @@ export interface AdminPublic {
   department: { id: string; name: string } | null;
   /** HOD only: a Super Admin let them add off-campus drives. False for the other roles. */
   canAddDrives: boolean;
+  /** Features this admin's role has (Feature Control); Super Admin has all. */
+  features: FeatureKey[];
 }
 
 export interface Paginated<T> {
