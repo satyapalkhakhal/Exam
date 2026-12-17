@@ -18,7 +18,7 @@ const TITLE_SHARE = 0.15;
 // JD filler: never a keyword on its own.
 const STOP = new Set(
   `a about above after again all also am an and any are as at be been being below between both but by can could did do does doing down during each few for from further had has have having he her here hers him his how i if in into is it its itself just me more most must my no nor not now of off on once only or other our ours out over own same she should so some such than that the their theirs them then there these they this those through to too under until up very was we were what when where which while who whom why will with would you your yours
-  ability able across activities additional apply applicant applicants candidate candidates closely company job role position responsibilities responsibility requirements requirement required preferred qualification qualifications skills skill experience experienced years year work working worked team teams strong good excellent knowledge understanding familiarity familiar proficient proficiency etc including include includes various new ensure ensuring well within based using use used per like plus nice must-have opportunity opportunities looking join us we're you'll day days help helps support related relevant key level high multiple across part time full minimum min max least e.g i.e degree`.split(/\s+/),
+  ability able across activities additional apply run runs running plan plans planning track tracks tracking report reports reporting manage manages managing handle handles perform performs prepare prepares maintain maintains coordinate coordinates assist assists own owns hiring hire intern interns internship applicant applicants candidate candidates closely company job role position responsibilities responsibility requirements requirement required preferred qualification qualifications skills skill experience experienced years year work working worked team teams strong good excellent knowledge understanding familiarity familiar proficient proficiency etc including include includes various new ensure ensuring well within based using use used per like plus nice must-have opportunity opportunities looking join us we're you'll day days help helps support related relevant key level high multiple across part time full minimum min max least e.g i.e degree`.split(/\s+/),
 );
 
 const REQUIRED_HEAD = /\b(requir|must|mandatory|essential|qualification|eligibilit|what you( will)? need|who you are|key skills|technical skills|skills)\w*/i;
@@ -87,7 +87,10 @@ export function extractJdKeywords(jd: string, jobTitle = ''): { term: string; im
       if (!after.trim()) continue;
     }
     const body = line.includes(':') && line.indexOf(':') < 40 ? line.slice(line.indexOf(':') + 1) : line;
-    const listy = BULLET.test(line) || /[,;|]/.test(body) || section !== 'GENERAL';
+    // Phrases come from lists: bullets, requirement / good-to-have sections, or "Skills: a, b" lines.
+    // A comma inside an ordinary sentence ("Plan campaigns, track CAC …") is not a list.
+    const sentence = /[.!?]$/.test(line) && body.split(/\s+/).length > 8;
+    const listy = BULLET.test(line) || (section !== 'GENERAL' && !sentence) || (body !== line && /[,;|]/.test(body));
     // 1) list items -> phrases
     if (listy) {
       for (const item of body.replace(BULLET, '').split(/[,;|]|\s\/\s|\band\b|\bor\b/i)) {
@@ -106,7 +109,9 @@ export function extractJdKeywords(jd: string, jobTitle = ''): { term: string; im
       else counts.set(k, { word: w, n: 1 });
     }
   }
-  for (const { word, n } of counts.values()) if (n >= 2) add(word, 'GENERAL', n);
+  // Repeated single words, unless already part of a keyword phrase ("Ads" when "Google Ads" is one).
+  const phraseWords = new Set([...found.keys()].filter((k) => k.includes(' ')).flatMap((k) => k.split(' ')));
+  for (const { word, n } of counts.values()) if (n >= 2 && !phraseWords.has(word.toLowerCase())) add(word, 'GENERAL', n);
 
   return [...found.values()]
     .sort((a, b) => rank[b.importance] - rank[a.importance] || b.score - a.score)

@@ -7,7 +7,7 @@ export const atsRepository: AtsRepository = {
     const c = await prisma.candidate.findUnique({
       where: { id: candidateId },
       select: {
-        jobRole: { select: { id: true, name: true, description: true } },
+        jobRole: { select: { id: true, name: true, description: true, atsPassScore: true } },
         account: { select: { id: true, resumeKey: true, resumeFileName: true, resumeMimeType: true, resumeText: true } },
       },
     });

@@ -8,7 +8,7 @@ import { Router } from 'express';
 import { adminAuthService, createAdminAuthRouter } from './modules/adminAuth/index.js';
 import { adminUsersService, createAdminUsersRouter } from './modules/adminUsers/index.js';
 import { createJobRolesRouter, jobRoles } from './modules/jobRoles/index.js';
-import { ats, createAtsCandidateRouter, createJdFileRouter } from './modules/ats/index.js';
+import { ats, atsScreening, createAtsCandidateRouter, createJdFileRouter } from './modules/ats/index.js';
 import { createDepartmentsRouter, departments } from './modules/departments/index.js';
 import { createDrivesRouter, drives } from './modules/drives/index.js';
 import { createQuestionsRouter, createRoundQuestionsRouter, questions } from './modules/questions/index.js';
@@ -59,7 +59,7 @@ router.use('/admin/questions', authenticateAdmin, createQuestionsRouter(question
 // Per-route Super Admin guard inside: /admin/candidates/:id/decision (results router) is also open to HODs.
 router.use('/admin/candidates', authenticateAdmin, createCandidatesRouter(candidates));
 router.use('/admin/candidates', authenticateAdmin, createAdminResumeRouter(resumes));
-router.use('/admin/candidates', authenticateAdmin, createAtsCandidateRouter(ats));
+router.use('/admin/candidates', authenticateAdmin, createAtsCandidateRouter(ats, atsScreening));
 router.use('/admin/candidates', authenticateAdmin, createAdminProjectRouter(projects));
 router.use('/admin/submissions', authenticateAdmin, createEvaluationRouter(evaluation));
 // Last /admin mount: dashboard, leaderboard, decisions, exports (per-route roles).

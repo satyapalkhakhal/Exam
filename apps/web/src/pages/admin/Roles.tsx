@@ -17,7 +17,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Lock, Upload } from 'lucide-react';
-import { AdminRole, PROJECT_KIND_LABELS, ROUND_TYPE_LABELS, collegeCodeOf, collegeNameOf, examAvailability, JOB_DESCRIPTION_MAX, JOB_DESCRIPTION_MIN, JOB_PROFILE_TYPES, JOB_PROFILE_TYPE_LABELS, type DriveDto, type ExamAvailability, type JobProfileType, type RoundDto, type RoundType } from '@exam/shared';
+import { AdminRole, PROJECT_KIND_LABELS, ROUND_TYPE_LABELS, ATS_PASS_SCORE_DEFAULT, collegeCodeOf, collegeNameOf, examAvailability, JOB_DESCRIPTION_MAX, JOB_DESCRIPTION_MIN, JOB_PROFILE_TYPES, JOB_PROFILE_TYPE_LABELS, type DriveDto, type ExamAvailability, type JobProfileType, type RoundDto, type RoundType } from '@exam/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -53,6 +53,7 @@ const roleSchema = z.object({
     .trim()
     .min(JOB_DESCRIPTION_MIN, `Enter the job description (at least ${JOB_DESCRIPTION_MIN} characters), or upload it as PDF/DOCX`)
     .max(JOB_DESCRIPTION_MAX, `At most ${JOB_DESCRIPTION_MAX} characters`),
+  atsPassScore: z.coerce.number({ invalid_type_error: 'Enter a score from 0 to 100' }).int('Whole numbers only').min(0, 'At least 0').max(100, 'At most 100'),
   type: z.enum(JOB_PROFILE_TYPES),
   // '' = no department (legacy job profile); only the Super Admin sees the field.
   departmentId: z.string(),
@@ -66,7 +67,7 @@ function RoleDialog({ role, canPickDepartment, onClose }: { role: JobRole | 'new
   const existing = role !== null && role !== 'new' ? role : null;
   const { register, handleSubmit, reset, setValue, watch, formState: { errors } } = useForm<RoleValues>({
     resolver: zodResolver(roleSchema),
-    values: { name: existing?.name ?? '', description: existing?.description ?? '', type: existing?.type ?? 'PLACEMENT', departmentId: existing?.department?.id ?? '' },
+    values: { name: existing?.name ?? '', description: existing?.description ?? '', atsPassScore: existing?.atsPassScore ?? ATS_PASS_SCORE_DEFAULT, type: existing?.type ?? 'PLACEMENT', departmentId: existing?.department?.id ?? '' },
   });
   const jdLength = watch('description')?.trim().length ?? 0;
   const close = () => {
@@ -99,11 +100,11 @@ function RoleDialog({ role, canPickDepartment, onClose }: { role: JobRole | 'new
             const before = existing?.department?.id ?? '';
             if (existing) {
               save.mutate(
-                { id: existing.id, name: v.name, description: v.description, type: v.type, ...(canPickDepartment && v.departmentId !== before ? { departmentId: v.departmentId || null } : {}) },
+                { id: existing.id, name: v.name, description: v.description, atsPassScore: v.atsPassScore, type: v.type, ...(canPickDepartment && v.departmentId !== before ? { departmentId: v.departmentId || null } : {}) },
                 { onSuccess: close },
               );
             } else {
-              save.mutate({ name: v.name, description: v.description, type: v.type, ...(canPickDepartment && v.departmentId ? { departmentId: v.departmentId } : {}) }, { onSuccess: close });
+              save.mutate({ name: v.name, description: v.description, atsPassScore: v.atsPassScore, type: v.type, ...(canPickDepartment && v.departmentId ? { departmentId: v.departmentId } : {}) }, { onSuccess: close });
             }
           })}
         >
@@ -134,6 +135,11 @@ function RoleDialog({ role, canPickDepartment, onClose }: { role: JobRole | 'new
               <p className="text-xs text-muted-foreground">
                 Required ({jdLength}/{JOB_DESCRIPTION_MAX}). Resumes are ATS-scored against its keywords verbatim; list skills under headings like "Requirements:" and "Good to have:".
               </p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="role-ats">ATS cut-off score (0–100)</Label>
+              <Input id="role-ats" type="number" min={0} max={100} step={1} className="w-32" error={errors.atsPassScore?.message} {...register('atsPassScore')} />
+              <p className="text-xs text-muted-foreground">Resumes scoring below this are marked <strong>Reject</strong>; at or above, <strong>Shortlist</strong>.</p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="role-type">Type</Label>

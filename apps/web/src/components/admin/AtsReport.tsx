@@ -8,7 +8,9 @@
 import { useState } from 'react';
 import { CheckCircle2, ChevronDown, ChevronRight, ScanSearch, XCircle } from 'lucide-react';
 import type { AtsKeywordDto, AtsReportDto, AtsStatus } from '@exam/shared';
-import { useAtsReport } from '@/api/admin/candidates';
+import { useAtsGate, useAtsOverride, useAtsReport } from '@/api/admin/candidates';
+import { Input } from '@/components/ui/input';
+import { formatIst } from '@/lib/istTime';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
@@ -60,11 +62,22 @@ function Report({ r }: { r: AtsReportDto }) {
   }
   const b = r.breakdown;
   const missingRequired = r.keywords.filter((k) => k.importance === 'REQUIRED' && !k.matched);
+  const reject = r.verdict === 'REJECT';
   return (
     <div className="space-y-3">
+      <div
+        role="status"
+        className={`flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 ${reject ? 'border-destructive/40 bg-destructive/10 text-destructive' : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'}`}
+      >
+        {reject ? <XCircle className="h-5 w-5" aria-hidden /> : <CheckCircle2 className="h-5 w-5" aria-hidden />}
+        <span className="text-base font-semibold">{reject ? 'ATS: Reject' : 'ATS: Shortlist'}</span>
+        <span className="text-sm">
+          Score {r.score} is {reject ? 'below' : 'at or above'} the cut-off of {r.passScore} for {r.jobRole.name}.
+        </span>
+      </div>
       <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
         <div>
-          <p className="text-xs text-muted-foreground">ATS score vs {r.jobRole.name}</p>
+          <p className="text-xs text-muted-foreground">ATS score vs {r.jobRole.name} (cut-off {r.passScore})</p>
           <p className={`text-3xl font-semibold tabular-nums ${scoreTone(r.score)}`}>{r.score}<span className="text-base text-muted-foreground">/100</span></p>
         </div>
         <dl className="grid grid-cols-3 gap-x-6 gap-y-1 text-xs">
@@ -112,6 +125,48 @@ function Report({ r }: { r: AtsReportDto }) {
   );
 }
 
+/** New applications only: whether the exam is shown to the candidate, and HR's way to let them through. */
+function Gate({ candidateId }: { candidateId: string }) {
+  const gate = useAtsGate(candidateId);
+  const override = useAtsOverride(candidateId);
+  const [reason, setReason] = useState('');
+  const [asking, setAsking] = useState(false);
+  const g = gate.data;
+  if (!g || !g.required) return null;
+  const text =
+    g.verdict === 'REJECT' ? `Rejected by ATS (score ${g.score ?? '–'}): the exam is hidden and the candidate sees a rejection message.`
+    : g.verdict === 'SHORTLIST' ? `Passed ATS${g.score !== null ? ` (score ${g.score})` : ' (no JD to score against)'}: the exam is visible.`
+    : g.verdict === 'OVERRIDE' ? 'Let through by HR: the exam is visible.'
+    : 'Waiting for a readable resume: the exam stays hidden until it is uploaded and screened.';
+  const canOverride = g.verdict === 'REJECT' || g.verdict === null;
+  return (
+    <div className="space-y-2 rounded-md border border-border bg-muted/40 px-3 py-2">
+      <p>
+        <span className="font-medium">Exam access: </span>
+        {text}
+        {g.checkedAt && <span className="text-muted-foreground"> · {formatIst(g.checkedAt)}</span>}
+      </p>
+      {canOverride && !asking && (
+        <Button type="button" size="sm" variant="outline" onClick={() => setAsking(true)}>Allow to take exam</Button>
+      )}
+      {canOverride && asking && (
+        <form
+          className="flex flex-wrap items-start gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            override.mutate(reason.trim(), { onSuccess: () => setAsking(false) });
+          }}
+        >
+          <Input aria-label="Reason" placeholder="Reason (recorded in the audit log)" value={reason} onChange={(e) => setReason(e.target.value)} className="max-w-sm" />
+          <Button type="submit" size="sm" disabled={override.isPending || reason.trim().length < 3}>{override.isPending ? 'Saving…' : 'Confirm'}</Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setAsking(false)}>Cancel</Button>
+          {override.isError && <p role="alert" className="w-full text-xs text-destructive">{override.error.message}</p>}
+        </form>
+      )}
+    </div>
+  );
+}
+
 export function AtsReport({ candidateId, hasResume }: { candidateId: string; hasResume: boolean }) {
   const [open, setOpen] = useState(false);
   const q = useAtsReport(candidateId, open);
@@ -125,6 +180,7 @@ export function AtsReport({ candidateId, hasResume }: { candidateId: string; has
           </Button>
         )}
       </div>
+      <Gate candidateId={candidateId} />
       {open && q.isPending && <p className="text-muted-foreground">Parsing resume…</p>}
       {open && q.isError && <p role="alert" className="text-destructive">{q.error.message}</p>}
       {q.data && <Report r={q.data} />}

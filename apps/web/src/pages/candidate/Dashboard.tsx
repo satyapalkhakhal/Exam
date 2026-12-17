@@ -87,7 +87,17 @@ export default function CandidateDashboard() {
       <main className="mx-auto max-w-3xl space-y-6 px-4 py-6">
         <h1 className="text-xl font-semibold">My exams</h1>
 
-        <ResumeBanner />
+        <ResumeBanner required={list.data?.screening.resumeRequired ?? false} unreadable={list.data?.screening.resumeUnreadable ?? false} />
+
+        {(list.data?.screening.rejected ?? []).map((r) => (
+          <div key={r.applicationId} role="status" className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm">
+            <p className="font-semibold">{r.jobRole.name}</p>
+            <p className="mt-1 text-muted-foreground">
+              Thank you for applying. After reviewing your resume against the requirements of this role, we are unable to take your
+              application forward, so its exam is not available to you. We wish you the best and encourage you to apply for future openings.
+            </p>
+          </div>
+        ))}
 
         {list.isPending && <p className="text-sm text-muted-foreground" role="status">Loading your exams…</p>}
         {list.isError && (
@@ -96,7 +106,7 @@ export default function CandidateDashboard() {
           </p>
         )}
 
-        {list.data && list.data.exams.length === 0 && (
+        {list.data && list.data.exams.length === 0 && !list.data.screening.resumeRequired && !list.data.screening.resumeUnreadable && list.data.screening.rejected.length === 0 && (
           <Card>
             <CardContent className="p-6 text-center text-sm text-muted-foreground">
               No exams have been assigned to you yet. HR will enrol you; check back later.

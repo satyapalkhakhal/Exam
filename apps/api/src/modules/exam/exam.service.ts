@@ -13,6 +13,7 @@
 // is refused while another application of the account has a running attempt,
 // checked under the account row lock.
 
+import type { CandidateScreeningDto } from '@exam/shared';
 import crypto from 'node:crypto';
 import { countWords, examAvailability, type CandidateExamDetailDto, type CandidateExamDto, type CandidateExamListDto, type ExamEventsInput, type ExamFeedbackValues, type ExamStartInput, type ExamState, type ExamSummaryDto, type JobProfileType, type ProjectKind, type RoundType, type SaveAnswerInput, type SaveAnswerResult, type SaveChoiceInput } from '@exam/shared';
 import { logger } from '../../infrastructure/logger/logger.js';
@@ -44,6 +45,8 @@ export interface ExamServiceDeps {
   recordStartLocation: (auth: { id: string; sessionFamily: string }, applicationId: string, location: ExamStartInput['location'], client: ClientInfo) => Promise<void>;
   queue: { enqueue: (attemptId: string, endsAt: Date) => Promise<void>; remove: (attemptId: string) => Promise<void> };
   bindFamily: (family: string, accountId: string) => Promise<void>;
+  /** ATS screening of new applications: scored before listing; the dashboard says why some are hidden. */
+  screening?: { screenAccount: (accountId: string) => Promise<void>; screeningFor: (accountId: string) => Promise<CandidateScreeningDto> };
   now?: () => Date;
 }
 
@@ -569,8 +572,13 @@ export function createExamService(deps: ExamServiceDeps) {
     });
   }
 
+  const NO_SCREENING: CandidateScreeningDto = { resumeRequired: false, resumeUnreadable: false, rejected: [] };
+
   async function listExams(accountId: string): Promise<CandidateExamListDto> {
-    return { serverNow: now().toISOString(), exams: await loadExams(accountId) };
+    // Catches applications added after the resume was uploaded.
+    await deps.screening?.screenAccount(accountId);
+    const [exams, screening] = await Promise.all([loadExams(accountId), deps.screening?.screeningFor(accountId) ?? NO_SCREENING]);
+    return { serverNow: now().toISOString(), exams, screening };
   }
 
   async function getExam(accountId: string, applicationId: string): Promise<CandidateExamDetailDto> {

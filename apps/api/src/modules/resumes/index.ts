@@ -4,6 +4,7 @@
 import { requireStore } from '../../infrastructure/storage/index.js';
 import { logger } from '../../infrastructure/logger/logger.js';
 import { audit } from '../audit/index.js';
+import { atsScreening } from '../ats/index.js';
 import { resumesRepository } from './resumes.repository.js';
 import { createResumesService } from './resumes.service.js';
 
@@ -17,4 +18,5 @@ export const resumes = createResumesService({
   audit: (entry) => audit.record(entry),
   warn: (message, meta) => logger.warn(message, meta),
   now: () => new Date(),
+  afterUpload: (accountId) => atsScreening.screenAccount(accountId),
 });

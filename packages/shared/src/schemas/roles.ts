@@ -8,6 +8,9 @@ import { JOB_PROFILE_TYPES, type JobProfileType, type RoundDto } from './drives.
 const roleName = z.string().trim().min(1).max(120);
 const refCount = z.number().int().min(0).max(100_000);
 export const JOB_DESCRIPTION_MIN = 50;
+export const ATS_PASS_SCORE_DEFAULT = 50;
+/** ATS cut-off 0–100: resumes scoring below it are shown as Reject. */
+const atsPassScore = z.number().int().min(0).max(100);
 export const JOB_DESCRIPTION_MAX = 20_000;
 /** The job description (JD): compulsory. ATS scoring matches its keywords verbatim against resumes. */
 const jobDescription = z
@@ -19,6 +22,7 @@ const jobDescription = z
 export const JobRoleCreateSchema = z.object({
   name: roleName,
   description: jobDescription,
+  atsPassScore: atsPassScore.optional(),
   type: z.enum(JOB_PROFILE_TYPES).default('PLACEMENT'),
   refApplicantCount: refCount.optional(),
   /** Super Admin: optional. An HOD's job profile always goes to their own department (this is ignored). */
@@ -31,6 +35,7 @@ export const JobRoleUpdateSchema = z
     name: roleName.optional(),
     /** Can be replaced, never cleared. */
     description: jobDescription.optional(),
+    atsPassScore: atsPassScore.optional(),
     type: z.enum(JOB_PROFILE_TYPES).optional(),
     refApplicantCount: refCount.optional(),
     active: z.boolean().optional(),
@@ -45,6 +50,8 @@ export interface JobRoleDto {
   name: string;
   /** '' only on job profiles created before JDs were required. */
   description: string;
+  /** ATS cut-off 0–100. */
+  atsPassScore: number;
   type: JobProfileType;
   refApplicantCount: number;
   active: boolean;

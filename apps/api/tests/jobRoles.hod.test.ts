@@ -9,7 +9,7 @@ const D1 = '00000000-0000-4000-8000-0000000000d1';
 const D2 = '00000000-0000-4000-8000-0000000000d2';
 const R = '00000000-0000-4000-8000-000000000001';
 const row = (over: Partial<JobRoleRow> = {}): JobRoleRow => ({
-  id: R, name: 'Backend', description: 'JD', type: 'PLACEMENT', refApplicantCount: 0, active: true, department: { id: D1, name: 'Tech' }, rounds: [], candidateCount: 0, ...over,
+  id: R, name: 'Backend', description: 'JD', atsPassScore: 50, type: 'PLACEMENT', refApplicantCount: 0, active: true, department: { id: D1, name: 'Tech' }, rounds: [], candidateCount: 0, ...over,
 });
 
 function setup(stored: JobRoleRow | null = row(), departments: Record<string, boolean> = { [D1]: true, [D2]: true }) {
