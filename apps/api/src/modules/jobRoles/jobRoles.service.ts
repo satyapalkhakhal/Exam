@@ -15,6 +15,7 @@ import { toRoundDto, type DriveRow, type RoundRow } from '../drives/index.js';
 export interface JobRoleRow {
   id: string;
   name: string;
+  description: string;
   type: JobProfileType;
   refApplicantCount: number;
   active: boolean;
@@ -31,7 +32,7 @@ export interface JobRolesRepository {
   departmentActive(id: string): Promise<boolean | null>;
   /** Creates the role and its Round 1; throws CONFLICT when (name, type) is taken (case-insensitive). */
   create(
-    data: { name: string; type: JobProfileType; refApplicantCount: number; departmentId: string | null },
+    data: { name: string; description: string; type: JobProfileType; refApplicantCount: number; departmentId: string | null },
     audit: (id: string) => AuditRecord,
   ): Promise<JobRoleRow>;
   /** Throws CONFLICT when the new (name, type) is taken. */
@@ -56,6 +57,7 @@ export interface Viewer {
 const toDto = (r: JobRoleRow, drivesByRound: Map<string, DriveRow[]> | null): JobRoleDto => ({
   id: r.id,
   name: r.name,
+  description: r.description,
   type: r.type,
   refApplicantCount: r.refApplicantCount,
   active: r.active,
@@ -93,7 +95,7 @@ export function createJobRolesService(repo: JobRolesRepository, deps: JobRolesDe
     const departmentId = viewer.role === 'HOD' ? viewer.departmentId : (input.departmentId ?? null);
     if (viewer.role === 'HOD' && !departmentId) throw forbidden('Your account has no department.');
     if (departmentId) await checkDepartment(departmentId);
-    const row = await repo.create({ name: input.name, type: input.type, refApplicantCount: input.refApplicantCount ?? 0, departmentId }, (id) => ({
+    const row = await repo.create({ name: input.name, description: input.description, type: input.type, refApplicantCount: input.refApplicantCount ?? 0, departmentId }, (id) => ({
       adminId: viewer.id,
       action: 'JOB_ROLE_CREATED',
       entity: ENTITY,

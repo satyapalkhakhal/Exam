@@ -30,6 +30,17 @@ import { hashFor } from '../../shared/utils/questionHash.js';
 import { readSheet } from '../../shared/utils/spreadsheet.js';
 import type { AuditRecord } from '../audit/index.js';
 import { parseQuestionRows, TEMPLATE_COLUMNS, type ParsedQuestions } from './questionImport.parser.js';
+import { parseQuestionDocument, pickSection, sectionToRows } from './questionDocument.parser.js';
+import { extractDocumentText } from '../ats/ats.extract.js';
+
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+/** Word/PDF imports only. */
+export interface DocumentOptions {
+  section?: number;
+  mcqMarks?: number;
+  writtenMarks?: number;
+}
 
 export interface QuestionRow {
   id: string;
@@ -61,7 +72,7 @@ export interface NewQuestion {
 
 export interface QuestionsRepository {
   /** null when the round does not exist; otherwise whether its questions are locked and whether it is a PROJECT round. */
-  roundLockState(roundId: string): Promise<{ locked: boolean; isProject: boolean } | null>;
+  roundLockState(roundId: string): Promise<{ locked: boolean; isProject: boolean; jobRoleName?: string } | null>;
   findById(id: string): Promise<QuestionRow | null>;
   list(roundId: string, skip: number, take: number): Promise<{ rows: QuestionRow[]; total: number }>;
   existingHashes(roundId: string): Promise<Set<string>>;
@@ -252,16 +263,50 @@ export function createQuestionsService(repo: QuestionsRepository, deps: Question
     return { questionsLocked: false };
   }
 
+  /** A Word/PDF question paper -> rows of one section, in the spreadsheet's shape. */
+  async function readDocument(
+    file: { buffer: Buffer; originalname: string },
+    jobRoleName: string,
+    opts: DocumentOptions,
+  ): Promise<{ sheet: { rows: Record<string, string>[]; rowNumbers: number[] }; document: NonNullable<ImportPreviewDto<QuestionImportRow>['document']> }> {
+    const isPdf = file.originalname.toLowerCase().endsWith('.pdf');
+    const head = file.buffer.subarray(0, 4).toString('latin1');
+    if (isPdf ? head !== '%PDF' : head !== 'PK\u0003\u0004') throw badRequest(`This is not a real ${isPdf ? 'PDF' : 'Word (.docx)'} file.`, 'INVALID_FILE_TYPE');
+    const out = await extractDocumentText(new Uint8Array(file.buffer), isPdf ? 'application/pdf' : DOCX_MIME);
+    if (out.kind !== 'ok') throw badRequest('No text could be read from this file (is it a scanned image?).');
+    const sections = parseQuestionDocument(out.text);
+    if (sections.length === 0) {
+      throw badRequest('No questions found. Number each question ("1. …"), put MCQ options as "A. … | B. … | C. … | D. …" or one per line, and add "Answer: B" or an "Answer key: 1-B, 2-C" line.');
+    }
+    const selected = opts.section !== undefined ? opts.section : pickSection(sections, jobRoleName);
+    const chosen = sections[selected];
+    if (!chosen) throw badRequest(`This file has ${sections.length} section(s); section ${selected + 1} does not exist.`);
+    return {
+      sheet: sectionToRows(chosen, { mcqMarks: opts.mcqMarks ?? 1, writtenMarks: opts.writtenMarks ?? 10 }),
+      document: { sections: sections.map((s) => ({ title: s.title || 'Questions', questions: s.questions.length })), selected },
+    };
+  }
+
   async function previewImport(
     file: { buffer: Buffer; originalname: string },
     roundId: string,
     actorId: string,
+    opts: DocumentOptions = {},
   ): Promise<ImportPreviewDto<QuestionImportRow>> {
     await assertWritable(roundId);
-    const sheet = await readSheet(file.buffer, file.originalname);
-    const missing = (['question_text', 'max_marks'] as const).filter((c) => !sheet.headers.includes(c));
-    if (missing.length > 0) {
-      throw badRequest(`Missing required column: ${missing.join(', ')}. Expected: ${TEMPLATE_COLUMNS.join(', ')}`);
+    const isDocument = /\.(docx|pdf)$/i.test(file.originalname);
+    let document: ImportPreviewDto<QuestionImportRow>['document'];
+    let sheet: { rows: Record<string, string>[]; rowNumbers?: number[] };
+    if (isDocument) {
+      const state = await repo.roundLockState(roundId);
+      ({ sheet, document } = await readDocument(file, state?.jobRoleName ?? '', opts));
+    } else {
+      const s = await readSheet(file.buffer, file.originalname);
+      const missing = (['question_text', 'max_marks'] as const).filter((c) => !s.headers.includes(c));
+      if (missing.length > 0) {
+        throw badRequest(`Missing required column: ${missing.join(', ')}. Expected: ${TEMPLATE_COLUMNS.join(', ')}`);
+      }
+      sheet = s;
     }
     const parsed = parseQuestionRows(sheet.rows, await repo.existingHashes(roundId), sheet.rowNumbers);
     let next = (await repo.maxDisplayOrder(roundId)) + 1;
@@ -277,7 +322,8 @@ export function createQuestionsService(repo: QuestionsRepository, deps: Question
       displayOrder: d.displayOrder ?? next++,
     }));
     const previewId = randomUUID();
-    const fileHash = sha256(file.buffer.toString('base64'));
+    // Each section of a paper is its own import: importing section 2 after section 1 is not a re-import.
+    const fileHash = sha256(file.buffer.toString('base64') + (document ? `#section${document.selected}` : ''));
     const cached: CachedPreview = {
       ...parsed,
       adminId: actorId,
@@ -295,6 +341,7 @@ export function createQuestionsService(repo: QuestionsRepository, deps: Question
       valid: rows,
       errors: parsed.errors,
       duplicates: parsed.duplicates,
+      ...(document ? { document } : {}),
     };
   }
 

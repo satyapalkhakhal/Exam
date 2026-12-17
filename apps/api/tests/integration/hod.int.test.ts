@@ -79,15 +79,15 @@ let ownRoleId = '';
 let otherRoleId = '';
 
 test('HOD creates job profiles in their own department only and sees only those', async () => {
-  const own = await hod.post('/api/admin/roles').send({ name: 'Backend Engineer', type: 'PLACEMENT' });
+  const own = await hod.post('/api/admin/roles').send({ description: 'Build and run backend services with Node.js, PostgreSQL and Redis for the hiring team.', name: 'Backend Engineer', type: 'PLACEMENT' });
   assert.equal(own.status, 201, JSON.stringify(own.body));
   assert.equal(own.body.data.department.id, techId);
   ownRoleId = own.body.data.id;
-  assert.equal((await hod.post('/api/admin/roles').send({ name: 'Ops Analyst', type: 'PLACEMENT', departmentId: opsId })).status, 403);
-  const other = await sa.post('/api/admin/roles').send({ name: 'Ops Analyst', type: 'PLACEMENT', departmentId: opsId });
+  assert.equal((await hod.post('/api/admin/roles').send({ description: 'Build and run backend services with Node.js, PostgreSQL and Redis for the hiring team.', name: 'Ops Analyst', type: 'PLACEMENT', departmentId: opsId })).status, 403);
+  const other = await sa.post('/api/admin/roles').send({ description: 'Build and run backend services with Node.js, PostgreSQL and Redis for the hiring team.', name: 'Ops Analyst', type: 'PLACEMENT', departmentId: opsId });
   assert.equal(other.status, 201);
   otherRoleId = other.body.data.id;
-  await sa.post('/api/admin/roles').send({ name: 'Legacy', type: 'PLACEMENT' });
+  await sa.post('/api/admin/roles').send({ description: 'Build and run backend services with Node.js, PostgreSQL and Redis for the hiring team.', name: 'Legacy', type: 'PLACEMENT' });
 
   const list = await hod.get('/api/admin/roles');
   assert.deepEqual(list.body.data.map((r: { name: string }) => r.name), ['Backend Engineer']);
