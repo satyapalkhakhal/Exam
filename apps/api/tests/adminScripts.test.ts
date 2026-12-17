@@ -59,6 +59,7 @@ function fakeAdmins() {
     active: true,
     lastLoginAt: null,
     department: null,
+    canAddDrives: false,
     lockedUntil: new Date(Date.now() + 600_000),
     createdAt: new Date(),
     passwordHash: 'old',

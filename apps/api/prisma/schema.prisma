@@ -178,6 +178,8 @@ model AdminUser {
   role             AdminRole
   // Set for (and only for) an HOD: check admin_users_hod_department_check.
   departmentId     String?   @map("department_id") @db.Uuid
+  // HOD only: may add off-campus drives to their department's rounds (granted by a Super Admin).
+  canAddDrives     Boolean   @default(false) @map("can_add_drives")
   active           Boolean   @default(true)
   failedLoginCount Int       @default(0) @map("failed_login_count")
   lockedUntil      DateTime? @map("locked_until") @db.Timestamptz(6)

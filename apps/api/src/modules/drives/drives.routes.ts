@@ -5,11 +5,11 @@
 //   /admin/colleges            GET (also HOD, read-only), POST; /admin/colleges/:id PATCH
 //   /admin/roles/:id/rounds    POST (next round number)      also HOD, own department
 //   /admin/rounds/:id          PUT (duration, name, weights) also HOD, own department
-//   /admin/rounds/:id/drives   POST
+//   /admin/rounds/:id/drives   POST                          also an HOD a Super Admin allowed (canAddDrives): own department, off-campus only
 //   /admin/drives              GET (filters); /admin/drives/:id PATCH
 //   /admin/drives/:id/promote  POST (move shortlisted to round n+1, same college + batch)
 
-import { Router } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
   CollegeCreateSchema,
@@ -23,10 +23,29 @@ import {
 import { authorize } from '../../shared/middleware/authorize.js';
 import { validate } from '../../shared/middleware/validate.js';
 import { ownDepartment, param } from '../../shared/middleware/departmentScope.js';
+import { forbidden } from '../../shared/errors.js';
 import { createDrivesController } from './drives.controller.js';
 import type { DrivesService } from './drives.service.js';
 
 const IdParams = z.object({ id: z.string().uuid() });
+
+/**
+ * An HOD adds a drive only when a Super Admin allowed it (admin_users.can_add_drives),
+ * and then only an off-campus one (LinkedIn, internal references); college drives stay with HR.
+ */
+function hodDriveAccess(req: Request, _res: Response, next: NextFunction): void {
+  if (req.admin?.role === 'HOD') {
+    if (!req.admin.canAddDrives) {
+      next(forbidden('You do not have access to add drives. Ask a Super Admin to allow it.'));
+      return;
+    }
+    if ((req.body as { collegeId?: unknown }).collegeId !== null) {
+      next(forbidden('Department heads can add off-campus drives only. HR adds college drives.'));
+      return;
+    }
+  }
+  next();
+}
 
 export function createDrivesRouter(service: DrivesService): Router {
   const c = createDrivesController(service);
@@ -39,7 +58,7 @@ export function createDrivesRouter(service: DrivesService): Router {
   const setup = authorize('SUPER_ADMIN', 'HOD');
   r.post('/roles/:id/rounds', setup, validate({ params: IdParams, body: RoundCreateSchema }), ownDepartment('jobRole', param('id')), c.addRound);
   r.put('/rounds/:id', setup, validate({ params: IdParams, body: RoundSettingsSchema }), ownDepartment('round', param('id')), c.updateRound);
-  r.post('/rounds/:id/drives', sa, validate({ params: IdParams, body: DriveCreateSchema }), c.createDrive);
+  r.post('/rounds/:id/drives', setup, validate({ params: IdParams, body: DriveCreateSchema }), hodDriveAccess, ownDepartment('round', param('id')), c.createDrive);
   r.get('/drives', sa, validate({ query: DriveListQuerySchema }), c.listDrives);
   r.patch('/drives/:id', sa, validate({ params: IdParams, body: DriveUpdateSchema }), c.updateDrive);
   r.post('/drives/:id/promote', sa, validate({ params: IdParams }), c.promote);

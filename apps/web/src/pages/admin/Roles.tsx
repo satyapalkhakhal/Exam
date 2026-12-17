@@ -288,7 +288,7 @@ interface RoundActions {
   editDrive: (drive: DriveDto, round: RoundDto, label: string) => void;
 }
 
-function RoundSection({ role, round, actions, readOnlyDrives }: { role: JobRole; round: RoundDto; actions: RoundActions; readOnlyDrives: boolean }) {
+function RoundSection({ role, round, actions, readOnlyDrives, canAddOffCampus }: { role: JobRole; round: RoundDto; actions: RoundActions; readOnlyDrives: boolean; canAddOffCampus: boolean }) {
   const toggle = useSaveDrive();
   const label = `${jobProfileLabel(role)} · Round ${round.roundNumber}`;
   const drives = round.drives ?? [];
@@ -316,11 +316,11 @@ function RoundSection({ role, round, actions, readOnlyDrives }: { role: JobRole;
           {round.type === 'TEST' && (
             <Button size="sm" variant="outline" disabled={round.questionsLocked} onClick={() => actions.copyInto(round, label)}>Copy questions…</Button>
           )}
-          {!readOnlyDrives && <Button size="sm" onClick={() => actions.addDrive(round, label)}>Add drive</Button>}
+          {(!readOnlyDrives || canAddOffCampus) && <Button size="sm" onClick={() => actions.addDrive(round, label)}>{readOnlyDrives ? 'Add off-campus drive' : 'Add drive'}</Button>}
         </div>
       </div>
       {drives.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{readOnlyDrives ? 'No drives yet. HR adds them per college.' : 'No drives yet. Add one per college (and batch) that takes this round.'}</p>
+        <p className="text-sm text-muted-foreground">{readOnlyDrives ? (canAddOffCampus ? 'No drives yet. HR adds college drives; add an off-campus drive for LinkedIn and internal-reference candidates.' : 'No drives yet. HR adds them per college.') : 'No drives yet. Add one per college (and batch) that takes this round.'}</p>
       ) : (
         <div className="overflow-x-auto">
           <Table>
@@ -405,6 +405,8 @@ type DriveDialogState = { roundId: string; roundType: RoundType; label: string; 
 
 export default function Roles() {
   const isHod = useAdminAuth((s) => s.admin?.role) === AdminRole.HOD;
+  // A Super Admin decides which HODs may add (off-campus) drives.
+  const hodCanAddDrives = useAdminAuth((s) => s.admin?.canAddDrives === true);
   const { data, isPending, error } = useRoles();
   const toggle = useSaveRole();
   const addRound = useAddRound();
@@ -527,7 +529,7 @@ export default function Roles() {
               <div id={bodyId} className="space-y-3 border-t border-border p-3">
                 {r.rounds.length === 0 && <p className="text-sm text-muted-foreground">No rounds yet. Use "Add round 1" to set the exam duration and questions.</p>}
                 {[...r.rounds].sort((a, b) => a.roundNumber - b.roundNumber).map((round) => (
-                  <RoundSection key={round.id} role={r} round={round} actions={actions} readOnlyDrives={isHod} />
+                  <RoundSection key={round.id} role={r} round={round} actions={actions} readOnlyDrives={isHod} canAddOffCampus={hodCanAddDrives} />
                 ))}
               </div>
             )}
@@ -541,8 +543,9 @@ export default function Roles() {
       <RoleDialog role={naming} canPickDepartment={!isHod} onClose={() => setNaming(null)} />
       <RoundDialog round={round?.round ?? null} label={round?.label ?? ''} onClose={() => setRound(null)} />
       <CopyQuestionsDialog target={copyTarget} onClose={() => setCopyTarget(null)} />
-      {!isHod && <DriveFormDialog
+      {(!isHod || hodCanAddDrives) && <DriveFormDialog
         open={driveDialog !== null}
+        offCampusOnly={isHod}
         roundId={driveDialog?.roundId ?? ''}
         roundLabel={driveDialog?.label ?? ''}
         roundType={driveDialog?.roundType ?? 'TEST'}

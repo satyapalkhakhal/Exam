@@ -11,6 +11,8 @@ export interface AdminSelf {
   role: AdminRole;
   /** An HOD's department; null for the other roles. */
   department: { id: string; name: string } | null;
+  /** HOD only: a Super Admin let them add off-campus drives. */
+  canAddDrives?: boolean;
 }
 
 export type { CandidateSelf };

@@ -20,6 +20,7 @@ const select = {
   lockedUntil: true,
   createdAt: true,
   department: { select: { id: true, name: true } },
+  canAddDrives: true,
 } as const;
 
 const LAST_SUPER_ADMIN = 'There must be at least one active Super Admin.';

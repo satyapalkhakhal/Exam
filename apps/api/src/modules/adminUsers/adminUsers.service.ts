@@ -23,6 +23,8 @@ export interface AdminUserRow {
   lockedUntil: Date | null;
   createdAt: Date;
   department: { id: string; name: string } | null;
+  /** HOD only: may add off-campus drives to their department's rounds. */
+  canAddDrives: boolean;
 }
 
 export interface AdminUserChanges {
@@ -31,6 +33,8 @@ export interface AdminUserChanges {
   role?: AdminRole;
   /** Set with an HOD role; null when the role leaves HOD. */
   departmentId?: string | null;
+  /** Only an HOD may have it; cleared when the role leaves HOD. */
+  canAddDrives?: boolean;
   active?: boolean;
   passwordHash?: string;
   failedLoginCount?: number;
@@ -44,7 +48,7 @@ export interface AdminUsersRepository {
   /** null = no such department. */
   departmentActive(id: string): Promise<boolean | null>;
   /** Throws CONFLICT when the email is taken. */
-  create(data: { name: string; email: string; mobile: string; role: AdminRole; departmentId: string | null; passwordHash: string }, audit: (id: string) => AuditRecord): Promise<AdminUserRow>;
+  create(data: { name: string; email: string; mobile: string; role: AdminRole; departmentId: string | null; canAddDrives: boolean; passwordHash: string }, audit: (id: string) => AuditRecord): Promise<AdminUserRow>;
   /** With keepAnotherSuperAdmin, throws CONFLICT unless another active Super Admin remains. */
   update(id: string, data: AdminUserChanges, opts: { keepAnotherSuperAdmin: boolean }, audit: AuditRecord): Promise<AdminUserRow>;
 }
@@ -75,13 +79,14 @@ export function createAdminUsersService(deps: AdminUsersDeps) {
     const departmentId = input.role === 'HOD' ? (input.departmentId ?? null) : null;
     if (input.role === 'HOD' && !departmentId) throw badRequest("Choose the HOD's department");
     if (departmentId) await checkDepartment(departmentId);
+    const canAddDrives = input.role === 'HOD' && input.canAddDrives === true;
     const passwordHash = await deps.hashPassword(input.password);
-    return deps.repo.create({ name: input.name, email: input.email, mobile: input.mobile, role: input.role, departmentId, passwordHash }, (id) => ({
+    return deps.repo.create({ name: input.name, email: input.email, mobile: input.mobile, role: input.role, departmentId, canAddDrives, passwordHash }, (id) => ({
       adminId: actorId,
       action: 'ADMIN_USER_CREATED',
       entity: ENTITY,
       entityId: id,
-      metadata: { role: input.role, ...(departmentId ? { departmentId } : {}) },
+      metadata: { role: input.role, ...(departmentId ? { departmentId } : {}), ...(canAddDrives ? { canAddDrives } : {}) },
       ip,
     }));
   }
@@ -105,8 +110,10 @@ export function createAdminUsersService(deps: AdminUsersDeps) {
         await checkDepartment(departmentId);
         data.departmentId = departmentId;
       }
-    } else if (target.department) {
-      data.departmentId = null;
+      if (input.canAddDrives !== undefined && input.canAddDrives !== target.canAddDrives) data.canAddDrives = input.canAddDrives;
+    } else {
+      if (target.department) data.departmentId = null;
+      if (target.canAddDrives) data.canAddDrives = false;
     }
     if (input.password !== undefined) {
       data.passwordHash = await deps.hashPassword(input.password);
@@ -133,6 +140,7 @@ export function createAdminUsersService(deps: AdminUsersDeps) {
         ...(input.role !== undefined ? { role: input.role } : {}),
         ...(input.active !== undefined ? { active: input.active } : {}),
         ...(data.departmentId !== undefined ? { departmentId: data.departmentId } : {}),
+        ...(data.canAddDrives !== undefined ? { canAddDrives: data.canAddDrives } : {}),
         passwordReset: input.password !== undefined,
       },
       ip,

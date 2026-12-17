@@ -16,6 +16,7 @@ const select = {
   failedLoginCount: true,
   lockedUntil: true,
   department: { select: { id: true, name: true } },
+  canAddDrives: true,
 } as const;
 
 export const adminAuthRepository: AdminAuthRepository = {
