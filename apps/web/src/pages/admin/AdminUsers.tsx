@@ -62,11 +62,11 @@ function RoleFields({ idPrefix, role, error, roleField, departmentField, drivesF
           {ROLES.map((r) => <option key={r} value={r}>{ADMIN_ROLE_LABELS[r]}</option>)}
         </Select>
       </div>
-      {role === AdminRole.HOD && (
+      {(role === AdminRole.HOD || role === AdminRole.SUPER_ADMIN) && (
         <div className="space-y-1.5">
-          <Label htmlFor={`${idPrefix}-dept`}>Department</Label>
+          <Label htmlFor={`${idPrefix}-dept`}>{role === AdminRole.HOD ? 'Department' : 'Leads department (optional)'}</Label>
           <Select id={`${idPrefix}-dept`} error={error} {...departmentField}>
-            <option value="">{departments.isPending ? 'Loading…' : 'Select a department…'}</option>
+            <option value="">{departments.isPending ? 'Loading…' : role === AdminRole.HOD ? 'Select a department…' : 'None'}</option>
             {(departments.data ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}{d.active ? '' : ' (inactive)'}</option>)}
           </Select>
         </div>
@@ -104,7 +104,14 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
           <DialogDescription>They sign in with this email and password, then a one-time code sent to their email and mobile.</DialogDescription>
         </DialogHeader>
         <form className="space-y-3" noValidate onSubmit={handleSubmit(({ departmentId, canAddDrives, ...v }) =>
-          create.mutate({ ...v, ...(v.role === AdminRole.HOD ? { departmentId, canAddDrives } : {}) }, { onSuccess: close }),
+          create.mutate(
+            {
+              ...v,
+              ...(v.role === AdminRole.HOD ? { departmentId, canAddDrives } : {}),
+              ...(v.role === AdminRole.SUPER_ADMIN && departmentId ? { departmentId } : {}),
+            },
+            { onSuccess: close },
+          ),
         )}>
           <div className="space-y-1.5">
             <Label htmlFor="cu-name">Name</Label>
@@ -165,6 +172,8 @@ function EditDialog({ user, onClose }: { user: AdminUserRow | null; onClose: () 
                 id: user.id,
                 ...rest,
                 ...(rest.role === AdminRole.HOD && departmentId !== (user.department?.id ?? '') ? { departmentId } : {}),
+                // A Super Admin may lead a department; blank = leads none.
+                ...(rest.role === AdminRole.SUPER_ADMIN && departmentId !== (user.department?.id ?? '') ? { departmentId: departmentId || null } : {}),
                 ...(rest.role === AdminRole.HOD && canAddDrives !== user.canAddDrives ? { canAddDrives } : {}),
                 ...(nextMobile !== user.mobile ? { mobile: nextMobile } : {}),
                 ...(password ? { password } : {}),

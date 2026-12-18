@@ -260,7 +260,8 @@ export const resultsRepository = {
     audit: (candidateId: string, from: CandidateResult | null) => AuditRecord,
     /**
      * Who may decide (BRD 2.0 HOD module): a job profile with a department is decided only by
-     * that department's HOD (else HOD_DECIDES); an HOD may decide nothing outside it (OTHER_DEPARTMENT).
+     * that department's head, its HOD or a Super Admin who leads it (else HOD_DECIDES); an HOD
+     * may decide nothing outside it (OTHER_DEPARTMENT).
      */
     scope: { role: AdminRole; departmentId: string | null } = { role: 'SUPER_ADMIN', departmentId: null },
   ): Promise<{ decided: string[]; skipped: CandidateDecisionBulkResultDto['skipped'] }> {
@@ -295,11 +296,11 @@ export const resultsRepository = {
               ? scope.role === 'HOD'
                 ? 'OTHER_DEPARTMENT'
                 : null
-              : scope.role !== 'HOD'
-                ? 'HOD_DECIDES'
-                : c.department_id !== scope.departmentId
+              : c.department_id === scope.departmentId
+                ? null
+                : scope.role === 'HOD'
                   ? 'OTHER_DEPARTMENT'
-                  : null;
+                  : 'HOD_DECIDES';
           const reason = access
             ? access
             : c.is_interview
