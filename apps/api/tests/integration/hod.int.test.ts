@@ -1,7 +1,7 @@
 // HOD module (BRD 2.0) end to end against exam_test: departments, HOD users,
 // department-scoped job profiles, rounds, questions and leaderboard, and the
 // rule that only a department's HOD qualifies its candidates (an interview
-// round needs no evaluation; HODs send no emails).
+// round needs no evaluation; HODs send emails only while Feature Control allows it).
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -117,7 +117,7 @@ test('HOD adds rounds (incl. an interview round) and questions in their departme
 
 test('HR-only areas stay closed to an HOD', async () => {
   assert.equal((await hod.post('/api/admin/colleges').send({ name: 'X College', shortCode: 'XC' })).status, 403);
-  assert.equal((await hod.post('/api/admin/emails/send').send({})).status, 403);
+  assert.equal((await hod.post('/api/admin/email-templates/SHORTLISTED/reset')).status, 403);
   assert.equal((await hod.get('/api/admin/dashboard')).status, 403);
 });
 
@@ -170,7 +170,9 @@ test('only the HOD qualifies an interview-round candidate; Super Admin gets HOD_
   assert.equal(bySa.body.data.skipped[0].reason, 'HOD_DECIDES');
   assert.equal((await sa.post(`/api/admin/candidates/${c.id}/decision`).send({ decision: 'SHORTLISTED' })).status, 403);
 
+  assert.equal((await sa.put('/api/admin/feature-control').send({ role: 'HOD', feature: 'CANDIDATE_EMAILS', enabled: false })).status, 200);
   assert.equal((await hod.post('/api/admin/candidates/bulk/result').send({ candidateIds: [c.id], decision: 'SHORTLISTED', sendEmail: true })).status, 400);
+  assert.equal((await sa.put('/api/admin/feature-control').send({ role: 'HOD', feature: 'CANDIDATE_EMAILS', enabled: true })).status, 200);
   const ok = await hod.post(`/api/admin/candidates/${c.id}/decision`).send({ decision: 'SHORTLISTED' });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.equal((await prisma.candidate.findUniqueOrThrow({ where: { id: c.id } })).result, 'SHORTLISTED');

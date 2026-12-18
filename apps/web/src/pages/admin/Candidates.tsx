@@ -31,6 +31,7 @@ import { useRoles } from '@/api/admin/roles';
 import { useColleges } from '@/api/admin/drives';
 import { allDrives, batchOf, jobProfileLabel, roundOptions } from '@/lib/drivePicker';
 import { AdminRole, CANDIDATE_SOURCES, CANDIDATE_SOURCE_LABELS, JOB_PROFILE_TYPE_LABELS } from '@exam/shared';
+import { useHasFeature } from '@/lib/useHasFeature';
 import { useAdminAuth } from '@/stores/adminAuth';
 import {
   CANDIDATE_STATUSES,
@@ -139,8 +140,12 @@ export default function Candidates() {
   const [moving, setMoving] = useState(false);
   const [deciding, setDeciding] = useState<CandidateResult | null>(null);
   const [matching, setMatching] = useState<{ loading: boolean; error: string | null; total: number | null }>({ loading: false, error: null, total: null });
-  // An HOD sees their own department's candidates (the API scopes the list); emails stay with HR.
+  // An HOD sees their own department's candidates (the API scopes the list) and emails
+  // them while Feature Control gives the role "Send emails".
   const isHod = useAdminAuth((s) => s.admin?.role) === AdminRole.HOD;
+  const canEmail = useHasFeature('CANDIDATE_EMAILS');
+  const canDecide = useHasFeature('DECISIONS');
+  const canAdd = useHasFeature('CANDIDATE_IMPORT');
   const roles = useRoles();
   const colleges = useColleges();
   const { data, isPending, error } = useCandidates(f, page, pageSize);
@@ -217,10 +222,10 @@ export default function Candidates() {
             <>
               <span className="text-sm text-muted-foreground">{selected.size} selected</span>
               <Button variant="ghost" size="sm" onClick={clearSelection}>Clear</Button>
-              <Button variant="outline" onClick={() => setDeciding('SHORTLISTED')}>Shortlist</Button>
-              <Button variant="outline" onClick={() => setDeciding('REJECTED')}>Reject</Button>
+              {canDecide && <Button variant="outline" onClick={() => setDeciding('SHORTLISTED')}>Shortlist</Button>}
+              {canDecide && <Button variant="outline" onClick={() => setDeciding('REJECTED')}>Reject</Button>}
               <Button variant="outline" onClick={() => setMoving(true)}>Move to drive</Button>
-              {!isHod && <Button variant="outline" onClick={() => setEmailing(true)}>Send email</Button>}
+              {canEmail && <Button variant="outline" onClick={() => setEmailing(true)}>Send email</Button>}
             </>
           )}
           {/* Exports what the filters match (all pages), not just the ticked rows. */}
@@ -231,8 +236,8 @@ export default function Candidates() {
           ) : (
             <Button variant="outline" disabled>Export</Button>
           )}
-          <Button variant="outline" onClick={() => setAdding(true)}>Add candidate</Button>
-          <Button onClick={() => setImporting(true)}>Import candidates</Button>
+          {canAdd && <Button variant="outline" onClick={() => setAdding(true)}>Add candidate</Button>}
+          {canAdd && <Button onClick={() => setImporting(true)}>Import candidates</Button>}
         </div>
       </div>
       {error && <p className="text-sm text-destructive" role="alert">{error.message}</p>}
@@ -444,12 +449,13 @@ export default function Candidates() {
         />
       )}
       <MoveToDriveDialog open={moving} candidateIds={[...selected]} onClose={() => setMoving(false)} onDone={clearSelection} />
-      {!isHod && <SendEmailDialog open={emailing} candidateIds={[...selected]} onClose={() => setEmailing(false)} onDone={clearSelection} />}
+      {canEmail && <SendEmailDialog open={emailing} candidateIds={[...selected]} onClose={() => setEmailing(false)} onDone={clearSelection} />}
       <DecisionDialog
         open={deciding !== null}
         decision={deciding ?? 'SHORTLISTED'}
         candidateIds={[...selected]}
         driveCount={driveCount}
+        canEmail={canEmail}
         onClose={() => setDeciding(null)}
         onDone={clearSelection}
       />

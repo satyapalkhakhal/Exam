@@ -6,7 +6,7 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router';
 import { AdminRoute } from '@/components/layout/AdminRoute';
-import { ROLE_GROUPS } from '@/lib/adminNav';
+import { AdminRole } from '@exam/shared';
 import { CandidateRoute } from '@/components/layout/CandidateRoute';
 import CandidateLogin from '@/pages/candidate/Login';
 import CandidateRegister from '@/pages/candidate/Register';
@@ -25,6 +25,8 @@ const Dashboard = lazy(() => import('@/pages/admin/Dashboard'));
 const AdminUsers = lazy(() => import('@/pages/admin/AdminUsers'));
 const Integrations = lazy(() => import('@/pages/admin/Integrations'));
 const AuditLog = lazy(() => import('@/pages/admin/AuditLog'));
+const FeatureControl = lazy(() => import('@/pages/admin/FeatureControl'));
+const NoAccess = lazy(() => import('@/pages/admin/NoAccess'));
 const Roles = lazy(() => import('@/pages/admin/Roles'));
 const Departments = lazy(() => import('@/pages/admin/Departments'));
 const Colleges = lazy(() => import('@/pages/admin/Colleges'));
@@ -39,7 +41,7 @@ const Leaderboard = lazy(() => import('@/pages/admin/Leaderboard'));
 const Feedback = lazy(() => import('@/pages/admin/Feedback'));
 const EmailTemplates = lazy(() => import('@/pages/admin/EmailTemplates'));
 
-const { SA, DASH, SA_HOD, MARKERS } = ROLE_GROUPS;
+const SA = [AdminRole.SUPER_ADMIN] as const;
 const Fallback = <div className="p-8 text-sm text-muted-foreground" role="status">Loading…</div>;
 
 export function App() {
@@ -66,31 +68,54 @@ export function App() {
         <Route path="/admin/reset-password" element={<ResetPassword />} />
         <Route element={<AdminRoute />}>
           <Route element={<AdminLayout />}>
-            <Route element={<AdminRoute roles={DASH} />}>
+            <Route path="/admin/no-access" element={<NoAccess />} />
+            <Route element={<AdminRoute features={['DASHBOARD']} />}>
               <Route path="/admin" element={<Dashboard />} />
             </Route>
-            <Route element={<AdminRoute roles={MARKERS} />}>
+            <Route element={<AdminRoute features={['SUBMISSIONS']} />}>
               <Route path="/admin/submissions" element={<Submissions />} />
               <Route path="/admin/submissions/:attemptId" element={<Marking />} />
             </Route>
-            <Route element={<AdminRoute roles={SA_HOD} />}>
-              <Route path="/admin/questions" element={<Questions />} />
+            <Route element={<AdminRoute features={['JOB_PROFILES', 'DRIVES']} />}>
               <Route path="/admin/settings" element={<Roles />} />
+            </Route>
+            <Route element={<AdminRoute features={['QUESTIONS', 'QUESTION_IMPORT']} />}>
+              <Route path="/admin/questions" element={<Questions />} />
+            </Route>
+            <Route element={<AdminRoute features={['LEADERBOARD']} />}>
               <Route path="/admin/leaderboard" element={<Leaderboard />} />
+            </Route>
+            <Route element={<AdminRoute features={['FEEDBACK']} />}>
               <Route path="/admin/feedback" element={<Feedback />} />
+            </Route>
+            <Route element={<AdminRoute features={['CANDIDATES']} />}>
               {/* HOD: own department's candidates only (the API scopes every call). */}
               <Route path="/admin/candidates" element={<Candidates />} />
               <Route path="/admin/candidates/:id" element={<CandidateDetail />} />
               <Route path="/admin/candidates/:id/project" element={<ProjectViewer />} />
               <Route path="/admin/candidates/:id/document" element={<DocumentViewer />} />
             </Route>
-            <Route element={<AdminRoute roles={SA} />}>
+            <Route element={<AdminRoute features={['COLLEGES']} />}>
               <Route path="/admin/colleges" element={<Colleges />} />
+            </Route>
+            <Route element={<AdminRoute features={['DEPARTMENTS']} />}>
               <Route path="/admin/departments" element={<Departments />} />
+            </Route>
+            <Route element={<AdminRoute features={['EMAIL_TEMPLATES']} />}>
               <Route path="/admin/email-templates" element={<EmailTemplates />} />
+            </Route>
+            <Route element={<AdminRoute features={['ADMIN_USERS']} />}>
               <Route path="/admin/users" element={<AdminUsers />} />
+            </Route>
+            <Route element={<AdminRoute features={['INTEGRATIONS']} />}>
               <Route path="/admin/integrations" element={<Integrations />} />
+            </Route>
+            <Route element={<AdminRoute features={['AUDIT_LOG']} />}>
               <Route path="/admin/audit" element={<AuditLog />} />
+            </Route>
+            {/* Feature Control: Super Admin only, never one of its own switches. */}
+            <Route element={<AdminRoute roles={SA} />}>
+              <Route path="/admin/feature-control" element={<FeatureControl />} />
             </Route>
           </Route>
         </Route>

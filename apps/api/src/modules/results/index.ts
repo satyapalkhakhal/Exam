@@ -3,6 +3,7 @@
 // repository, with review flags from the exam engine and decision emails
 // through the emails module.
 
+import { hasFeature } from '../featureControl/featureControl.js';
 import { emails } from '../emails/index.js';
 import { exam } from '../exam/index.js';
 import { getEmailConfig, isChannelReady } from '../messaging/index.js';
@@ -20,4 +21,5 @@ export const results = createResultsService({
   getFlagsBatch: exam.getFlagsBatch,
   emailReady: async () => isChannelReady(await getEmailConfig()),
   sendEmails: (input, adminId) => emails.send(input, adminId),
+  canSendEmails: (role) => hasFeature(role, 'CANDIDATE_EMAILS'),
 });

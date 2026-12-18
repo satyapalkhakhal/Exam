@@ -33,6 +33,7 @@ import { projectDownloadUrl, projectViewerPath } from '@/api/admin/candidates';
 import { documentViewerPath, rendererFor } from '@/lib/documentViewer';
 import { formatIst } from '@/lib/istTime';
 import { decisionAccess } from '@/lib/decisionRules';
+import { useHasFeature } from '@/lib/useHasFeature';
 import { useAdminAuth } from '@/stores/adminAuth';
 import { formatFileSize } from '@/lib/emailTemplates';
 
@@ -42,6 +43,10 @@ const pct = (n: number | null) => (n === null ? '-' : String(n));
 export default function Leaderboard() {
   const role = useAdminAuth((s) => s.admin?.role);
   const isHod = role === AdminRole.HOD;
+  const canEmail = useHasFeature('CANDIDATE_EMAILS');
+  const canPromote = useHasFeature('DRIVES');
+  const canExport = useHasFeature('EXPORTS');
+  const hasDecisions = useHasFeature('DECISIONS');
   const roles = useRoles();
   // A job profile's drive list links here with ?driveId=.
   const [searchParams] = useSearchParams();
@@ -67,7 +72,7 @@ export default function Leaderboard() {
   const isProject = roundType === 'PROJECT';
   const isDocument = isProject && round?.projectKind === 'DOCUMENT';
   const isInterview = roundType === 'INTERVIEW';
-  const access = decisionAccess(role, Boolean(jobRole?.department));
+  const access = decisionAccess(role, Boolean(jobRole?.department), hasDecisions);
   const canDecide = access === 'DECIDE';
   const colSpan = isInterview ? 3 : isDocument ? 7 : isProject ? 8 : 11 + questionCols.length;
 
@@ -77,10 +82,10 @@ export default function Leaderboard() {
         <h1 className="text-xl font-semibold text-foreground">Leaderboard</h1>
         {driveId && (
           <div className="flex flex-wrap gap-2">
-            {!isHod && hasNextRound && drive && (
+            {canPromote && hasNextRound && drive && (
               <Button onClick={() => setPromoting(true)}>Move shortlisted to Round {drive.roundNumber + 1}</Button>
             )}
-            {!isHod && (
+            {canExport && (
               <>
                 <Button asChild variant="outline"><a href={resultsExportUrl(driveId)}>Export results XLSX</a></Button>
                 <Button asChild variant="outline"><a href={activityExportUrl(driveId)}>Export activity XLSX</a></Button>
@@ -198,7 +203,7 @@ export default function Leaderboard() {
                     ) : (
                       <span className="self-center text-xs text-muted-foreground" title="Confirm the marks in Submissions before deciding">Awaiting marking</span>
                     )}
-                    {!isHod && <Button size="sm" variant="outline" onClick={() => setEmailRow(r)}>Email</Button>}
+                    {canEmail && <Button size="sm" variant="outline" onClick={() => setEmailRow(r)}>Email</Button>}
                   </div>
                 </TableCell>
               </TableRow>
@@ -216,11 +221,11 @@ export default function Leaderboard() {
         open={target !== null}
         decision={target?.decision ?? 'SHORTLISTED'}
         candidateIds={target ? [target.row.candidateId] : []}
-        canEmail={!isHod}
+        canEmail={canEmail}
         interview={isInterview}
         onClose={() => setTarget(null)}
       />
-      {!isHod && <PromoteDialog drive={promoting ? drive : null} onClose={() => setPromoting(false)} />}
+      {canPromote && <PromoteDialog drive={promoting ? drive : null} onClose={() => setPromoting(false)} />}
     </div>
   );
 }

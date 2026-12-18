@@ -9,6 +9,7 @@
 //   /admin/drives              GET (filters); /admin/drives/:id PATCH
 //   /admin/drives/:id/promote  POST (move shortlisted to round n+1, same college + batch)
 
+import { requireFeature } from '../featureControl/featureControl.js';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
@@ -20,7 +21,6 @@ import {
   RoundCreateSchema,
   RoundSettingsSchema,
 } from '@exam/shared';
-import { authorize } from '../../shared/middleware/authorize.js';
 import { validate } from '../../shared/middleware/validate.js';
 import { ownDepartment, param } from '../../shared/middleware/departmentScope.js';
 import { forbidden } from '../../shared/errors.js';
@@ -50,15 +50,17 @@ function hodDriveAccess(req: Request, _res: Response, next: NextFunction): void 
 export function createDrivesRouter(service: DrivesService): Router {
   const c = createDrivesController(service);
   const r = Router();
-  const sa = authorize('SUPER_ADMIN');
+  const sa = requireFeature('DRIVES');
+  const colleges = requireFeature('COLLEGES');
   // Read-only for HODs too: the Candidates page filters by college.
-  r.get('/colleges', authorize('SUPER_ADMIN', 'HOD'), c.listColleges);
-  r.post('/colleges', sa, validate({ body: CollegeCreateSchema }), c.createCollege);
-  r.patch('/colleges/:id', sa, validate({ params: IdParams, body: CollegeUpdateSchema }), c.updateCollege);
-  const setup = authorize('SUPER_ADMIN', 'HOD');
+  // The college list feeds pickers on these screens; evaluators (blind marking) have none of them by default.
+  r.get('/colleges', requireFeature('COLLEGES', 'DRIVES', 'JOB_PROFILES', 'CANDIDATES', 'CANDIDATE_IMPORT', 'LEADERBOARD'), c.listColleges);
+  r.post('/colleges', colleges, validate({ body: CollegeCreateSchema }), c.createCollege);
+  r.patch('/colleges/:id', colleges, validate({ params: IdParams, body: CollegeUpdateSchema }), c.updateCollege);
+  const setup = requireFeature('JOB_PROFILES');
   r.post('/roles/:id/rounds', setup, validate({ params: IdParams, body: RoundCreateSchema }), ownDepartment('jobRole', param('id')), c.addRound);
   r.put('/rounds/:id', setup, validate({ params: IdParams, body: RoundSettingsSchema }), ownDepartment('round', param('id')), c.updateRound);
-  r.post('/rounds/:id/drives', setup, validate({ params: IdParams, body: DriveCreateSchema }), hodDriveAccess, ownDepartment('round', param('id')), c.createDrive);
+  r.post('/rounds/:id/drives', requireFeature('JOB_PROFILES', 'DRIVES'), validate({ params: IdParams, body: DriveCreateSchema }), hodDriveAccess, ownDepartment('round', param('id')), c.createDrive);
   r.get('/drives', sa, validate({ query: DriveListQuerySchema }), c.listDrives);
   r.patch('/drives/:id', sa, validate({ params: IdParams, body: DriveUpdateSchema }), c.updateDrive);
   r.post('/drives/:id/promote', sa, validate({ params: IdParams }), c.promote);

@@ -46,6 +46,7 @@ import { historyChangeText } from '@/lib/historyChange';
 import { contactPatch } from '@/lib/contactPatch';
 import { statusText } from './Candidates';
 import { AdminRole, CANDIDATE_SOURCES, CANDIDATE_SOURCE_DETAIL_LABELS, CANDIDATE_SOURCE_LABELS } from '@exam/shared';
+import { useHasFeature } from '@/lib/useHasFeature';
 import { useAdminAuth } from '@/stores/adminAuth';
 
 /** Activity metadata is arbitrary JSON; never hand an object to React as a child. */
@@ -287,8 +288,9 @@ export default function CandidateDetail() {
   const [exemptOpen, setExemptOpen] = useState(false);
   const [resetStep, setResetStep] = useState<'closed' | 'reason' | 'confirm'>('closed');
   const [resetReason, setResetReason] = useState('');
-  // Emails are HR's: an HOD neither sends them nor sees the dispatch log.
+  // Emails: Super Admin, and an HOD while Feature Control gives the role "Send emails".
   const isHod = useAdminAuth((s) => s.admin?.role) === AdminRole.HOD;
+  const canEmail = useHasFeature('CANDIDATE_EMAILS');
 
   if (isPending) return <p className="text-sm text-muted-foreground" role="status">Loading…</p>;
   if (error || !data) return <p className="text-sm text-destructive" role="alert">{error?.message ?? 'Candidate not found'}</p>;
@@ -321,7 +323,7 @@ export default function CandidateDetail() {
             <Switch checked={c.locationExempt} disabled={exempt.isPending} onCheckedChange={() => setExemptOpen(true)} aria-label="Exempt from location" />
             Location exempt
           </label>
-          {!isHod && <Button variant="outline" size="sm" onClick={() => setEmailOpen(true)}>Send email</Button>}
+          {canEmail && <Button variant="outline" size="sm" onClick={() => setEmailOpen(true)}>Send email</Button>}
           {data.roundType !== 'PROJECT' && <Button variant="destructive" size="sm" onClick={() => setResetStep('reason')}>Reset attempt</Button>}
         </div>
       </div>
@@ -353,7 +355,7 @@ export default function CandidateDetail() {
           <TabsTrigger value="activity">Activity</TabsTrigger>
           <TabsTrigger value="flags">Flags ({flagTotal})</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
-          {!isHod && <TabsTrigger value="emails">Emails</TabsTrigger>}
+          {canEmail && <TabsTrigger value="emails">Emails</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="profile"><ProfileForm c={c} /></TabsContent>
@@ -445,11 +447,11 @@ export default function CandidateDetail() {
             </Table>
           </div>
         </TabsContent>
-        {!isHod && <TabsContent value="emails"><EmailDispatchTable candidateId={c.id} /></TabsContent>}
+        {canEmail && <TabsContent value="emails"><EmailDispatchTable candidateId={c.id} /></TabsContent>}
       </Tabs>
 
       <SendEmailDialog
-        open={emailOpen && !isHod}
+        open={emailOpen && canEmail}
         candidateIds={[c.id]}
         defaultTemplate={templateForResult(c.result)}
         onClose={() => setEmailOpen(false)}

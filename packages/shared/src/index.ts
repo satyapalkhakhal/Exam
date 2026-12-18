@@ -8,6 +8,7 @@ export * from './examAvailability.js';
 export * from './schemas/drives.js';
 export * from './schemas/roles.js';
 export * from './schemas/ats.js';
+export * from './schemas/features.js';
 export * from './schemas/departments.js';
 export * from './schemas/questions.js';
 export * from './schemas/candidates.js';

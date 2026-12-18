@@ -1,6 +1,6 @@
 // modules/aiEvaluation/aiEvaluation.routes.ts
 // /admin/ai-evaluations. Super Admin only: router.ts mounts this behind
-// authenticateAdmin + authorize('SUPER_ADMIN').
+// authenticateAdmin + the "AI marking" feature switch.
 
 import { Router } from 'express';
 import { validate } from '../../shared/middleware/validate.js';

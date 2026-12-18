@@ -44,6 +44,8 @@ export interface ResultsDeps {
   emailReady: () => Promise<boolean>;
   /** The emails module's queued send (emails.send). */
   sendEmails: (input: EmailSendInput, adminId: string) => Promise<EmailSendResultDto>;
+  /** Feature Control: whether the role has "Send emails". */
+  canSendEmails?: (role: string) => Promise<boolean>;
 }
 
 const EMAIL_NOT_CONFIGURED = 'Email is not set up. Configure it in Integrations.';
@@ -157,7 +159,7 @@ export function createResultsService(deps: ResultsDeps) {
    * re-send. A queue failure after the commit keeps the results and is reported.
    */
   async function decideMany(input: CandidateDecisionBulkInput, actor: Actor): Promise<CandidateDecisionBulkResultDto> {
-    if (input.sendEmail && actor.role === 'HOD') throw badRequest('HR sends the candidate emails. Qualify without sending an email.');
+    if (input.sendEmail && !(await (deps.canSendEmails ?? (async (r: string) => r !== 'HOD'))(actor.role ?? ''))) throw badRequest('Sending emails is switched off for your role. Qualify without sending an email.');
     if (input.sendEmail && !(await deps.emailReady())) throw conflict(EMAIL_NOT_CONFIGURED, 'EMAIL_NOT_CONFIGURED');
     const comment = input.comment ? input.comment : null;
     const { decided, skipped } = await repo.decideMany(

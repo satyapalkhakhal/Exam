@@ -28,6 +28,7 @@ import { sendEmail, sendSms } from './modules/messaging/index.js';
 import { systemConfig } from './modules/systemConfig/index.js';
 import { authenticateAdmin } from './shared/middleware/authenticateAdmin.js';
 import { authorize } from './shared/middleware/authorize.js';
+import { createFeatureControlRouter, requireFeature } from './modules/featureControl/featureControl.js';
 
 const integrationsService = createIntegrationsService({
   config: systemConfig,
@@ -43,12 +44,16 @@ const superAdminOnly = [authenticateAdmin, authorize('SUPER_ADMIN')];
 export const router = Router();
 
 router.use('/admin/auth', createAdminAuthRouter(adminAuthService));
-router.use('/admin/users', ...superAdminOnly, createAdminUsersRouter(adminUsersService));
-router.use('/admin/audit', ...superAdminOnly, createAuditRouter(audit));
-router.use('/admin/integrations', ...superAdminOnly, createIntegrationsRouter(integrationsService));
-router.use('/admin/ai-evaluations', ...superAdminOnly, createAiEvaluationRouter(aiEvaluation));
-router.use('/admin/email-templates', ...superAdminOnly, createEmailTemplatesRouter(emails));
-router.use('/admin/emails', ...superAdminOnly, createEmailsRouter(emails));
+router.use('/admin/users', authenticateAdmin, requireFeature('ADMIN_USERS'), createAdminUsersRouter(adminUsersService));
+router.use('/admin/audit', authenticateAdmin, requireFeature('AUDIT_LOG'), createAuditRouter(audit));
+router.use('/admin/integrations', authenticateAdmin, requireFeature('INTEGRATIONS'), createIntegrationsRouter(integrationsService));
+router.use('/admin/ai-evaluations', authenticateAdmin, requireFeature('AI_MARKING'), createAiEvaluationRouter(aiEvaluation));
+// Feature Control is Super Admin only and never one of its own switches.
+router.use('/admin/feature-control', ...superAdminOnly, createFeatureControlRouter());
+// Templates: read and preview with "Send emails" or "Email templates"; editing needs
+// "Email templates" (per route inside). Sending: "Send emails" (HOD: own department).
+router.use('/admin/email-templates', authenticateAdmin, requireFeature('CANDIDATE_EMAILS', 'EMAIL_TEMPLATES'), createEmailTemplatesRouter(emails));
+router.use('/admin/emails', authenticateAdmin, requireFeature('CANDIDATE_EMAILS'), createEmailsRouter(emails));
 router.use('/admin/departments', authenticateAdmin, createDepartmentsRouter(departments));
 // Per-route roles inside: Super Admin and HOD (own department only).
 router.use('/admin/feedback', authenticateAdmin, createFeedbackRouter(feedback));

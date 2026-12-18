@@ -2,12 +2,12 @@
 // /api/admin/departments, mounted behind authenticateAdmin in router.ts. Any
 // admin can list (an HOD gets their own department only); writes are Super Admin.
 
+import { requireFeature } from '../featureControl/featureControl.js';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { DepartmentCreateSchema, DepartmentUpdateSchema } from '@exam/shared';
 import { ok } from '../../shared/http.js';
 import { unauthorized } from '../../shared/errors.js';
-import { authorize } from '../../shared/middleware/authorize.js';
 import { hodDepartment } from '../../shared/middleware/departmentScope.js';
 import { validate } from '../../shared/middleware/validate.js';
 import type { Actor, DepartmentsService } from './departments.service.js';
@@ -25,7 +25,7 @@ const actor = (req: Request): Actor => {
 
 export function createDepartmentsRouter(service: DepartmentsService): Router {
   const r = Router();
-  const sa = authorize('SUPER_ADMIN');
+  const sa = requireFeature('DEPARTMENTS');
   r.get('/', wrap(async (req, res) => ok(res, await service.list(hodDepartment(req)))));
   r.post('/', sa, validate({ body: DepartmentCreateSchema }), wrap(async (req, res) => ok(res, await service.create(req.body, actor(req)), 201)));
   r.patch(

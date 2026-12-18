@@ -8,6 +8,7 @@
 // MCQs (spec 2026-11-10) are auto-marked at submit: they show read-only (choice, correct
 // answer, auto mark, subtotal) and are never part of the drafts or the items sent.
 
+import { useHasFeature } from '@/lib/useHasFeature';
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
@@ -178,6 +179,7 @@ function QuestionPanel({ q, draft, readOnly, onChange, onUseAi }: { q: MarkingQu
 export default function Marking() {
   const { attemptId = '' } = useParams();
   const isSa = useAdminAuth((s) => s.admin?.role) === AdminRole.SUPER_ADMIN;
+  const canReopen = useHasFeature('REOPEN_MARKING');
   const view = useMarkingView(attemptId);
   const save = useSaveEvaluation(attemptId);
   const reopen = useReopen(attemptId);
@@ -297,13 +299,13 @@ export default function Marking() {
             </Button>
           )}
           {/* An MCQ-only script has nothing to re-mark: the server refuses the reopen (reset the attempt instead). */}
-          {isSa && finalised && written.length > 0 && <Button variant="outline" onClick={() => setReopening(true)}>Reopen</Button>}
+          {canReopen && finalised && written.length > 0 && <Button variant="outline" onClick={() => setReopening(true)}>Reopen</Button>}
         </div>
       </div>
 
       {lockedBy && <p className="rounded-md border border-border bg-muted p-3 text-sm" role="status">Being marked by {lockedBy}. This view is read-only.</p>}
       {lockError && <p className="text-sm text-destructive" role="alert">{lockError}</p>}
-      {finalised && <p className="rounded-md border border-border bg-muted p-3 text-sm" role="status">This evaluation is submitted{isSa && written.length > 0 ? '; reopen it to change marks.' : '.'}</p>}
+      {finalised && <p className="rounded-md border border-border bg-muted p-3 text-sm" role="status">This evaluation is submitted{canReopen && written.length > 0 ? '; reopen it to change marks.' : '.'}</p>}
 
       {isSa && v.fullName !== undefined && (
         <section className="grid gap-2 rounded-lg border border-border bg-card p-4 text-sm sm:grid-cols-3" aria-label="Candidate">

@@ -1,6 +1,6 @@
 // modules/integrations/integrations.routes.ts
 // Super Admin only: router.ts mounts this behind authenticateAdmin +
-// authorize('SUPER_ADMIN'); the factory takes the service with audit wired.
+// the "Integrations" feature switch; the factory takes the service with audit wired.
 
 import { Router } from 'express';
 import { validate } from '../../shared/middleware/validate.js';

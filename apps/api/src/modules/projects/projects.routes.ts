@@ -8,10 +8,10 @@
 // file to the in-app document viewer (audited as PROJECT_VIEWED). /project/files and /project/file?path= feed
 // the in-app project viewer (read from the zip on the server; nothing is run).
 
+import { requireFeature } from '../featureControl/featureControl.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { authenticateCandidate, type CandidateReadinessCheck } from '../../shared/middleware/authenticateCandidate.js';
-import { authorize } from '../../shared/middleware/authorize.js';
 import { ownDepartment, param } from '../../shared/middleware/departmentScope.js';
 import { projectUploadLimiter } from '../../shared/middleware/rateLimit.js';
 import { resolveApplication } from '../../shared/middleware/resolveApplication.js';
@@ -47,7 +47,7 @@ export function createCandidateProjectRouter(
 export function createAdminProjectRouter(service: ProjectsService): Router {
   const c = createProjectsController(service);
   const r = Router();
-  const guard = [authorize('SUPER_ADMIN', 'HOD'), validate({ params: IdParamsSchema }), ownDepartment('candidate', param('id'))];
+  const guard = [requireFeature('CANDIDATES'), validate({ params: IdParamsSchema }), ownDepartment('candidate', param('id'))];
   r.get('/:id/project/download', ...guard, c.download);
   r.get('/:id/project.zip', ...guard, c.download);
   r.get('/:id/project/document', ...guard, c.viewDocument);
