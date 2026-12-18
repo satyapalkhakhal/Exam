@@ -64,7 +64,7 @@ export default function Departments() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-semibold text-foreground">Departments</h1>
-          <p className="text-sm text-muted-foreground">The department HOD qualifies candidates of its job profiles for the next rounds.</p>
+          <p className="text-sm text-muted-foreground">The department head (its HOD, or a Super Admin who leads it) qualifies candidates of its job profiles for the next rounds.</p>
         </div>
         <Button size="sm" onClick={() => setEditing('new')}>Add department</Button>
       </div>
@@ -74,7 +74,7 @@ export default function Departments() {
           <TableHeader>
             <TableRow>
               <TableHead>Department</TableHead>
-              <TableHead>HODs</TableHead>
+              <TableHead>Heads</TableHead>
               <TableHead>Job profiles</TableHead>
               <TableHead className="w-56"><span className="sr-only">Actions</span></TableHead>
             </TableRow>
@@ -85,7 +85,7 @@ export default function Departments() {
             {data?.map((d) => (
               <TableRow key={d.id}>
                 <TableCell className="font-medium">{d.name} {!d.active && <Badge variant="outline">Inactive</Badge>}</TableCell>
-                <TableCell className={d.hods.length ? undefined : 'text-muted-foreground'}>{d.hods.length ? d.hods.map((h) => h.name).join(', ') : 'No HOD yet'}</TableCell>
+                <TableCell className={d.hods.length ? undefined : 'text-muted-foreground'}>{d.hods.length ? d.hods.map((h) => h.name).join(', ') : 'No head yet'}</TableCell>
                 <TableCell>{d.counts.jobRoles}</TableCell>
                 <TableCell>
                   <div className="flex flex-wrap gap-2">

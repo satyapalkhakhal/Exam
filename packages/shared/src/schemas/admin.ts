@@ -58,7 +58,7 @@ export const AdminUserCreateSchema = z
     role: roleEnum,
     mobile: adminMobile,
     password: newPassword,
-    /** Required for an HOD; ignored for the other roles. */
+    /** Required for an HOD; optional for a Super Admin (who then also leads it); ignored for an Evaluator. */
     departmentId: z.string().uuid().optional(),
     /** HOD only: may add off-campus drives to their department's rounds. */
     canAddDrives: z.boolean().optional(),
@@ -75,8 +75,11 @@ export const AdminUserUpdateSchema = z
     // null removes the mobile (codes then go by email only).
     mobile: adminMobile.nullable().optional(),
     password: newPassword.optional(),
-    /** The HOD's department. Making someone an HOD needs one; leaving HOD clears it. */
-    departmentId: z.string().uuid().optional(),
+    /**
+     * The department this admin leads. An HOD needs one; a Super Admin may lead
+     * one (null: none); an Evaluator has none (becoming one clears it).
+     */
+    departmentId: z.string().uuid().nullable().optional(),
     /** HOD only: may add off-campus drives to their department's rounds. */
     canAddDrives: z.boolean().optional(),
   })

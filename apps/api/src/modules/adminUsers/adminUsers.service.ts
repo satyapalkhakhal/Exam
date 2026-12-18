@@ -63,7 +63,7 @@ export const ADMIN_USERS_PAGE_SIZE = 20;
 const ENTITY = 'admin_user';
 
 export function createAdminUsersService(deps: AdminUsersDeps) {
-  /** An HOD needs an existing, active department. */
+  /** An HOD (or a Super Admin who leads one) needs an existing, active department. */
   async function checkDepartment(id: string): Promise<void> {
     const active = await deps.repo.departmentActive(id);
     if (active === null) throw badRequest('Department not found');
@@ -76,7 +76,8 @@ export function createAdminUsersService(deps: AdminUsersDeps) {
   }
 
   async function create(input: AdminUserCreateInput, actorId: string, ip: string | null): Promise<AdminUserRow> {
-    const departmentId = input.role === 'HOD' ? (input.departmentId ?? null) : null;
+    // An HOD needs a department; a Super Admin may lead one; an Evaluator has none.
+    const departmentId = input.role === 'EVALUATOR' ? null : (input.departmentId ?? null);
     if (input.role === 'HOD' && !departmentId) throw badRequest("Choose the HOD's department");
     if (departmentId) await checkDepartment(departmentId);
     const canAddDrives = input.role === 'HOD' && input.canAddDrives === true;
@@ -101,9 +102,17 @@ export function createAdminUsersService(deps: AdminUsersDeps) {
     if (input.mobile !== undefined) data.mobile = input.mobile;
     if (input.role !== undefined) data.role = input.role;
     if (input.active !== undefined) data.active = input.active;
-    // The department follows the role: an HOD keeps (or gets) one, any other role has none.
+    // The department follows the role: an HOD keeps (or gets) one, a Super Admin
+    // may lead one (null = none), an Evaluator has none.
     const role = input.role ?? target.role;
-    if (role === 'HOD') {
+    if (role === 'SUPER_ADMIN') {
+      if (input.departmentId !== undefined && input.departmentId !== (target.department?.id ?? null)) {
+        if (input.departmentId) await checkDepartment(input.departmentId);
+        data.departmentId = input.departmentId;
+      }
+      if (target.canAddDrives) data.canAddDrives = false;
+    } else if (role === 'HOD') {
+      if (input.departmentId === null) throw badRequest("Choose the HOD's department");
       const departmentId = input.departmentId ?? target.department?.id;
       if (!departmentId) throw badRequest("Choose the HOD's department");
       if (departmentId !== target.department?.id) {

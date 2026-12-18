@@ -176,7 +176,8 @@ model AdminUser {
   passwordHash     String    @map("password_hash")
   name             String
   role             AdminRole
-  // Set for (and only for) an HOD: check admin_users_hod_department_check.
+  // Required for an HOD, optional for a Super Admin (who then also leads that
+  // department), never set for an Evaluator: check admin_users_hod_department_check.
   departmentId     String?   @map("department_id") @db.Uuid
   // HOD only: may add off-campus drives to their department's rounds (granted by a Super Admin).
   canAddDrives     Boolean   @default(false) @map("can_add_drives")

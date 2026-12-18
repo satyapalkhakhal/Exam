@@ -45,8 +45,8 @@ export interface UpdateAdminUser {
   role?: AdminRole;
   active?: boolean;
   password?: string;
-  /** The HOD's department; sent only for an HOD. */
-  departmentId?: string;
+  /** The department led: required for an HOD, optional for a Super Admin (null: none). */
+  departmentId?: string | null;
   /** HOD only: may add off-campus drives. */
   canAddDrives?: boolean;
 }
