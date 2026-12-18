@@ -42,6 +42,7 @@ const pct = (n: number | null) => (n === null ? '-' : String(n));
 
 export default function Leaderboard() {
   const role = useAdminAuth((s) => s.admin?.role);
+  const ledDepartmentId = useAdminAuth((s) => s.admin?.department?.id ?? null);
   const isHod = role === AdminRole.HOD;
   const canEmail = useHasFeature('CANDIDATE_EMAILS');
   const canPromote = useHasFeature('DRIVES');
@@ -72,7 +73,7 @@ export default function Leaderboard() {
   const isProject = roundType === 'PROJECT';
   const isDocument = isProject && round?.projectKind === 'DOCUMENT';
   const isInterview = roundType === 'INTERVIEW';
-  const access = decisionAccess(role, Boolean(jobRole?.department), hasDecisions);
+  const access = decisionAccess(role, jobRole?.department?.id ?? null, ledDepartmentId, hasDecisions);
   const canDecide = access === 'DECIDE';
   const colSpan = isInterview ? 3 : isDocument ? 7 : isProject ? 8 : 11 + questionCols.length;
 

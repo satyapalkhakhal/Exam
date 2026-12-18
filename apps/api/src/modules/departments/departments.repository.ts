@@ -12,7 +12,7 @@ const select = {
   id: true,
   name: true,
   active: true,
-  hods: { where: { active: true, role: 'HOD' }, select: { id: true, name: true }, orderBy: { name: 'asc' } },
+  hods: { where: { active: true, role: { in: ['HOD', 'SUPER_ADMIN'] } }, select: { id: true, name: true }, orderBy: { name: 'asc' } },
   _count: { select: { jobRoles: true } },
 } satisfies Prisma.DepartmentSelect;
 

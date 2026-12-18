@@ -221,3 +221,35 @@ test("an HOD manages their own department's candidates, incl. off-campus sources
   assert.equal(back.body.data.sourceDetail, null);
   assert.equal((await hod.get('/api/admin/colleges')).status, 200);
 });
+
+test('a Super Admin may lead a department: listed as its head and qualifies its candidates', async () => {
+  const lead = { email: 'lead@hod.test', password: 'lead-pass-1234' };
+  const created = await sa
+    .post('/api/admin/users')
+    .send({ name: 'Ops Lead', email: lead.email, mobile: '9876543299', password: lead.password, role: 'SUPER_ADMIN', departmentId: opsId });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.deepEqual(created.body.data.department, { id: opsId, name: 'Operations' });
+  const depts = await sa.get('/api/admin/departments');
+  const ops = depts.body.data.find((d: { id: string }) => d.id === opsId);
+  assert.deepEqual(ops.hods.map((h: { name: string }) => h.name), ['Ops Lead']);
+
+  const leader = await signIn(lead);
+  const { driveId } = await createDrive(otherRoleId, { college: 'OPL' });
+  const c = await createCandidate({ driveId, candidateCode: 'OPL-0001', fullName: 'Meera S', email: 'meera@hod.test' });
+  // Not yet decidable (no evaluation), but the department rule lets the leading Super Admin through.
+  const byLead = await leader.post('/api/admin/candidates/bulk/result').send({ candidateIds: [c.id], decision: 'SHORTLISTED', sendEmail: false });
+  assert.equal(byLead.status, 200, JSON.stringify(byLead.body));
+  assert.ok(!['HOD_DECIDES', 'OTHER_DEPARTMENT'].includes(byLead.body.data.skipped[0]?.reason), JSON.stringify(byLead.body));
+  const bySa = await sa.post('/api/admin/candidates/bulk/result').send({ candidateIds: [c.id], decision: 'SHORTLISTED', sendEmail: false });
+  assert.equal(bySa.body.data.skipped[0].reason, 'HOD_DECIDES');
+  // A leading Super Admin keeps full access to other departments' candidates.
+  assert.equal((await leader.get('/api/admin/candidates').query({ pageSize: 100 })).status, 200);
+
+  // null: stops leading. An Evaluator can never lead one.
+  const cleared = await sa.patch(`/api/admin/users/${created.body.data.id}`).send({ departmentId: null });
+  assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
+  assert.equal(cleared.body.data.department, null);
+  const demoted = await sa.patch(`/api/admin/users/${created.body.data.id}`).send({ departmentId: opsId, role: 'EVALUATOR' });
+  assert.equal(demoted.status, 200, JSON.stringify(demoted.body));
+  assert.equal(demoted.body.data.department, null);
+});

@@ -91,7 +91,7 @@ export type CandidateDecisionBulkInput = z.infer<typeof CandidateDecisionBulkSch
 
 /**
  * NOT_SUBMITTED: a PROJECT-round candidate who has not submitted the project.
- * HOD_DECIDES: the job profile has a department, so only its HOD qualifies (Super Admin asked).
+ * HOD_DECIDES: the job profile has a department, so only its head qualifies: its HOD or a Super Admin who leads it (another admin asked).
  * OTHER_DEPARTMENT: an HOD asked about a candidate outside their department.
  */
 export type DecisionSkipReason = 'NOT_FOUND' | 'NOT_EVALUATED' | 'NOT_SUBMITTED' | 'ALREADY_DECIDED' | 'HOD_DECIDES' | 'OTHER_DEPARTMENT';
