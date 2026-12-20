@@ -75,9 +75,10 @@ test('the matrix starts at the defaults; only Super Admin may read or change it'
   const m = await sa.get('/api/admin/feature-control');
   assert.equal(m.status, 200, JSON.stringify(m.body));
   const byKey = Object.fromEntries(m.body.data.features.map((f: { key: string; roles: object }) => [f.key, f.roles]));
-  assert.equal(m.body.data.features.length, 21);
+  assert.equal(m.body.data.features.length, 22);
   assert.deepEqual(byKey.CANDIDATE_EMAILS, { HOD: true, EVALUATOR: false });
   assert.deepEqual(byKey.SUBMISSIONS, { HOD: true, EVALUATOR: true });
+  assert.deepEqual(byKey.PROCTORING, { HOD: true, EVALUATOR: false });
   assert.deepEqual(byKey.DASHBOARD, { HOD: false, EVALUATOR: true });
   assert.deepEqual(byKey.ADMIN_USERS, { HOD: false, EVALUATOR: false });
   assert.equal((await hod.get('/api/admin/feature-control')).status, 403);
@@ -85,9 +86,9 @@ test('the matrix starts at the defaults; only Super Admin may read or change it'
   assert.equal((await set({ role: 'SUPER_ADMIN', enabled: false })).status, 400, 'Super Admin cannot be switched');
   const me = await hod.get('/api/admin/auth/me');
   assert.deepEqual(me.body.data.admin.features.sort(), [
-    'CANDIDATES', 'CANDIDATE_EMAILS', 'CANDIDATE_IMPORT', 'DECISIONS', 'FEEDBACK', 'JOB_PROFILES', 'LEADERBOARD', 'QUESTIONS', 'QUESTION_IMPORT', 'SUBMISSIONS',
+    'CANDIDATES', 'CANDIDATE_EMAILS', 'CANDIDATE_IMPORT', 'DECISIONS', 'FEEDBACK', 'JOB_PROFILES', 'LEADERBOARD', 'PROCTORING', 'QUESTIONS', 'QUESTION_IMPORT', 'SUBMISSIONS',
   ]);
-  assert.equal((await sa.get('/api/admin/auth/me')).body.data.admin.features.length, 21);
+  assert.equal((await sa.get('/api/admin/auth/me')).body.data.admin.features.length, 22);
 });
 
 test('an HOD with "Send emails" reads templates and emails only their own department', async () => {

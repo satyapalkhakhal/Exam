@@ -73,7 +73,7 @@ export interface SubmissionSource {
   attemptId: string;
   startedAt: Date;
   submittedAt: Date | null;
-  submitType: 'MANUAL' | 'AUTO' | null;
+  submitType: 'MANUAL' | 'AUTO' | 'PROCTOR' | null;
   totalMarks: Num;
   /** Omitted by older callers/tests: no MCQs. */
   mcqMarks?: Num;

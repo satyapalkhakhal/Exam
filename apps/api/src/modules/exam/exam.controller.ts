@@ -63,6 +63,7 @@ export function createExamController(service: ExamService) {
       return ok(res, { ok: true }, 201);
     }),
     resume: wrap(async (req, res) => ok(res, await service.resume(authed(req), app(req), clientInfo(req)))),
+    pause: wrap(async (req, res) => ok(res, await service.pause(authed(req), app(req), req.body, clientInfo(req)))),
     save: wrap(async (req, res) => ok(res, await service.saveAnswer(authed(req), app(req), param(req), req.body, clientInfo(req)))),
     choice: wrap(async (req, res) => ok(res, await service.saveChoice(authed(req), app(req), param(req), req.body))),
     beacon: wrap(async (req, res) =>

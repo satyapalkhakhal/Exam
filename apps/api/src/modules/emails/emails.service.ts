@@ -90,7 +90,7 @@ export interface EmailCandidate {
     status: string;
     startedAt: Date | null;
     submittedAt: Date | null;
-    submitType: 'MANUAL' | 'AUTO' | null;
+    submitType: 'MANUAL' | 'AUTO' | 'PROCTOR' | null;
     answeredCount: number;
     questionCount: number;
   } | null;

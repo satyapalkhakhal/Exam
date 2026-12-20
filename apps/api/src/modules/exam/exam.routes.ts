@@ -1,6 +1,6 @@
 // modules/exam/exam.routes.ts
 // /api/candidate/exams: the candidate's exam list, and per application
-// (/:applicationId) detail, start, state, resume, autosave, events, submit and the
+// (/:applicationId) detail, start, state, resume, autosave, events, proctoring pause, submit and the
 // post-exam feedback.
 // All run as the signed-in account; resolveApplication 404s an application that
 // is not the account's own or not eligible. The answer beacon and the events endpoint are
@@ -21,7 +21,7 @@ import { sameOriginOnly } from '../../shared/middleware/sameOriginOnly.js';
 import { resolveApplication } from '../../shared/middleware/resolveApplication.js';
 import { validate } from '../../shared/middleware/validate.js';
 import { createExamController } from './exam.controller.js';
-import { ApplicationParamsSchema, ApplicationQuestionParamsSchema, ExamEventsSchema, ExamFeedbackSchema, ExamStartSchema, SaveAnswerSchema, SubmitExamSchema } from './exam.schemas.js';
+import { ApplicationParamsSchema, ApplicationQuestionParamsSchema, ExamEventsSchema, ExamFeedbackSchema, ExamPauseSchema, ExamStartSchema, SaveAnswerSchema, SubmitExamSchema } from './exam.schemas.js';
 import { SaveChoiceSchema } from '@exam/shared';
 import type { ExamService } from './exam.service.js';
 
@@ -79,6 +79,8 @@ export function createExamRouter(
     c.beacon,
   );
   r.post('/:applicationId/events', sameOriginOnly, unload, appParams, ownApp, candidateExamWriteLimiter, validate({ body: ExamEventsSchema }), c.events);
+  // Camera proctoring: the page reports the face or camera missing for the grace period.
+  r.post('/:applicationId/pause', strict, appParams, ownApp, candidateExamWriteLimiter, validate({ body: ExamPauseSchema }), c.pause);
   r.post('/:applicationId/submit', strict, appParams, ownApp, validate({ body: SubmitExamSchema }), c.submit);
   return r;
 }

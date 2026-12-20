@@ -9,7 +9,9 @@
 // - a save holds the attempt FOR SHARE and its answer FOR UPDATE, so two saves
 //   of one answer apply in order and a submit cannot interleave with a save;
 // - submit and auto-submit flip the status with a guarded update, so only one
-//   of them (and only from IN_PROGRESS) can win.
+//   of them (and only from IN_PROGRESS) can win;
+// - a camera-proctoring pause, resume or end runs under the attempt row lock and
+//   flips the status with a guarded update too (IN_PROGRESS <-> PAUSED -> SUBMITTED).
 // activity_logs are append-only: nothing here updates or deletes them.
 
 import crypto from 'node:crypto';
@@ -19,10 +21,11 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import type { ActiveQuestion, AttemptQuestionInput } from './mcqShuffle.js';
 import { mcqSubtotal } from './mcqMarks.js';
 import { percentageOf } from '../evaluation/marks.js';
+import { writeAudit, type AuditRecord } from '../audit/index.js';
 
 type Tx = Prisma.TransactionClient;
 export type CandidateStatusValue = 'NOT_STARTED' | 'IN_PROGRESS' | 'SUBMITTED' | 'AUTO_SUBMITTED' | 'EVALUATED' | 'SHORTLISTED' | 'REJECTED';
-export type AttemptStatusValue = 'IN_PROGRESS' | 'SUBMITTED' | 'AUTO_SUBMITTED' | 'RESET';
+export type AttemptStatusValue = 'IN_PROGRESS' | 'PAUSED' | 'SUBMITTED' | 'AUTO_SUBMITTED' | 'RESET';
 
 export interface ActivityEntry {
   candidateId: string;
@@ -101,10 +104,13 @@ function txMethods(tx: Tx) {
       return rows.length > 0;
     },
 
-    /** Another application of the account with an unexpired IN_PROGRESS attempt. */
+    /** Another application of the account with an unexpired IN_PROGRESS attempt, or a PAUSED one (its time is frozen). */
     async hasOtherRunningAttempt(accountId: string, exceptApplicationId: string, at: Date): Promise<boolean> {
       const row = await tx.examAttempt.findFirst({
-        where: { status: 'IN_PROGRESS', endsAt: { gt: at }, candidate: { accountId, id: { not: exceptApplicationId } } },
+        where: {
+          OR: [{ status: 'IN_PROGRESS', endsAt: { gt: at } }, { status: 'PAUSED' }],
+          candidate: { accountId, id: { not: exceptApplicationId } },
+        },
         select: { id: true },
       });
       return row !== null;
@@ -177,13 +183,54 @@ function txMethods(tx: Tx) {
       return attempt.id;
     },
 
-    /** The attempt row FOR UPDATE, for submit: its session and status are checked under the lock. */
+    /** The attempt row FOR UPDATE, for submit and proctoring pause/resume/end: checked under the lock. */
     async lockAttempt(attemptId: string) {
-      const rows = await tx.$queryRaw<{ status: AttemptStatusValue; ends_at: Date; active_session_id: string }[]>`
-        SELECT status::text AS status, ends_at, active_session_id FROM exam_attempts WHERE id = ${attemptId}::uuid FOR UPDATE`;
+      const rows = await tx.$queryRaw<
+        { candidate_id: string; status: AttemptStatusValue; ends_at: Date; active_session_id: string; paused_at: Date | null; paused_remaining_ms: number | null }[]
+      >`
+        SELECT candidate_id::text, status::text AS status, ends_at, active_session_id, paused_at, paused_remaining_ms
+        FROM exam_attempts WHERE id = ${attemptId}::uuid FOR UPDATE`;
       const r = rows[0];
-      return r ? { status: r.status, endsAt: r.ends_at, activeSessionId: r.active_session_id } : null;
+      return r
+        ? {
+            candidateId: r.candidate_id,
+            status: r.status,
+            endsAt: r.ends_at,
+            activeSessionId: r.active_session_id,
+            pausedAt: r.paused_at,
+            pausedRemainingMs: r.paused_remaining_ms,
+          }
+        : null;
     },
+
+    /** IN_PROGRESS -> PAUSED, saving the exam time left; false if it was not IN_PROGRESS. */
+    async pause(attemptId: string, at: Date, reason: string, remainingMs: number): Promise<boolean> {
+      const { count } = await tx.examAttempt.updateMany({
+        where: { id: attemptId, status: 'IN_PROGRESS' },
+        data: { status: 'PAUSED', pausedAt: at, pauseReason: reason, pausedRemainingMs: remainingMs, pauseCount: { increment: 1 } },
+      });
+      return count === 1;
+    },
+
+    /** PAUSED -> IN_PROGRESS with the new deadline; false if it was not PAUSED. */
+    async unpause(attemptId: string, endsAt: Date): Promise<boolean> {
+      const { count } = await tx.examAttempt.updateMany({
+        where: { id: attemptId, status: 'PAUSED' },
+        data: { status: 'IN_PROGRESS', endsAt, pausedAt: null, pauseReason: null, pausedRemainingMs: null },
+      });
+      return count === 1;
+    },
+
+    /** PAUSED -> SUBMITTED (submit type PROCTOR), ended by an HOD / Super Admin; false if it was not PAUSED. */
+    async finishPaused(attemptId: string, at: Date): Promise<boolean> {
+      const { count } = await tx.examAttempt.updateMany({
+        where: { id: attemptId, status: 'PAUSED' },
+        data: { status: 'SUBMITTED', submittedAt: at, submitType: 'PROCTOR' },
+      });
+      return count === 1;
+    },
+
+    audit: (record: AuditRecord) => writeAudit(tx, record),
 
     async setCandidateStatus(candidateId: string, from: CandidateStatusValue | null, to: CandidateStatusValue) {
       await tx.candidate.update({ where: { id: candidateId }, data: { status: to } });
@@ -415,6 +462,9 @@ export const examRepository = {
         status: true,
         startedAt: true,
         endsAt: true,
+        pausedAt: true,
+        pauseReason: true,
+        pausedRemainingMs: true,
         questions: {
           orderBy: { order: 'asc' },
           select: {

@@ -100,7 +100,7 @@ If any of BUCKET / ACCESS_KEY_ID / SECRET_ACCESS_KEY is missing while ENDPOINT i
 - `large_client_header_buffers 4 16k` (the CRM hit the 4 KB default on UAT).
 - `client_max_body_size 6m` for CSV/XLSX uploads.
 - `location /` → `try_files $uri /index.html;`. Hashed `/assets/*` are cached for a year and `index.html` is `no-cache`, so a redeploy is picked up immediately.
-- Security headers: `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy: geolocation=(self)` and a CSP limited to self.
+- Security headers: `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy: geolocation=(self), camera=(self)` (camera for proctoring) and a CSP limited to self.
 - `limit_req` on `/api/candidate/auth/` as an outer layer, in addition to the app's own Redis rate limits.
 - `location ~ ^/api/candidate/exams/[^/]+/project/file$`: `client_max_body_size 110m` and `proxy_request_buffering off`, so project zips (API limit 100 MB) stream through instead of being spooled to disk. Every other route keeps the 6m cap.
 

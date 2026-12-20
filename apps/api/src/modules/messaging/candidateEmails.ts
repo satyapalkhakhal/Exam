@@ -383,10 +383,17 @@ const roleRows = (p: CommonParams): Row[] => [
 
 // ---- 1. Submission received -----------------------------------------------------
 
+/** How the exam was submitted, in the candidate's words. */
+function submissionHow(t: 'MANUAL' | 'AUTO' | 'PROCTOR'): string {
+  if (t === 'AUTO') return 'Submitted automatically when the time ran out';
+  if (t === 'PROCTOR') return 'Ended while paused by camera proctoring';
+  return 'Submitted by you';
+}
+
 export interface SubmissionEmailParams extends CommonParams {
   submittedAt: Date;
-  /** AUTO when the timer ran out and the exam was submitted automatically. */
-  submitType: 'MANUAL' | 'AUTO';
+  /** AUTO when the timer ran out; PROCTOR when ended while paused by camera proctoring. */
+  submitType: 'MANUAL' | 'AUTO' | 'PROCTOR';
   answeredCount: number;
   questionCount: number;
 }
@@ -402,7 +409,7 @@ export function buildSubmissionEmail(p: SubmissionEmailParams, template: EmailTe
   };
   const subject = oneLine(fillPlaceholders(template.subject, values));
   const paras = bodyParagraphs(fillPlaceholders(template.body, values));
-  const how = p.submitType === 'AUTO' ? 'Submitted automatically when the time ran out' : 'Submitted by you';
+  const how = submissionHow(p.submitType);
   const rows: Row[] = [
     ...roleRows(p),
     ['Candidate code', p.candidateCode],
@@ -448,7 +455,7 @@ export interface NextRoundDetails {
 export interface AssessmentSummary {
   startedAt: Date | null;
   submittedAt: Date | null;
-  submitType: 'MANUAL' | 'AUTO' | null;
+  submitType: 'MANUAL' | 'AUTO' | 'PROCTOR' | null;
   answeredCount: number;
   questionCount: number;
 }
@@ -466,7 +473,7 @@ function assessmentRows(p: ShortlistEmailParams): Row[] {
   const a = p.assessment;
   if (!a) return rows;
   if (a.submittedAt) rows.push(['Submitted at', formatIst(a.submittedAt)]);
-  if (a.submitType) rows.push(['Submission', a.submitType === 'AUTO' ? 'Submitted automatically when the time ran out' : 'Submitted by you']);
+  if (a.submitType) rows.push(['Submission', submissionHow(a.submitType)]);
   if (a.questionCount > 0) rows.push(['Questions answered', `${a.answeredCount} of ${a.questionCount}`]);
   const taken = timeTaken(a.startedAt, a.submittedAt);
   if (taken) rows.push(['Time taken', taken]);
