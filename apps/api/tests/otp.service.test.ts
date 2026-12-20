@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import RedisMock from 'ioredis-mock';
 import type { Redis } from 'ioredis';
 import { setRedisClient, getRedis } from '../src/infrastructure/redis/redis.js';
-import { issueOtp, MAX_ATTEMPTS, verifyOtp, type OtpDeps } from '../src/modules/otp/otp.service.js';
+import { demoIdentifierSet, isDemoRecipient, issueOtp, MAX_ATTEMPTS, verifyOtp, type OtpDeps } from '../src/modules/otp/otp.service.js';
 import { sha256, safeEqual } from '../src/shared/utils/hash.js';
 
 const recipient = { email: 'a@b.com', mobile: null };
@@ -100,4 +100,38 @@ test('two parallel correct verifies give exactly one success', async () => {
   assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
   const failed = results.find((r) => r.status === 'rejected');
   assert.equal(failed && failed.status === 'rejected' ? codeOf(failed.reason) : undefined, 'OTP_EXPIRED');
+});
+
+const liveDeps = (sent: string[]): OtpDeps => ({
+  allowStatic: false,
+  demoIdentifiers: demoIdentifierSet(['Demo1@Example.com', '+91 90000 00002']),
+  getConfigs: async () => ({
+    smsCfg: { enabled: true, baseUrl: 'x', authToken: 't', userName: 'u', apiKey: 'k', otpTemplate: 't {otp}' },
+    emailCfg: { enabled: true, baseUrl: 'x', sendMailToken: 't', fromAddress: 'f@x.com', fromName: '', replyTo: '', ccAddresses: '' },
+  }),
+  deliver: async (code) => { sent.push(code); return ['email']; },
+});
+
+test('demo candidate (by email or mobile) gets 123456 with channels on, and nothing is sent', async () => {
+  const sent: string[] = [];
+  const r = await issueOtp({ ...P, recipient: { email: 'demo1@example.com', mobile: null } }, liveDeps(sent));
+  assert.deepEqual(r, { deliveredVia: [], static: true });
+  await verifyOtp({ ...P, code: '123456' });
+  const r2 = await issueOtp({ purpose: 'candidate_login', subjectId: 'c2', recipient: { email: null, mobile: '9000000002' } }, liveDeps(sent));
+  assert.equal(r2.static, true);
+  assert.deepEqual(sent, []);
+});
+
+test('demo list never applies to admin logins or unlisted candidates', async () => {
+  const sent: string[] = [];
+  const admin = await issueOtp({ purpose: 'admin_login', subjectId: 'a1', recipient: { email: 'demo1@example.com', mobile: null } }, liveDeps(sent));
+  assert.equal(admin.static, false);
+  const other = await issueOtp({ ...P, recipient: { email: 'real@x.com', mobile: '9876543210' } }, liveDeps(sent));
+  assert.equal(other.static, false);
+  assert.equal(sent.length, 2);
+  assert.ok(sent.every((c) => /^\d{6}$/.test(c)));
+});
+
+test('isDemoRecipient: empty list is off', () => {
+  assert.equal(isDemoRecipient('candidate_login', { email: 'demo1@example.com', mobile: null }, new Set()), false);
 });

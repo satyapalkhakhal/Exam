@@ -5,7 +5,9 @@
 // (Lua) before the comparison and success is gated on winning the DEL, so
 // parallel guesses can neither exceed the MAX_ATTEMPTS cap nor redeem a code twice. When no channel is enabled system-wide and
 // ALLOW_STATIC_OTP is on, the hash of '123456' is stored exactly like a real
-// code and nothing is sent, so verification is a single code path. Never logs
+// code and nothing is sent, so verification is a single code path. Candidate
+// accounts listed in DEMO_OTP_IDENTIFIERS (test/UAT demo logins) get the same
+// static code whatever the channels are; admin logins never do. Never logs
 // the code.
 
 import crypto from 'node:crypto';
@@ -29,6 +31,34 @@ const cooldownKey = (purpose: OtpPurpose, subjectId: string) => `exam:otp:cd:${p
 
 export type OtpMode = 'static' | 'send' | 'unconfigured' | 'no_channel_for_recipient';
 
+const mobileKey = (v: string): string | null => {
+  const digits = v.replace(/\D/g, '');
+  return digits.length >= 10 ? digits.slice(-10) : null;
+};
+
+/** Lower-cased emails and last-10-digit mobiles, for matching a recipient. */
+export function demoIdentifierSet(list: readonly string[]): Set<string> {
+  const out = new Set<string>();
+  for (const raw of list) {
+    const v = raw.trim();
+    if (!v) continue;
+    if (v.includes('@')) out.add(v.toLowerCase());
+    else {
+      const m = mobileKey(v);
+      if (m) out.add(m);
+    }
+  }
+  return out;
+}
+
+/** A candidate OTP to a listed demo email or mobile; admin logins are never demo. */
+export function isDemoRecipient(purpose: OtpPurpose, recipient: OtpRecipient, demo: ReadonlySet<string>): boolean {
+  if (purpose === 'admin_login' || demo.size === 0) return false;
+  if (recipient.email && demo.has(recipient.email.trim().toLowerCase())) return true;
+  const m = recipient.mobile ? mobileKey(recipient.mobile) : null;
+  return !!m && demo.has(m);
+}
+
 export function decideOtpMode(i: {
   smsReady: boolean;
   emailReady: boolean;
@@ -42,12 +72,15 @@ export function decideOtpMode(i: {
 
 export interface OtpDeps {
   allowStatic: boolean;
+  /** From demoIdentifierSet(env.DEMO_OTP_IDENTIFIERS); absent = none. */
+  demoIdentifiers?: ReadonlySet<string>;
   getConfigs: () => Promise<{ smsCfg: SmsConfig; emailCfg: EmailConfig }>;
   deliver: (code: string, recipient: OtpRecipient, purpose: OtpPurpose) => Promise<OtpChannel[]>;
 }
 
 const defaultDeps: OtpDeps = {
   allowStatic: env.ALLOW_STATIC_OTP,
+  demoIdentifiers: demoIdentifierSet(env.DEMO_OTP_IDENTIFIERS),
   getConfigs: async () => ({ smsCfg: await getSmsConfig(), emailCfg: await getEmailConfig() }),
   deliver: (code, recipient, purpose) => deliverOtp(code, recipient, purpose),
 };
@@ -67,6 +100,11 @@ export async function issueOtp(
   if (claimed !== 'OK') throw new AppError(429, 'OTP_COOLDOWN', 'Please wait before requesting another code.');
 
   try {
+    if (isDemoRecipient(purpose, recipient, deps.demoIdentifiers ?? new Set())) {
+      await redis.multi().del(key).hset(key, { hash: sha256(STATIC_OTP), attempts: 0 }).expire(key, OTP_TTL_SECONDS).exec();
+      logger.info('OTP issued', { purpose, channels: [], demo: true });
+      return { deliveredVia: [], static: true };
+    }
     const { smsCfg, emailCfg } = await deps.getConfigs();
     const mode = decideOtpMode({
       smsReady: isChannelReady(smsCfg),
