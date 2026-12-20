@@ -1,14 +1,18 @@
 // modules/ats/ats.scorer.ts
-// Verbatim ATS scoring. Keywords are lifted from the JD exactly as written
-// (list items under requirement headings, technical tokens, repeated terms),
-// then each is looked for in the resume as the same words: case-insensitive,
-// whole words, any whitespace between words, but no stemming, synonyms or
-// fuzzy matching. Every hit is backed by the resume line it occurs on, quoted.
+// ATS scoring. Keywords are lifted from the JD exactly as written (list items
+// under requirement headings, technical tokens, repeated terms), then each is
+// looked for in the resume: case-insensitive, whole words, any whitespace or
+// hyphen between words. Also accepted: known synonyms of the skill
+// (ats.synonyms.ts: Postgres = PostgreSQL), UK/US spellings (modelling /
+// modeling, optimise / optimize) and a plural "s" on the last word. No stemming
+// or fuzzy matching beyond that. Every hit is backed by the resume line it
+// occurs on, quoted.
 //
-// score = 85% weighted keyword coverage + 15% job title found verbatim.
+// score = 85% weighted keyword coverage + 15% job title found.
 // Weights: REQUIRED 3, GENERAL 2, PREFERRED 1.
 
 import type { AtsKeywordDto, AtsKeywordImportance } from '@exam/shared';
+import { canonicalKey, variantsOf } from './ats.synonyms.js';
 
 const WEIGHT: Record<AtsKeywordImportance, number> = { REQUIRED: 3, GENERAL: 2, PREFERRED: 1 };
 export const MAX_KEYWORDS = 40;
@@ -24,6 +28,15 @@ const STOP = new Set(
 const REQUIRED_HEAD = /\b(requir|must|mandatory|essential|qualification|eligibilit|what you( will)? need|who you are|key skills|technical skills|skills)\w*/i;
 const PREFERRED_HEAD = /\b(prefer|nice|good to have|bonus|plus|desirable|added advantage|optional)\w*/i;
 const BULLET = /^\s*(?:[-*•·▪●■◆►✓✔]|\d{1,2}[.)]|[a-z][.)])\s+/i;
+// Action verbs that open a list item ("Writing unit tests", "Build REST APIs"):
+// dropped from the start of a phrase only, so the skill after them is the keyword.
+// Only -ing forms and verbs that are never a skill noun: "Design patterns",
+// "Lead generation", "Build tools" and "Code review" keep their first word.
+const LEAD_VERBS = new Set(
+  `write writing writes building designing develop developing develops implement implementing implements create creating creates deploying debugging optimize optimizing optimise optimising analyze analyzing analyse analysing leading collaborate collaborating communicate communicating conduct conducting delivering driving reviewing`.split(
+    /\s+/,
+  ),
+);
 
 const clean = (t: string): string => t.replace(/^[\s"'“”‘’(\[]+|[\s"'“”‘’)\].,;:!?]+$/g, '').replace(/\s+/g, ' ');
 
@@ -45,8 +58,9 @@ function asPhrase(item: string): string | null {
   const words = t.split(' ');
   if (words.length > 4) return null;
   if (!words.some((w) => !STOP.has(w.toLowerCase()) && /[\p{L}]/u.test(w))) return null;
-  // Strip leading filler ("Knowledge of SQL" -> "SQL"; "strong Excel" -> "Excel").
-  while (words.length > 1 && STOP.has(words[0]!.toLowerCase())) words.shift();
+  // Strip leading filler and action verbs ("Knowledge of SQL" -> "SQL";
+  // "strong Excel" -> "Excel"; "Writing unit" -> "unit").
+  while (words.length > 1 && (STOP.has(words[0]!.toLowerCase()) || LEAD_VERBS.has(words[0]!.toLowerCase()))) words.shift();
   while (words.length > 1 && STOP.has(words[words.length - 1]!.toLowerCase())) words.pop();
   const p = words.join(' ');
   return p.length >= 2 ? p : null;
@@ -61,10 +75,10 @@ interface Candidate {
 /** Keywords from the JD, verbatim (first spelling seen wins), most important first. */
 export function extractJdKeywords(jd: string, jobTitle = ''): { term: string; importance: AtsKeywordImportance }[] {
   const found = new Map<string, Candidate>();
-  const titleKey = jobTitle.trim().toLowerCase();
+  const titleKey = canonicalKey(jobTitle);
   const rank: Record<AtsKeywordImportance, number> = { REQUIRED: 3, GENERAL: 2, PREFERRED: 1 };
   const add = (term: string, importance: AtsKeywordImportance, score: number) => {
-    const key = term.toLowerCase();
+    const key = canonicalKey(term);
     if (!key || key === titleKey || STOP.has(key) || /^\d+$/.test(key)) return;
     const prev = found.get(key);
     if (!prev) found.set(key, { term, importance, score });
@@ -93,7 +107,8 @@ export function extractJdKeywords(jd: string, jobTitle = ''): { term: string; im
     const listy = BULLET.test(line) || (section !== 'GENERAL' && !sentence) || (body !== line && /[,;|]/.test(body));
     // 1) list items -> phrases
     if (listy) {
-      for (const item of body.replace(BULLET, '').split(/[,;|]|\s\/\s|\band\b|\bor\b/i)) {
+      // Brackets split too: "message queues (BullMQ, Kafka)" -> "message queues", "BullMQ", "Kafka".
+      for (const item of body.replace(BULLET, '').split(/[,;|()[\]]|\s\/\s|\band\b|\bor\b/i)) {
         const p = asPhrase(item);
         if (p) add(p, section, 3);
       }
@@ -121,10 +136,58 @@ export function extractJdKeywords(jd: string, jobTitle = ''): { term: string; im
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Whole-word, case-insensitive regex for a term; whitespace in the term matches any whitespace. */
+/** One word of a term as a regex: UK/US spellings accepted (modelling/modeling, optimise/optimize, analyse/analyze). */
+function wordBody(word: string): string {
+  let w = escape(word);
+  if (/^[A-Za-z]{5,}$/.test(word)) {
+    w = w
+      .replace(/([iy])[sz](e|ed|es|er|ers|ing|ation|ations)$/i, '$1[sz]$2')
+      .replace(/([aeiou])ll?(ing|ed|er|ers)$/i, '$1ll?$2');
+  }
+  return w;
+}
+
+/** A plural "s" on the last word is optional both ways (API / APIs); not on acronyms or words ending ss/us/is. */
+function lastWordBody(word: string): string {
+  if (!/^[A-Za-z]{3,}$/.test(word) || /^[A-Z]+S?$/.test(word)) return wordBody(word);
+  if (/s$/i.test(word)) {
+    // "APIs" -> API(s); "Redis", "analysis", "business" end in s but are not plurals.
+    return /(ss|us|is)$/.test(word) ? wordBody(word) : `${wordBody(word.slice(0, -1))}s?`;
+  }
+  return `${wordBody(word)}s?`;
+}
+
+function termBody(term: string): string {
+  const words = term.trim().split(/[\s-]+/).filter(Boolean);
+  return words.map((w, i) => (i === words.length - 1 ? lastWordBody(w) : wordBody(w))).join('[\\s-]+');
+}
+
+const wrap = (body: string, flags = 'giu'): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])(?:${body})(?![\\p{L}\\p{N}+#])`, flags);
+
+/** Short all-caps terms (REST, SOLID, AI, CA) match in capitals only, so "the rest of" is not REST. */
+const isAcronym = (t: string): boolean => /^[A-Z][A-Z0-9&/]{1,5}s?$/.test(t.trim());
+
+/** Whole-word, case-insensitive regex for a term alone (with spelling and plural variants). */
 export function verbatimPattern(term: string): RegExp {
-  const body = term.trim().split(/\s+/).map(escape).join('\\s+');
-  return new RegExp(`(?<![\\p{L}\\p{N}])${body}(?![\\p{L}\\p{N}+#])`, 'giu');
+  return wrap(termBody(term), isAcronym(term) ? 'gu' : 'giu');
+}
+
+/** The term or any synonym of it (ats.synonyms.ts), as whole words: one regex per case rule. */
+export function keywordPatterns(term: string): RegExp[] {
+  const variants = variantsOf(term);
+  const caps = variants.filter(isAcronym);
+  const rest = variants.filter((v) => !isAcronym(v));
+  const out: RegExp[] = [];
+  if (rest.length) out.push(wrap(rest.map(termBody).join('|')));
+  if (caps.length) out.push(wrap(caps.map(termBody).join('|'), 'gu'));
+  return out;
+}
+
+/** Every place the term or a synonym occurs in the text, in reading order. */
+export function findKeyword(text: string, term: string): RegExpExecArray[] {
+  return keywordPatterns(term)
+    .flatMap((re) => [...text.matchAll(re)] as RegExpExecArray[])
+    .sort((a, b) => a.index - b.index);
 }
 
 /** The full resume line around `index`, verbatim, cut to ~200 chars around the hit. */
@@ -150,7 +213,7 @@ export interface AtsScore {
 
 export function scoreResume(resumeText: string, jd: string, jobTitle: string): AtsScore {
   const keywords: AtsKeywordDto[] = extractJdKeywords(jd, jobTitle).map(({ term, importance }) => {
-    const hits = [...resumeText.matchAll(verbatimPattern(term))];
+    const hits = findKeyword(resumeText, term);
     const first = hits[0];
     return {
       term,
@@ -164,7 +227,7 @@ export function scoreResume(resumeText: string, jd: string, jobTitle: string): A
   const total = keywords.reduce((s, k) => s + k.weight, 0);
   const got = keywords.reduce((s, k) => s + (k.matched ? k.weight : 0), 0);
   const keywordScore = total ? (got / total) * 100 : 0;
-  const titleMatched = jobTitle.trim() !== '' && verbatimPattern(jobTitle).test(resumeText);
+  const titleMatched = jobTitle.trim() !== '' && findKeyword(resumeText, jobTitle).length > 0;
   const score = keywordScore * KEYWORD_SHARE + (titleMatched ? 100 : 0) * TITLE_SHARE;
   return { score: Math.round(score), keywordScore: Math.round(keywordScore), titleMatched, keywords };
 }

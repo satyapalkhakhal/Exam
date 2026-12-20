@@ -133,7 +133,7 @@ function RoleDialog({ role, canPickDepartment, onClose }: { role: JobRole | 'new
               {jdFile.isError && <p role="alert" className="text-xs text-destructive">{jdFile.error.message}</p>}
               {jdFile.isSuccess && <p className="text-xs text-muted-foreground">Text taken from {jdFile.data.fileName}. Review it before saving.</p>}
               <p className="text-xs text-muted-foreground">
-                Required ({jdLength}/{JOB_DESCRIPTION_MAX}). Resumes are ATS-scored against its keywords verbatim; list skills under headings like "Requirements:" and "Good to have:".
+                Required ({jdLength}/{JOB_DESCRIPTION_MAX}). Resumes are ATS-scored against its keywords (whole words, plus common synonyms); list skills under headings like "Requirements:" and "Good to have:".
               </p>
             </div>
             <div className="space-y-1.5">
