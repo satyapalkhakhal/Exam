@@ -24,6 +24,13 @@ const STOP = new Set(
 const REQUIRED_HEAD = /\b(requir|must|mandatory|essential|qualification|eligibilit|what you( will)? need|who you are|key skills|technical skills|skills)\w*/i;
 const PREFERRED_HEAD = /\b(prefer|nice|good to have|bonus|plus|desirable|added advantage|optional)\w*/i;
 const BULLET = /^\s*(?:[-*•·▪●■◆►✓✔]|\d{1,2}[.)]|[a-z][.)])\s+/i;
+// Action verbs that open a list item ("Writing unit tests", "Build REST APIs"):
+// dropped from the start of a phrase only, so the skill after them is the keyword.
+const LEAD_VERBS = new Set(
+  `write writes writing build builds building design designs designing develop develops developing implement implements implementing create creates creating deploy deploys deploying debug debugs debugging optimize optimizes optimizing optimise optimises optimising analyze analyzes analyzing analyse analyses analysing lead leads leading collaborate collaborates collaborating communicate communicates communicating conduct conducts conducting deliver delivers delivering drive drives driving review reviews reviewing`.split(
+    /\s+/,
+  ),
+);
 
 const clean = (t: string): string => t.replace(/^[\s"'“”‘’(\[]+|[\s"'“”‘’)\].,;:!?]+$/g, '').replace(/\s+/g, ' ');
 
@@ -45,8 +52,9 @@ function asPhrase(item: string): string | null {
   const words = t.split(' ');
   if (words.length > 4) return null;
   if (!words.some((w) => !STOP.has(w.toLowerCase()) && /[\p{L}]/u.test(w))) return null;
-  // Strip leading filler ("Knowledge of SQL" -> "SQL"; "strong Excel" -> "Excel").
-  while (words.length > 1 && STOP.has(words[0]!.toLowerCase())) words.shift();
+  // Strip leading filler and action verbs ("Knowledge of SQL" -> "SQL";
+  // "strong Excel" -> "Excel"; "Writing unit" -> "unit").
+  while (words.length > 1 && (STOP.has(words[0]!.toLowerCase()) || LEAD_VERBS.has(words[0]!.toLowerCase()))) words.shift();
   while (words.length > 1 && STOP.has(words[words.length - 1]!.toLowerCase())) words.pop();
   const p = words.join(' ');
   return p.length >= 2 ? p : null;
@@ -93,7 +101,8 @@ export function extractJdKeywords(jd: string, jobTitle = ''): { term: string; im
     const listy = BULLET.test(line) || (section !== 'GENERAL' && !sentence) || (body !== line && /[,;|]/.test(body));
     // 1) list items -> phrases
     if (listy) {
-      for (const item of body.replace(BULLET, '').split(/[,;|]|\s\/\s|\band\b|\bor\b/i)) {
+      // Brackets split too: "message queues (BullMQ, Kafka)" -> "message queues", "BullMQ", "Kafka".
+      for (const item of body.replace(BULLET, '').split(/[,;|()[\]]|\s\/\s|\band\b|\bor\b/i)) {
         const p = asPhrase(item);
         if (p) add(p, section, 3);
       }

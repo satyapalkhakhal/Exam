@@ -71,3 +71,16 @@ test('DOCX text is read paragraph by paragraph; .doc is unsupported', async () =
   assert.deepEqual(out, { kind: 'ok', text: 'Skills & Tools\nNode.js SQL' });
   assert.deepEqual(await extractResumeText(new Uint8Array([1, 2]), 'application/msword'), { kind: 'unsupported' });
 });
+
+test('bracketed lists and leading action verbs give matchable keywords', () => {
+  const jd = `Requirements:
+- Redis and message queues (BullMQ, Kafka)
+- Writing unit and integration tests
+- Build REST APIs [Node.js]`;
+  const terms = extractJdKeywords(jd, 'Backend Engineer').map((k) => k.term);
+  for (const t of ['message queues', 'BullMQ', 'Kafka', 'unit', 'integration tests', 'REST APIs', 'Node.js']) assert.ok(terms.includes(t), `missing ${t}`);
+  for (const t of terms) assert.ok(!/[()[\]]/.test(t) && !/^(writing|build)\b/i.test(t), `bad keyword ${t}`);
+  const s = scoreResume('Wrote unit and integration tests. Kafka, BullMQ message queues. REST APIs in Node.js.', jd, 'Backend Engineer');
+  assert.ok(s.keywords.find((k) => k.term === 'unit')?.matched);
+  assert.ok(s.keywords.find((k) => k.term === 'message queues')?.matched);
+});
