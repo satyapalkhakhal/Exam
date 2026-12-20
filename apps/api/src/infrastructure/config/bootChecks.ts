@@ -11,6 +11,8 @@ export interface OtpPostureInput {
   /** Channel enabled and its credentials present (messaging isChannelReady). */
   smsReady: boolean;
   emailReady: boolean;
+  /** How many DEMO_OTP_IDENTIFIERS entries are set. */
+  demoOtpCount?: number;
 }
 
 export interface BootLogLine {
@@ -21,6 +23,9 @@ export interface BootLogLine {
 
 export const STATIC_OTP_BANNER = 'STATIC OTP 123456 ENABLED — set ALLOW_STATIC_OTP=false before the live exam';
 
+export const DEMO_OTP_BANNER =
+  'DEMO OTP 123456 ENABLED for the candidates in DEMO_OTP_IDENTIFIERS — never set it on production';
+
 export function otpPosture(i: OtpPostureInput): BootLogLine[] {
   const lines: BootLogLine[] = [
     {
@@ -30,5 +35,9 @@ export function otpPosture(i: OtpPostureInput): BootLogLine[] {
     },
   ];
   if (i.allowStatic && i.nodeEnv === 'production') lines.unshift({ level: 'warn', message: STATIC_OTP_BANNER });
+  // Warn in every NODE_ENV: UAT also runs as production, so the banner is the cue.
+  if ((i.demoOtpCount ?? 0) > 0) {
+    lines.unshift({ level: 'warn', message: DEMO_OTP_BANNER, meta: { count: i.demoOtpCount } });
+  }
   return lines;
 }

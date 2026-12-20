@@ -29,6 +29,7 @@ Promise.all([getSmsConfig(), getEmailConfig()])
       allowStatic: env.ALLOW_STATIC_OTP,
       smsReady: isChannelReady(sms),
       emailReady: isChannelReady(email),
+      demoOtpCount: env.DEMO_OTP_IDENTIFIERS.length,
     })) {
       logger[line.level](line.message, line.meta ?? {});
     }
