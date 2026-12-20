@@ -138,7 +138,7 @@ test('ATS report: statuses, then a verbatim score with quoted evidence (cached, 
   const kw = (t: string) => r.keywords.find((k: { term: string }) => k.term === t);
   assert.equal(kw('Node.js').matched, true);
   assert.equal(kw('Node.js').evidence, 'Node.js, Typescript, Postgres');
-  assert.equal(kw('PostgreSQL').matched, false, 'Postgres is not PostgreSQL verbatim');
+  assert.equal(kw('PostgreSQL').matched, true, 'Postgres is a synonym of PostgreSQL');
   assert.equal(r.breakdown.titleMatched, true);
   assert.ok(r.score > 0 && r.score < 100);
   assert.deepEqual(r.parsed.sections.map((s: { kind: string }) => s.kind), ['CONTACT', 'SKILLS', 'EXPERIENCE']);
