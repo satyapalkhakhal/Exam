@@ -32,6 +32,13 @@ const EnvSchema = z
     CORS_ORIGIN: z.string().min(1),
     // Fails closed: the static code (123456) is on only when explicitly set true.
     ALLOW_STATIC_OTP: bool(false),
+    // Test/UAT only: candidate emails or mobiles (comma-separated) that always get
+    // the static code 123456 and are never sent a real one, even with SMS/email on.
+    // Empty (the default) = off. Never set this on production.
+    DEMO_OTP_IDENTIFIERS: z
+      .string()
+      .default('')
+      .transform((v) => v.split(',').map((x) => x.trim()).filter(Boolean)),
     LOG_DIR: z.string().default('./logs'),
     SEED_ADMIN_EMAIL: z.string().optional(),
     SEED_ADMIN_PASSWORD: z.string().optional(),

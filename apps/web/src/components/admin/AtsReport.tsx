@@ -1,8 +1,8 @@
 // src/components/admin/AtsReport.tsx
 // Why: ATS resume screening on the candidate page. The resume is parsed and
-// scored against the job profile's JD with the verbatim technique: a JD keyword
-// counts only when the resume has the same words, and each hit shows the
-// resume line it came from, quoted exactly, so the score can be checked by eye.
+// scored against the job profile's JD: a JD keyword counts when the resume has
+// the same words or a known synonym of them, and each hit shows the resume line
+// it came from, quoted exactly, so the score can be checked by eye.
 // Loaded only when opened (it reads the resume, and the read is audited).
 
 import { useHasFeature } from '@/lib/useHasFeature';
@@ -87,7 +87,7 @@ function Report({ r }: { r: AtsReportDto }) {
           <dt className="text-muted-foreground">Job title</dt>
           <dd className="font-medium tabular-nums">{b.matched}/{b.total} · {b.keywordScore}%</dd>
           <dd className="font-medium tabular-nums">{b.requiredMatched}/{b.requiredTotal}</dd>
-          <dd className="font-medium">{b.titleMatched ? 'Found verbatim' : 'Not found'}</dd>
+          <dd className="font-medium">{b.titleMatched ? 'Found' : 'Not found'}</dd>
         </dl>
       </div>
       {missingRequired.length > 0 && (
@@ -97,7 +97,7 @@ function Report({ r }: { r: AtsReportDto }) {
         </p>
       )}
       <p className="text-xs text-muted-foreground">
-        Verbatim match: the exact JD words, ignoring case, as whole words. No synonyms (Postgres ≠ PostgreSQL), so check misses by eye.
+        Whole-word match of the JD words, ignoring case, plus common synonyms (Postgres = PostgreSQL, K8s = Kubernetes), UK/US spellings and plurals. Short acronyms like REST count only in capitals. Check misses by eye.
       </p>
       <Keywords items={r.keywords} />
 
