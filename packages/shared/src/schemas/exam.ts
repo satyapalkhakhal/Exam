@@ -25,6 +25,11 @@ export const EXAM_EVENT_TYPES = [
   'PAGE_UNLOAD',
   'NETWORK_OFFLINE',
   'NETWORK_ONLINE',
+  // Camera proctoring (docs/camera-proctoring.md): the face or the camera went missing / came back.
+  'FACE_MISSING',
+  'FACE_VISIBLE',
+  'CAMERA_LOST',
+  'CAMERA_RESTORED',
 ] as const;
 export const ExamEventTypeSchema = z.enum(EXAM_EVENT_TYPES);
 export type ExamEventType = z.infer<typeof ExamEventTypeSchema>;
@@ -168,6 +173,8 @@ export interface ExamState {
   mcqNegativeMarks: number;
   /** Set while camera proctoring has paused the exam: the timer is frozen at remainingMs. */
   pause: ExamPauseState | null;
+  /** Camera proctoring is on: the exam screen watches the camera and pauses when the face is gone. */
+  cameraRequired: boolean;
   questions: ExamQuestionState[];
 }
 

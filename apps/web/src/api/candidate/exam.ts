@@ -14,7 +14,7 @@ import type { SavePayload, SaveResult } from '@/lib/autosave';
 import { toChoiceBody } from '@/lib/examMcq';
 import type { QueuedEvent } from '@/lib/eventQueue';
 import { tabPresenceFor } from '@/lib/tabPresence';
-import type { CandidateExamDetailDto, CandidateExamListDto, ExamSummaryDto } from '@exam/shared';
+import type { CandidateExamDetailDto, CandidateExamListDto, ExamSummaryDto, ProctorPauseReason } from '@exam/shared';
 import type { ExamState } from '@/types/exam';
 import type { LocationPayload } from './location';
 
@@ -156,6 +156,10 @@ export function beaconEvents(applicationId: string, sessionId: string, events: Q
     /* best effort on unload */
   }
 }
+
+/** Camera proctoring: the face or camera was missing for the grace period. Returns the paused state. */
+export const pauseExam = (applicationId: string, sessionId: string, reason: ProctorPauseReason) =>
+  apiFetch<ExamState>('candidate', `${base(applicationId)}/pause`, { method: 'POST', json: { sessionId, reason } });
 
 export const submitExam = (applicationId: string, sessionId: string) =>
   apiFetch<unknown>('candidate', `${base(applicationId)}/submit`, { method: 'POST', json: { sessionId } });

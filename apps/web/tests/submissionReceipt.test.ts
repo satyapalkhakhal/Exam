@@ -91,3 +91,8 @@ test('MCQ instant result rows: score with percentage, correct / wrong / not answ
   assert.equal(rows['Wrong'], '1');
   assert.equal(rows['Not answered'], '1');
 });
+
+test('ended by the HOD while paused (camera proctoring)', () => {
+  const rows = Object.fromEntries(receiptRows(candidate, { ...summary, status: 'SUBMITTED', submitType: 'PROCTOR' }).map((r) => [r.label, r.value]));
+  assert.equal(rows['Submission'], 'Ended by your HOD while paused');
+});

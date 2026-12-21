@@ -1,6 +1,6 @@
 # Camera proctoring: plan
 
-Status: step 1 built (nginx camera permission, schema, pause / resume / end API, HOD alert email); steps 2–5 not built yet (2026-12-20). Covers the BRD2 "Proctoring" and "Camera & Pause" items.
+Status: step 1 built (nginx camera permission, schema, pause / resume / end API, HOD alert email) on 2026-12-20; step 2 built (camera check before Start, face-missing / camera-lost countdown and pause on the exam screen, paused screen that carries on after a resume) on 2026-12-21. Steps 3–5 not built yet: the HOD's "Paused exams" page in the admin UI, snapshots, multiple people / phone. Covers the BRD2 "Proctoring" and "Camera & Pause" items.
 
 ## Decisions
 
@@ -65,7 +65,8 @@ If a job profile has no department or the department has no HOD, the alert goes 
 
 ### Deployment
 
-- **nginx blocks the camera today.** `deploy/nginx/exam.conf` and `exam-uat.conf` send `Permissions-Policy: geolocation=(self)`, which forbids the camera. It must become `geolocation=(self), camera=(self)`.
+- **nginx:** `Permissions-Policy` allows `camera=(self)` (step 1). The CSP allows `script-src 'self' 'wasm-unsafe-eval'` so the face detector's WebAssembly can compile, and `location /proctor/` serves the runtime (`/proctor/wasm/`, copied from `@mediapipe/tasks-vision` by `vite.config.ts`) and the model (`apps/web/public/proctor/models/blaze_face_short_range.tflite`) with the `application/wasm` type. The WASM is about 14 MB, downloaded once per candidate when the camera check opens; adding `application/wasm` to nginx's `gzip_types` makes it roughly 4 MB.
+- **Events logged:** `FACE_MISSING` / `FACE_VISIBLE`, `CAMERA_LOST` / `CAMERA_RESTORED` (from the page), `EXAM_PAUSED` / `EXAM_RESUMED` / `EXAM_ENDED_BY_PROCTOR` (from the server); all appear on the marking timeline.
 - The camera only works over HTTPS (UAT and production already are) or on `localhost`.
 
 ## Limits to be aware of

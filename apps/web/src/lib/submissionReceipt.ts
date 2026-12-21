@@ -61,7 +61,10 @@ export function receiptRows(c: ReceiptCandidate, s: ExamSummaryDto): { label: st
     { label: 'Started at', value: formatIst(s.startedAt) },
     { label: 'Submitted at', value: formatIst(s.submittedAt) },
     { label: 'Time taken', value: timeTaken(s.startedAt, s.submittedAt) },
-    { label: 'Submission', value: auto ? 'Auto-submitted when time was up' : 'Submitted by you' },
+    {
+      label: 'Submission',
+      value: s.submitType === 'PROCTOR' ? 'Ended by your HOD while paused' : auto ? 'Auto-submitted when time was up' : 'Submitted by you',
+    },
     { label: 'Questions', value: `${s.answeredCount} of ${s.questionCount} answered` },
     { label: 'Candidates near you', value: nearbyLabel(c.nearbyCount) },
     { label: 'Selected for next round', value: selectionLabel(c.selectedForNextRound) },
