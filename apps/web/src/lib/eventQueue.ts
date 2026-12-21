@@ -16,7 +16,11 @@ export type ExamEventType =
   | 'WINDOW_FOCUS'
   | 'PAGE_UNLOAD'
   | 'NETWORK_OFFLINE'
-  | 'NETWORK_ONLINE';
+  | 'NETWORK_ONLINE'
+  | 'FACE_MISSING'
+  | 'FACE_VISIBLE'
+  | 'CAMERA_LOST'
+  | 'CAMERA_RESTORED';
 
 export interface QueuedEvent {
   type: ExamEventType;

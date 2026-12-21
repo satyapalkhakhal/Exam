@@ -320,7 +320,7 @@ export async function driveExamSettings(driveId: string) {
       isOpen: true,
       instructions: true,
       roundId: true,
-      round: { select: { roundNumber: true, type: true, projectKind: true, durationMinutes: true, mcqNegativeMarks: true, jobRole: { select: { type: true, _count: { select: { rounds: true } } } } } },
+      round: { select: { roundNumber: true, type: true, projectKind: true, durationMinutes: true, mcqNegativeMarks: true, cameraRequired: true, jobRole: { select: { type: true, _count: { select: { rounds: true } } } } } },
     },
   });
   if (!d) return null;
@@ -337,5 +337,7 @@ export async function driveExamSettings(driveId: string) {
     mcqNegativeMarks: Number(d.round.mcqNegativeMarks),
     roundType: d.round.type,
     projectKind: d.round.projectKind,
+    // Only TEST rounds are taken on screen, so only they can need the camera.
+    cameraRequired: d.round.type === 'TEST' && d.round.cameraRequired,
   };
 }

@@ -24,13 +24,20 @@ const META: Record<string, { label: string; severity: Severity }> = {
   PAGE_UNLOAD: { label: 'Page closed or reloaded', severity: 'warn' },
   NETWORK_OFFLINE: { label: 'Went offline', severity: 'warn' },
   NETWORK_ONLINE: { label: 'Back online', severity: 'info' },
+  FACE_MISSING: { label: 'Face not visible to the camera', severity: 'warn' },
+  FACE_VISIBLE: { label: 'Face visible again', severity: 'info' },
+  CAMERA_LOST: { label: 'Camera disconnected or blocked', severity: 'warn' },
+  CAMERA_RESTORED: { label: 'Camera working again', severity: 'info' },
+  EXAM_PAUSED: { label: 'Exam paused by camera proctoring', severity: 'flag' },
+  EXAM_RESUMED: { label: 'Exam resumed by HOD', severity: 'info' },
+  EXAM_ENDED_BY_PROCTOR: { label: 'Exam ended by HOD while paused', severity: 'flag' },
   IP_CHANGED: { label: 'Network (IP address) changed', severity: 'flag' },
   EXAM_SUBMITTED: { label: 'Submitted', severity: 'info' },
   EXAM_AUTO_SUBMITTED: { label: 'Auto-submitted at time-up', severity: 'info' },
 };
 
 // A return event closes the most recent matching "away" event.
-const RETURNS: Record<string, string> = { TAB_VISIBLE: 'TAB_HIDDEN', WINDOW_FOCUS: 'WINDOW_BLUR', NETWORK_ONLINE: 'NETWORK_OFFLINE' };
+const RETURNS: Record<string, string> = { TAB_VISIBLE: 'TAB_HIDDEN', WINDOW_FOCUS: 'WINDOW_BLUR', NETWORK_ONLINE: 'NETWORK_OFFLINE', FACE_VISIBLE: 'FACE_MISSING', CAMERA_RESTORED: 'CAMERA_LOST', EXAM_RESUMED: 'EXAM_PAUSED' };
 
 export interface TimelineRow {
   key: string;

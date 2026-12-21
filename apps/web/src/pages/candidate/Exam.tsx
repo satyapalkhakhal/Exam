@@ -7,6 +7,10 @@
 // the real deadline; the client only flushes what it has and gets out of the way.
 // MCQs (spec 2026-11-10) come first; a choice is held as an encoded value in the same
 // answer state and autosaver (lib/examMcq), saved at once through the choice endpoint.
+// Camera proctoring (docs/camera-proctoring.md): when the round needs the camera, a face
+// (or camera) missing for the grace period pauses the exam on the server. While paused the
+// questions are hidden, the timer shows the frozen time left, and the page polls every 5 s
+// so it carries on by itself once the HOD resumes it (or leaves if the HOD ends it).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router';
@@ -18,11 +22,13 @@ import { ExamHeader } from '@/components/exam/ExamHeader';
 import { QuestionPalette } from '@/components/exam/QuestionPalette';
 import { McqCard } from '@/components/exam/McqCard';
 import { SubmitDialog } from '@/components/exam/SubmitDialog';
+import { CameraProctor } from '@/components/exam/CameraProctor';
 import {
   beaconAnswer,
   beaconEvents,
   forgetSession,
   getExamState,
+  pauseExam,
   useCandidateExam,
   useInvalidateExams,
   postEvents,
@@ -45,6 +51,8 @@ import { useCandidateAuth } from '@/stores/candidateAuth';
 import { examPaths } from '@/lib/examSections';
 import { answerValue, decodeChoice, encodeChoice, isAnswered, negativeMarkingText, paletteGroups } from '@/lib/examMcq';
 import type { ExamState } from '@/types/exam';
+import { PROCTOR_GRACE_SECONDS, PROCTOR_PAUSE_LABELS, type ExamPauseState, type ProctorPauseReason } from '@exam/shared';
+import { formatCountdown } from '@/lib/countdown';
 
 interface Boot {
   state: ExamState;
@@ -65,7 +73,8 @@ const BLOCKED_EVENT: Record<BlockedKind, ExamEventType> = {
 
 async function bootExam(applicationId: string): Promise<Boot> {
   const state = await getExamState(applicationId);
-  if (state.status !== 'IN_PROGRESS') return { state, sessionId: '', receivedAt: Date.now() };
+  // A paused exam is still open: this window takes the session and shows the pause.
+  if (state.status !== 'IN_PROGRESS' && state.status !== 'PAUSED') return { state, sessionId: '', receivedAt: Date.now() };
   const stored = readSessionId(state.attemptId);
   // A stored id is ours only if no other live tab is using it: "Duplicate tab" copies
   // sessionStorage, and two tabs on one session would overwrite each other unnoticed.
@@ -152,7 +161,7 @@ export default function CandidateExam() {
       </div>
     );
   }
-  if (boot.data.state.status !== 'IN_PROGRESS') return <Navigate to={examPaths.submitted(applicationId)} replace />;
+  if (boot.data.state.status !== 'IN_PROGRESS' && boot.data.state.status !== 'PAUSED') return <Navigate to={examPaths.submitted(applicationId)} replace />;
   return <ExamRunner key={boot.data.sessionId} applicationId={applicationId} boot={boot.data} onTakeOver={takeOver} />;
 }
 
@@ -194,7 +203,15 @@ function ExamRunner({ applicationId, boot, onTakeOver }: { applicationId: string
 
   const clockRef = useRef<ServerClock>(createServerClock(state.serverNow, boot.receivedAt));
   const endsAtRef = useRef(state.endsAt);
-  const [remaining, setRemaining] = useState(() => clockRef.current.remainingMs(state.endsAt));
+  // Camera proctoring pause: while set, the clock is frozen at pause.remainingMs.
+  const [pause, setPause] = useState<ExamPauseState | null>(state.pause);
+  const pauseRef = useRef<ExamPauseState | null>(state.pause);
+  const pausingRef = useRef(false);
+  const timeLeft = useCallback(
+    () => (pauseRef.current ? pauseRef.current.remainingMs : clockRef.current.remainingMs(endsAtRef.current)),
+    [],
+  );
+  const [remaining, setRemaining] = useState(() => timeLeft());
   const [status, setStatus] = useState<SaveStatus>('saved');
   const [phase, setPhase] = useState<LifecyclePhase>('active');
   const phaseRef = useRef<LifecyclePhase>('active');
@@ -228,6 +245,8 @@ function ExamRunner({ applicationId, boot, onTakeOver }: { applicationId: string
       resolveStale: async (id) => {
         const fresh = await getExamState(applicationId);
         clockRef.current = createServerClock(fresh.serverNow);
+        // Paused: not locked, just not now. A plain error is retried with backoff.
+        if (fresh.status === 'PAUSED') throw Object.assign(new Error('paused'), { code: 'EXAM_PAUSED', status: 409 });
         if (fresh.status !== 'IN_PROGRESS') throw Object.assign(new Error('locked'), { code: 'ATTEMPT_LOCKED' });
         const fq = fresh.questions.find((q) => q.attemptQuestionId === id);
         if (!fq) throw Object.assign(new Error('missing'), { code: 'NOT_FOUND', status: 404 });
@@ -271,7 +290,7 @@ function ExamRunner({ applicationId, boot, onTakeOver }: { applicationId: string
       storage: safeLocal,
       mirrorKeys: questions.map((q) => mirrorKey(q.attemptQuestionId)),
       forgetSession: () => forgetSession(state.attemptId),
-      remainingMs: () => clockRef.current.remainingMs(endsAtRef.current),
+      remainingMs: timeLeft,
       onChange: (s) => {
         phaseRef.current = s.phase;
         setPhase(s.phase);
@@ -308,14 +327,16 @@ function ExamRunner({ applicationId, boot, onTakeOver }: { applicationId: string
     if (!lifecycle || phaseRef.current !== 'active') return;
     // Locked at the deadline: the normal time-up flow. Locked while time remains means it
     // was submitted elsewhere or reset by an admin: leave without touching local copies.
-    if (clockRef.current.remainingMs(endsAtRef.current) <= 15_000) {
+    if (timeLeft() <= 15_000) {
       void lifecycle.timeUp();
       return;
     }
     lifecycle.abandon();
-    void invalidateExams();
-    navigate(examPaths.submitted(applicationId), { replace: true });
-  }, [navigate, applicationId, invalidateExams]);
+    void invalidateRef.current();
+    navigateRef.current(examPaths.submitted(applicationId), { replace: true });
+    // Stable on purpose (refs, not the hooks' new-every-render functions): the sync effect
+    // depends on it, and a changing callback would re-run that effect on every render.
+  }, [applicationId, timeLeft]);
 
   useEffect(() => {
     if (status === 'locked') onLocked();
@@ -323,18 +344,29 @@ function ExamRunner({ applicationId, boot, onTakeOver }: { applicationId: string
 
   // ---- timer display (the deadline itself is the lifecycle's) ---------------------------
   useEffect(() => {
-    const t = setInterval(() => setRemaining(clockRef.current.remainingMs(endsAtRef.current)), 500);
+    const t = setInterval(() => setRemaining(timeLeft()), 500);
     return () => clearInterval(t);
-  }, []);
+  }, [timeLeft]);
 
-  // Re-sync the clock (and notice a server-side lock) every 60 s.
+  const applyPause = useCallback(
+    (p: ExamPauseState | null) => {
+      pauseRef.current = p;
+      setPause(p);
+      setRemaining(timeLeft());
+      if (p) setSubmitOpen(false);
+    },
+    [timeLeft],
+  );
+
+  // Re-sync the clock (and notice a server-side lock) every 60 s; every 5 s while paused,
+  // so the exam carries on soon after the HOD resumes it.
   const sync = useQuery({
     queryKey: ['candidate', 'exam', 'sync', applicationId, sessionId],
     queryFn: () => getExamState(applicationId),
     initialData: state,
     initialDataUpdatedAt: boot.receivedAt,
     staleTime: 60_000,
-    refetchInterval: 60_000,
+    refetchInterval: pause ? 5_000 : 60_000,
     refetchIntervalInBackground: true,
     enabled: phase === 'active',
   });
@@ -342,9 +374,51 @@ function ExamRunner({ applicationId, boot, onTakeOver }: { applicationId: string
     if (sync.dataUpdatedAt === boot.receivedAt) return;
     clockRef.current = createServerClock(sync.data.serverNow, sync.dataUpdatedAt);
     endsAtRef.current = sync.data.endsAt;
-    setRemaining(clockRef.current.remainingMs(sync.data.endsAt));
-    if (sync.data.status !== 'IN_PROGRESS') onLocked();
-  }, [sync.data, sync.dataUpdatedAt, boot.receivedAt, onLocked]);
+    const wasPaused = pauseRef.current !== null;
+    if (sync.data.status === 'PAUSED') {
+      applyPause(sync.data.pause);
+      return;
+    }
+    // Resumed by the HOD: endsAt is now + the time that was left.
+    if (wasPaused && sync.data.status === 'IN_PROGRESS') applyPause(null);
+    setRemaining(timeLeft());
+    if (sync.data.status === 'IN_PROGRESS') return;
+    if (wasPaused) {
+      // Ended by the HOD while paused: not a time-up, just leave.
+      lifecycleRef.current?.abandon();
+      void invalidateRef.current();
+      navigateRef.current(examPaths.submitted(applicationId), { replace: true });
+      return;
+    }
+    onLocked();
+  }, [sync.data, sync.dataUpdatedAt, boot.receivedAt, onLocked, applyPause, timeLeft, applicationId]);
+
+  // ---- camera proctoring: ask the server to pause ---------------------------------------
+  const requestPause = useCallback(
+    async (reason: ProctorPauseReason, tries = 3) => {
+      if (pauseRef.current || pausingRef.current || phaseRef.current !== 'active') return;
+      pausingRef.current = true;
+      try {
+        // Save what was typed first, so nothing is waiting while the exam is paused.
+        await within(saverRef.current?.flush() ?? Promise.resolve(), 3000);
+        void eventsRef.current?.flush();
+        const paused = await pauseExam(applicationId, sessionId, reason);
+        clockRef.current = createServerClock(paused.serverNow);
+        endsAtRef.current = paused.endsAt;
+        if (paused.status === 'PAUSED') applyPause(paused.pause);
+      } catch (e) {
+        if (e instanceof ApiError && e.code === 'SESSION_SUPERSEDED') lifecycleRef.current?.supersede();
+        else if (e instanceof ApiError && e.code === 'ATTEMPT_LOCKED') onLocked();
+        else if (tries > 1) {
+          // Offline or a server hiccup: the absence did last the whole grace, so try again.
+          setTimeout(() => void requestPause(reason, tries - 1), 5000);
+        }
+      } finally {
+        pausingRef.current = false;
+      }
+    },
+    [applicationId, sessionId, applyPause, onLocked],
+  );
 
   // ---- browser events: paste guard, activity, unload ------------------------------------
   useEffect(() => {
@@ -499,7 +573,7 @@ function ExamRunner({ applicationId, boot, onTakeOver }: { applicationId: string
   const index = questions.findIndex((q) => q.attemptQuestionId === currentId);
   const question = questions[index];
   const current = answers[currentId];
-  const locked = phase !== 'active';
+  const locked = phase !== 'active' || pause !== null;
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -598,6 +672,25 @@ function ExamRunner({ applicationId, boot, onTakeOver }: { applicationId: string
       {toast && (
         <div role="alert" className="fixed inset-x-4 bottom-4 z-40 mx-auto max-w-md rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-lg">
           {BLOCKED_TOAST}
+        </div>
+      )}
+
+      {state.cameraRequired && (
+        <CameraProctor active={phase === 'active' && pause === null} onPause={(r) => void requestPause(r)} onEvent={(t) => push(t)} />
+      )}
+
+      {pause && phase === 'active' && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-background p-4" role="alertdialog" aria-modal="true" aria-labelledby="paused-title">
+          <div className="w-full max-w-md space-y-3 rounded-2xl border bg-card p-6 text-center shadow-lg">
+            <h2 id="paused-title" className="text-lg font-semibold">
+              Your exam is paused
+            </h2>
+            <p className="text-sm text-red-800">{PROCTOR_PAUSE_LABELS[pause.reason]} for {PROCTOR_GRACE_SECONDS} seconds.</p>
+            <p className="text-sm text-muted-foreground">
+              The timer has stopped at <span className="font-semibold text-foreground">{formatCountdown(pause.remainingMs)}</span> and your saved answers are safe.
+              Your HOD has been told. Keep this page open and stay in front of the camera: the exam continues here as soon as it is resumed.
+            </p>
+          </div>
         </div>
       )}
 

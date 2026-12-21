@@ -12,6 +12,7 @@ const mk = (id: string, over: Partial<CandidateExamDto> = {}): CandidateExamDto 
   roundType: 'TEST',
   projectKind: 'CODE',
   project: null,
+  cameraRequired: false,
   mcqNegativeMarks: 0,
   progress: 'NOT_STARTED',
   selectedForNextRound: 'AWAITED',

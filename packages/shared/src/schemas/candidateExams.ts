@@ -61,6 +61,8 @@ export interface CandidateExamDto {
   projectKind: ProjectKind;
   /** PROJECT rounds only: the current submission, or null. Always null for TEST rounds. */
   project: ProjectSubmissionDto | null;
+  /** TEST rounds with camera proctoring: Start needs the camera on and a face seen. */
+  cameraRequired: boolean;
 }
 
 /** A project submission: a file and/or a GitHub URL, at least one (DOCUMENT rounds: the file only). */

@@ -1,0 +1,42 @@
+// src/lib/proctor/faceDetector.ts
+// Why: face detection runs in the candidate's browser with MediaPipe Tasks Vision
+// (Apache-2.0, BlazeFace short range). The runtime and model are served from our own site
+// under /proctor/ (vite.config.ts copies the WASM; the model is in public/proctor/models),
+// never a CDN, so it works on locked-down college networks. Loaded on first use and shared
+// by the camera check and the exam screen; a failed load is retried on the next call.
+
+import type { FaceDetector } from '@mediapipe/tasks-vision';
+
+const WASM_BASE = '/proctor/wasm';
+const MODEL_URL = '/proctor/models/blaze_face_short_range.tflite';
+
+let loading: Promise<FaceDetector> | null = null;
+
+export function loadFaceDetector(): Promise<FaceDetector> {
+  if (!loading) {
+    loading = (async () => {
+      const { FilesetResolver, FaceDetector } = await import('@mediapipe/tasks-vision');
+      const fileset = await FilesetResolver.forVisionTasks(WASM_BASE);
+      return FaceDetector.createFromOptions(fileset, {
+        // CPU: BlazeFace takes a few ms a frame there, and it avoids WebGL quirks on old laptops.
+        baseOptions: { modelAssetPath: MODEL_URL, delegate: 'CPU' },
+        runningMode: 'VIDEO',
+        minDetectionConfidence: 0.5,
+      });
+    })();
+    loading.catch(() => {
+      loading = null;
+    });
+  }
+  return loading;
+}
+
+let lastTs = 0;
+
+/** Faces in the video's current frame, or null when the video has no picture yet. */
+export function countFaces(detector: FaceDetector, video: HTMLVideoElement): number | null {
+  if (video.readyState < 2 || video.videoWidth === 0) return null;
+  // detectForVideo needs strictly increasing timestamps, across both pages.
+  lastTs = Math.max(performance.now(), lastTs + 1);
+  return detector.detectForVideo(video, lastTs).detections.length;
+}

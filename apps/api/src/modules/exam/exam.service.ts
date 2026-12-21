@@ -81,6 +81,8 @@ export interface DriveExamSettings {
   roundType: RoundType;
   /** PROJECT rounds: code or one document. */
   projectKind: ProjectKind;
+  /** Camera proctoring is on for this round (TEST rounds only). */
+  cameraRequired: boolean;
 }
 
 export interface IntegrityCounts {
@@ -148,6 +150,7 @@ export function createExamService(deps: ExamServiceDeps) {
         a.status === 'PAUSED' && a.pausedAt
           ? { reason: (a.pauseReason ?? 'FACE_MISSING') as ProctorPauseReason, pausedAt: a.pausedAt.toISOString(), remainingMs: a.pausedRemainingMs ?? 0 }
           : null,
+      cameraRequired: a.candidate.drive.round.type === 'TEST' && a.candidate.drive.round.cameraRequired,
       questions: a.questions.map((q) => ({
         attemptQuestionId: q.id,
         order: q.order,
@@ -712,6 +715,7 @@ export function createExamService(deps: ExamServiceDeps) {
             : null,
         roundType: s?.roundType ?? 'TEST',
         projectKind: s?.projectKind ?? 'CODE',
+        cameraRequired: s?.cameraRequired ?? false,
         project: s?.roundType === 'PROJECT' && a.project ? toProjectDto(a.project) : null,
       };
     });

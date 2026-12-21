@@ -2,7 +2,9 @@
 // The exam-engine payloads (plan Task 10 Interfaces). Defined here because @exam/shared
 // does not export an exam schema yet; keep in step with the API's exam.schemas.ts.
 
-export type AttemptStatus = 'IN_PROGRESS' | 'SUBMITTED' | 'AUTO_SUBMITTED' | (string & {});
+import type { ExamPauseState } from '@exam/shared';
+
+export type AttemptStatus = 'IN_PROGRESS' | 'PAUSED' | 'SUBMITTED' | 'AUTO_SUBMITTED' | (string & {});
 
 export type ExamQuestionType = 'WRITTEN' | 'MCQ';
 
@@ -39,6 +41,10 @@ export interface ExamState {
   durationMinutes: number;
   /** Marks deducted per wrong MCQ answer (0 = none). */
   mcqNegativeMarks: number;
+  /** Set while camera proctoring has paused the exam: the timer is frozen at remainingMs. */
+  pause: ExamPauseState | null;
+  /** Camera proctoring is on for this exam. */
+  cameraRequired: boolean;
   questions: ExamQuestion[];
 }
 

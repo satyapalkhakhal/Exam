@@ -4,6 +4,7 @@
 // open, location is captured (or exempt) and the instructions are acknowledged. Clicking
 // Start re-captures location, and if the server still says LOCATION_REQUIRED the same
 // alert re-opens inline, so a candidate who switched location off after login is asked again.
+// Camera-proctored rounds also need the camera check (a face seen) before Start or Resume.
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
@@ -15,6 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { LocationHelp } from '@/components/location/LocationHelp';
+import { CameraCheck } from '@/components/exam/CameraCheck';
 import { useCandidateExam, useCandidateExams, useResumeExam, useStartExam } from '@/api/candidate/exam';
 import { ApiError } from '@/lib/api';
 import { examTitle } from '@/lib/submissionReceipt';
@@ -47,6 +49,7 @@ export default function CandidateExamDetail() {
   const start = useStartExam(applicationId);
   const resume = useResumeExam(applicationId);
   const [read, setRead] = useState(false);
+  const [cameraOk, setCameraOk] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const others = useCandidateExams();
   const otherInProgress = blocked ? others.data?.exams.find((x) => x.progress === 'IN_PROGRESS' && x.applicationId !== applicationId) : undefined;
@@ -135,6 +138,7 @@ export default function CandidateExamDetail() {
     else if (!locationOk) reason = 'Enable location to start your exam.';
     else if (!read) reason = 'Tick "I have read the instructions" to continue.';
   }
+  if (reason === null && exam?.cameraRequired && !cameraOk) reason = 'Turn on your camera and make sure your face is visible.';
   const canStart = reason === null;
   const busy = locating || start.isPending || resume.isPending;
 
@@ -248,12 +252,15 @@ export default function CandidateExamDetail() {
               {RULES.map((r) => (
                 <li key={r}>{r}</li>
               ))}
+              {exam?.cameraRequired && <li>Your camera must stay on. If your face is not visible for 10 seconds, the exam pauses until your HOD resumes it.</li>}
               {exam && negativeMarkingText(exam.mcqNegativeMarks) && (
                 <li className="font-medium text-foreground">{negativeMarkingText(exam.mcqNegativeMarks)}</li>
               )}
             </ul>
           </CardContent>
         </Card>
+
+        {exam?.cameraRequired && (inProgress || availability === 'OPEN') && <CameraCheck onReadyChange={setCameraOk} />}
 
         {alert && (
           <div className="space-y-3">

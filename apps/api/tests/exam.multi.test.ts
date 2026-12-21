@@ -34,7 +34,7 @@ test('resolveApplication: an application that is not the account\'s own or not e
 
 const settings: DriveExamSettings = {
   durationMinutes: 60, isOpen: true, windowStart: null, windowEnd: null, instructions: 'Read.',
-  roundId: 'round-b', roundNumber: 1, roundCount: 1, jobProfileType: 'PLACEMENT', mcqNegativeMarks: 0, roundType: 'TEST', projectKind: 'CODE',
+  roundId: 'round-b', roundNumber: 1, roundCount: 1, jobProfileType: 'PLACEMENT', mcqNegativeMarks: 0, roundType: 'TEST', projectKind: 'CODE', cameraRequired: false,
 };
 
 interface FakeApp {
@@ -93,7 +93,7 @@ function fixture(opts: { otherRunning?: boolean; heldNegative?: number; apps?: F
       calls.push([acc, appId]);
       return apps.filter((a) => !appId || a.id === appId).map((a) => structuredClone(a));
     },
-    loadState: async () => ({ id: 'att-new', status: 'IN_PROGRESS', startedAt: NOW, endsAt: NOW, questions: [] }),
+    loadState: async () => ({ id: 'att-new', status: 'IN_PROGRESS', startedAt: NOW, endsAt: NOW, candidate: { drive: { round: { type: 'TEST', cameraRequired: false } } }, questions: [] }),
   } as unknown as ExamRepository;
   const deps: ExamServiceDeps = {
     repo,

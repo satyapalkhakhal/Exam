@@ -465,6 +465,8 @@ export const examRepository = {
         pausedAt: true,
         pauseReason: true,
         pausedRemainingMs: true,
+        // The candidate's current round: whether the exam screen watches the camera.
+        candidate: { select: { drive: { select: { round: { select: { type: true, cameraRequired: true } } } } } },
         questions: {
           orderBy: { order: 'asc' },
           select: {
