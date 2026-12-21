@@ -123,6 +123,9 @@ enum CandidateStatus {
 
 enum AttemptStatus {
   IN_PROGRESS
+  // Camera proctoring stopped the exam (face or camera missing); the timer is
+  // frozen until an HOD / Super Admin resumes or ends it.
+  PAUSED
   SUBMITTED
   AUTO_SUBMITTED
   RESET
@@ -131,6 +134,8 @@ enum AttemptStatus {
 enum SubmitType {
   MANUAL
   AUTO
+  // Ended by an HOD / Super Admin while paused by camera proctoring.
+  PROCTOR
 }
 
 enum LoginStage {
@@ -272,24 +277,26 @@ model College {
 // One test stage of a job profile: everything that is the same for every
 // college (questions, duration, weights, the question lock).
 model ExamRound {
-  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  jobRoleId       String   @map("job_role_id") @db.Uuid
-  roundNumber     Int      @map("round_number")
-  name            String?
-  type            RoundType @default(TEST)
+  id               String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  jobRoleId        String      @map("job_role_id") @db.Uuid
+  roundNumber      Int         @map("round_number")
+  name             String?
+  type             RoundType   @default(TEST)
   // PROJECT rounds only; fixed, like the type, once a candidate has submitted.
-  projectKind     ProjectKind @default(CODE) @map("project_kind")
-  durationMinutes Int      @default(60) @map("duration_minutes")
-  questionsLocked Boolean  @default(false) @map("questions_locked")
+  projectKind      ProjectKind @default(CODE) @map("project_kind")
+  durationMinutes  Int         @default(60) @map("duration_minutes")
+  questionsLocked  Boolean     @default(false) @map("questions_locked")
   // Composite-score weights (docs/ai-evaluation.md); the four add up to 100.
-  weightExam      Int      @default(70) @map("weight_exam")
-  weightX         Int      @default(10) @map("weight_x")
-  weightXii       Int      @default(10) @map("weight_xii")
-  weightCpi       Int      @default(10) @map("weight_cpi")
+  weightExam       Int         @default(70) @map("weight_exam")
+  weightX          Int         @default(10) @map("weight_x")
+  weightXii        Int         @default(10) @map("weight_xii")
+  weightCpi        Int         @default(10) @map("weight_cpi")
   // Marks deducted per wrong MCQ answer (0 = no negative marking); frozen with the question lock.
-  mcqNegativeMarks Decimal @default(0) @map("mcq_negative_marks") @db.Decimal(4, 2)
-  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  mcqNegativeMarks Decimal     @default(0) @map("mcq_negative_marks") @db.Decimal(4, 2)
+  // TEST rounds: the candidate's camera must be on and their face visible (docs/camera-proctoring.md).
+  cameraRequired   Boolean     @default(true) @map("camera_required")
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   jobRole       JobRole       @relation(fields: [jobRoleId], references: [id], onDelete: Restrict)
   questions     Question[]
@@ -330,22 +337,22 @@ model Drive {
 }
 
 model Question {
-  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  roundId            String   @map("round_id") @db.Uuid
-  type               QuestionType @default(WRITTEN)
+  id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  roundId            String              @map("round_id") @db.Uuid
+  type               QuestionType        @default(WRITTEN)
   text               String
   // MCQ: exactly 4 options (A–D) and the index of the correct one; empty / null for written.
-  options            String[] @default([])
-  correctOption      Int?     @map("correct_option") @db.SmallInt
+  options            String[]            @default([])
+  correctOption      Int?                @map("correct_option") @db.SmallInt
   // Written: hash of the text. MCQ: hash of the text and its 4 options.
-  normalizedTextHash String   @map("normalized_text_hash")
-  maxMarks           Decimal  @map("max_marks") @db.Decimal(8, 2)
-  evaluatorGuidance  String?  @map("evaluator_guidance")
+  normalizedTextHash String              @map("normalized_text_hash")
+  maxMarks           Decimal             @map("max_marks") @db.Decimal(8, 2)
+  evaluatorGuidance  String?             @map("evaluator_guidance")
   difficulty         QuestionDifficulty?
-  displayOrder       Int      @default(0) @map("display_order")
-  active             Boolean  @default(true)
-  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  displayOrder       Int                 @default(0) @map("display_order")
+  active             Boolean             @default(true)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   round            ExamRound         @relation(fields: [roundId], references: [id], onDelete: Restrict)
   attemptQuestions AttemptQuestion[]
@@ -387,9 +394,9 @@ model ImportBatch {
 // application (a candidates row) per job role; email/mobile live here and are
 // copied onto each application row.
 model CandidateAccount {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email     String   @unique
-  mobile    String?  @unique
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email            String    @unique
+  mobile           String?   @unique
   // Resume file in object storage (resumes/<accountId>/<uuid>.<ext>); one per person.
   resumeKey        String?   @map("resume_key")
   resumeFileName   String?   @map("resume_file_name")
@@ -399,8 +406,8 @@ model CandidateAccount {
   // Text extracted verbatim from the resume for ATS scoring; cleared on every upload and
   // filled lazily on the first ATS read (null = not extracted yet).
   resumeText       String?   @map("resume_text") @db.Text
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   applications Candidate[]
 
@@ -477,34 +484,64 @@ model Candidate {
 }
 
 model ExamAttempt {
-  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  candidateId     String        @map("candidate_id") @db.Uuid
-  status          AttemptStatus @default(IN_PROGRESS)
-  startedAt       DateTime      @map("started_at") @db.Timestamptz(6)
-  endsAt          DateTime      @map("ends_at") @db.Timestamptz(6)
-  submittedAt     DateTime?     @map("submitted_at") @db.Timestamptz(6)
-  submitType      SubmitType?   @map("submit_type")
-  activeSessionId String        @map("active_session_id")
-  startIp         String        @map("start_ip")
-  userAgent       String        @map("user_agent")
-  totalMarks      Decimal?      @map("total_marks") @db.Decimal(8, 2)
-  maxMarks        Decimal       @map("max_marks") @db.Decimal(8, 2)
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  candidateId       String        @map("candidate_id") @db.Uuid
+  status            AttemptStatus @default(IN_PROGRESS)
+  startedAt         DateTime      @map("started_at") @db.Timestamptz(6)
+  endsAt            DateTime      @map("ends_at") @db.Timestamptz(6)
+  submittedAt       DateTime?     @map("submitted_at") @db.Timestamptz(6)
+  submitType        SubmitType?   @map("submit_type")
+  activeSessionId   String        @map("active_session_id")
+  startIp           String        @map("start_ip")
+  userAgent         String        @map("user_agent")
+  totalMarks        Decimal?      @map("total_marks") @db.Decimal(8, 2)
+  maxMarks          Decimal       @map("max_marks") @db.Decimal(8, 2)
   // Sum of the MCQ auto marks (set at submit) and their maximum.
-  mcqMarks        Decimal?      @map("mcq_marks") @db.Decimal(8, 2)
-  mcqMaxMarks     Decimal       @default(0) @map("mcq_max_marks") @db.Decimal(8, 2)
-  percentage      Decimal?      @db.Decimal(5, 2)
-  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  mcqMarks          Decimal?      @map("mcq_marks") @db.Decimal(8, 2)
+  mcqMaxMarks       Decimal       @default(0) @map("mcq_max_marks") @db.Decimal(8, 2)
+  percentage        Decimal?      @db.Decimal(5, 2)
+  // Camera proctoring pause: when, why, and the exam time that was left (endsAt
+  // is moved forward by it on resume). pauseCount counts every pause of the attempt.
+  pausedAt          DateTime?     @map("paused_at") @db.Timestamptz(6)
+  pauseReason       String?       @map("pause_reason")
+  pausedRemainingMs Int?          @map("paused_remaining_ms")
+  pauseCount        Int           @default(0) @map("pause_count")
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   candidate    Candidate          @relation(fields: [candidateId], references: [id], onDelete: Restrict)
   questions    AttemptQuestion[]
   evaluation   AttemptEvaluation?
   activityLogs ActivityLog[]
   feedback     ExamFeedback?
+  snapshots    ProctorSnapshot[]
 
   @@index([candidateId])
   @@index([status, endsAt])
   @@map("exam_attempts")
+}
+
+enum ProctorSnapshotKind {
+  START
+  PERIODIC
+  VIOLATION
+}
+
+// Camera snapshots of an attempt (docs/camera-proctoring.md), stored in the
+// object store under proctoring/; reason is the violation for VIOLATION shots.
+model ProctorSnapshot {
+  id        String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  attemptId String              @map("attempt_id") @db.Uuid
+  kind      ProctorSnapshotKind
+  reason    String?
+  objectKey String              @map("object_key")
+  sizeBytes Int                 @map("size_bytes")
+  takenAt   DateTime            @default(now()) @map("taken_at") @db.Timestamptz(6)
+
+  attempt ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+
+  @@index([attemptId, takenAt])
+  @@map("proctor_snapshots")
 }
 
 enum FeedbackDifficulty {
@@ -537,20 +574,20 @@ model ExamFeedback {
 }
 
 model AttemptQuestion {
-  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  attemptId        String   @map("attempt_id") @db.Uuid
-  questionId       String   @map("question_id") @db.Uuid
-  order            Int
-  typeSnapshot     QuestionType @default(WRITTEN) @map("type_snapshot")
-  textSnapshot     String   @map("text_snapshot")
+  id                    String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  attemptId             String       @map("attempt_id") @db.Uuid
+  questionId            String       @map("question_id") @db.Uuid
+  order                 Int
+  typeSnapshot          QuestionType @default(WRITTEN) @map("type_snapshot")
+  textSnapshot          String       @map("text_snapshot")
   // MCQ: options in the order this candidate saw them, the correct index in that order,
   // the round's negative marking at start, and the auto mark set at submit.
-  optionsSnapshot       String[] @default([]) @map("options_snapshot")
-  correctSnapshot       Int?     @map("correct_snapshot") @db.SmallInt
-  negativeMarksSnapshot Decimal  @default(0) @map("negative_marks_snapshot") @db.Decimal(4, 2)
-  autoMarks             Decimal? @map("auto_marks") @db.Decimal(8, 2)
-  maxMarksSnapshot Decimal  @map("max_marks_snapshot") @db.Decimal(8, 2)
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  optionsSnapshot       String[]     @default([]) @map("options_snapshot")
+  correctSnapshot       Int?         @map("correct_snapshot") @db.SmallInt
+  negativeMarksSnapshot Decimal      @default(0) @map("negative_marks_snapshot") @db.Decimal(4, 2)
+  autoMarks             Decimal?     @map("auto_marks") @db.Decimal(8, 2)
+  maxMarksSnapshot      Decimal      @map("max_marks_snapshot") @db.Decimal(8, 2)
+  createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
 
   attempt    ExamAttempt         @relation(fields: [attemptId], references: [id], onDelete: Restrict)
   question   Question            @relation(fields: [questionId], references: [id], onDelete: Restrict)
@@ -721,22 +758,22 @@ model SystemConfig {
 // subject/html/text are stored so the record shows exactly what was sent; the
 // purge script anonymises them with the candidate.
 model EmailDispatch {
-  id          String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  batchId     String              @map("batch_id") @db.Uuid
-  template    EmailTemplateKey
-  candidateId String              @map("candidate_id") @db.Uuid
-  toEmail     String              @map("to_email")
-  subject     String
-  html        String
-  text        String
-  status      EmailDispatchStatus @default(QUEUED)
-  error       String?
-  attempts    Int                 @default(0)
-  sentById    String              @map("sent_by_id") @db.Uuid
+  id           String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  batchId      String              @map("batch_id") @db.Uuid
+  template     EmailTemplateKey
+  candidateId  String              @map("candidate_id") @db.Uuid
+  toEmail      String              @map("to_email")
+  subject      String
+  html         String
+  text         String
+  status       EmailDispatchStatus @default(QUEUED)
+  error        String?
+  attempts     Int                 @default(0)
+  sentById     String              @map("sent_by_id") @db.Uuid
   /// The file sent with the email (Assignment emails only).
-  attachmentId String?            @map("attachment_id") @db.Uuid
-  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  sentAt      DateTime?           @map("sent_at") @db.Timestamptz(6)
+  attachmentId String?             @map("attachment_id") @db.Uuid
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  sentAt       DateTime?           @map("sent_at") @db.Timestamptz(6)
 
   candidate  Candidate        @relation(fields: [candidateId], references: [id], onDelete: Restrict)
   sentBy     AdminUser        @relation(fields: [sentById], references: [id], onDelete: Restrict)
@@ -859,7 +896,9 @@ model ProjectSubmission {
   fileName       String?   @map("file_name")
   fileSize       Int?      @map("file_size")
   fileUploadedAt DateTime? @map("file_uploaded_at") @db.Timestamptz(6)
-  /** First time the submission had a part. */
+  /**
+   * First time the submission had a part.
+   */
   submittedAt    DateTime  @map("submitted_at") @db.Timestamptz(6)
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 

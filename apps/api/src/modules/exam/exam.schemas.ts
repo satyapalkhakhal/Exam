@@ -6,6 +6,7 @@ export {
   ApplicationParamsSchema,
   ApplicationQuestionParamsSchema,
   ExamEventsSchema,
+  ExamPauseSchema,
   ExamFeedbackSchema,
   ExamStartSchema,
   SaveAnswerSchema,

@@ -138,7 +138,7 @@ export interface SubmissionViewDto extends Partial<CandidatePiiDto> {
   collegeShortCode?: string;
   submittedAt: string | null;
   timeTakenSec: number | null;
-  submitType: 'MANUAL' | 'AUTO' | null;
+  submitType: 'MANUAL' | 'AUTO' | 'PROCTOR' | null;
   /** MCQ subtotal (auto-marked at submit) and its maximum; null / 0 when the test has no MCQs. */
   mcqMarks: number | null;
   mcqMaxMarks: number;

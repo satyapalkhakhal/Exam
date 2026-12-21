@@ -12,10 +12,15 @@
 // (resolveApplication); `auth.id` is that account. One exam at a time: a start
 // is refused while another application of the account has a running attempt,
 // checked under the account row lock.
+// Camera proctoring (docs/camera-proctoring.md): the candidate's page asks for a
+// pause when the face or camera has been missing for the grace period; the attempt
+// goes PAUSED with the time left saved and the auto-submit job removed, so the
+// clock stops. Only an HOD / Super Admin resumes it (endsAt = now + time left) or
+// ends it (submitted as PROCTOR). Saves and submit are refused while paused.
 
 import type { CandidateScreeningDto } from '@exam/shared';
 import crypto from 'node:crypto';
-import { countWords, examAvailability, type CandidateExamDetailDto, type CandidateExamDto, type CandidateExamListDto, type ExamEventsInput, type ExamFeedbackValues, type ExamStartInput, type ExamState, type ExamSummaryDto, type JobProfileType, type ProjectKind, type RoundType, type SaveAnswerInput, type SaveAnswerResult, type SaveChoiceInput } from '@exam/shared';
+import { countWords, examAvailability, type ExamPauseInput, type ProctorPauseReason, type CandidateExamDetailDto, type CandidateExamDto, type CandidateExamListDto, type ExamEventsInput, type ExamFeedbackValues, type ExamStartInput, type ExamState, type ExamSummaryDto, type JobProfileType, type ProjectKind, type RoundType, type SaveAnswerInput, type SaveAnswerResult, type SaveChoiceInput } from '@exam/shared';
 import { logger } from '../../infrastructure/logger/logger.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../../shared/errors.js';
 import { toProjectDto } from '../projects/projects.service.js';
@@ -37,6 +42,7 @@ const START_TX = { maxWait: 10_000, timeout: 15_000 };
 
 const attemptLocked = () => new AppError(409, 'ATTEMPT_LOCKED', 'This exam has been submitted and can no longer be changed.');
 const superseded = () => new AppError(409, 'SESSION_SUPERSEDED', 'This exam is open in another window.');
+const examPaused = () => new AppError(409, 'EXAM_PAUSED', 'Your exam is paused. Wait for it to be resumed.');
 
 export interface ExamServiceDeps {
   repo: ExamRepository;
@@ -47,7 +53,15 @@ export interface ExamServiceDeps {
   bindFamily: (family: string, accountId: string) => Promise<void>;
   /** ATS screening of new applications: scored before listing; the dashboard says why some are hidden. */
   screening?: { screenAccount: (accountId: string) => Promise<void>; screeningFor: (accountId: string) => Promise<CandidateScreeningDto> };
+  /** Tells the department's HOD (or the Super Admins) that an exam paused. Never blocks the pause. */
+  onPaused?: (attemptId: string) => Promise<void>;
   now?: () => Date;
+}
+
+/** Who resumed or ended a paused exam, for the activity log and the audit log. */
+export interface ProctorActor {
+  id: string;
+  ip: string | null;
 }
 
 export interface DriveExamSettings {
@@ -130,6 +144,10 @@ export function createExamService(deps: ExamServiceDeps) {
       durationMinutes: Math.round((a.endsAt.getTime() - a.startedAt.getTime()) / 60_000),
       // The penalty copied at start; never the correct option or any mark.
       mcqNegativeMarks: Number(a.questions.find((q) => q.typeSnapshot === 'MCQ')?.negativeMarksSnapshot ?? 0),
+      pause:
+        a.status === 'PAUSED' && a.pausedAt
+          ? { reason: (a.pauseReason ?? 'FACE_MISSING') as ProctorPauseReason, pausedAt: a.pausedAt.toISOString(), remainingMs: a.pausedRemainingMs ?? 0 }
+          : null,
       questions: a.questions.map((q) => ({
         attemptQuestionId: q.id,
         order: q.order,
@@ -165,7 +183,10 @@ export function createExamService(deps: ExamServiceDeps) {
     }
   }
 
-  /** New attempt-session id for an IN_PROGRESS attempt (resume, or a repeated start). */
+  /** IN_PROGRESS, or PAUSED by proctoring: the candidate's window may take the session over (it shows the pause). */
+  const isOpenAttempt = (status: string) => status === 'IN_PROGRESS' || status === 'PAUSED';
+
+  /** New attempt-session id for an IN_PROGRESS or PAUSED attempt (resume, or a repeated start). */
   async function takeOver(auth: Auth, applicationId: string, attempt: LiveAttempt, client: ClientInfo): Promise<ExamState> {
     const sessionId = crypto.randomUUID();
     await repo.transaction(async (tx) => {
@@ -195,7 +216,7 @@ export function createExamService(deps: ExamServiceDeps) {
     const prior = await repo.findLiveAttempt(applicationId);
     if (prior) {
       const settled = await settleExpired(prior);
-      if (settled.status !== 'IN_PROGRESS') throw conflict('You have already taken this exam.', 'ALREADY_ATTEMPTED');
+      if (!isOpenAttempt(settled.status)) throw conflict('You have already taken this exam.', 'ALREADY_ATTEMPTED');
       return takeOver(auth, applicationId, settled, client);
     }
 
@@ -264,7 +285,7 @@ export function createExamService(deps: ExamServiceDeps) {
     }, START_TX);
 
     if (outcome.kind === 'existing') {
-      if (outcome.attempt.status !== 'IN_PROGRESS') throw conflict('You have already taken this exam.', 'ALREADY_ATTEMPTED');
+      if (!isOpenAttempt(outcome.attempt.status)) throw conflict('You have already taken this exam.', 'ALREADY_ATTEMPTED');
       return takeOver(auth, applicationId, outcome.attempt, client);
     }
     try {
@@ -319,13 +340,13 @@ export function createExamService(deps: ExamServiceDeps) {
 
   async function getState(auth: Auth, applicationId: string): Promise<ExamState> {
     const attempt = await settleExpired(await liveAttempt(applicationId));
-    if (attempt.status === 'IN_PROGRESS') await bind(auth);
+    if (isOpenAttempt(attempt.status)) await bind(auth);
     return buildState(attempt.id);
   }
 
   async function resume(auth: Auth, applicationId: string, client: ClientInfo): Promise<ExamState> {
     const attempt = await settleExpired(await liveAttempt(applicationId));
-    if (attempt.status !== 'IN_PROGRESS') throw attemptLocked();
+    if (!isOpenAttempt(attempt.status)) throw attemptLocked();
     return takeOver(auth, applicationId, attempt, client);
   }
 
@@ -350,6 +371,7 @@ export function createExamService(deps: ExamServiceDeps) {
       if (!locked || locked.attempt.candidateId !== applicationId) throw notFound('Question not found.');
       const { attempt, answer } = locked;
       const at = now();
+      if (attempt.status === 'PAUSED') throw examPaused();
       if (attempt.status !== 'IN_PROGRESS' || pastGrace(attempt.endsAt, at)) throw attemptLocked();
       if (input.sessionId !== attempt.activeSessionId) throw superseded();
       if (locked.questionType === 'MCQ') throw badRequest('This is a multiple-choice question: choose an option.');
@@ -395,10 +417,11 @@ export function createExamService(deps: ExamServiceDeps) {
     return { accepted: true, serverNow: result.serverNow, lastSavedAt: result.lastSavedAt };
   }
 
-  /** The attempt behind a save/event/submit: the candidate's own, in progress, in this session. */
+  /** The attempt behind activity events: the candidate's own, in progress (or paused: still logged), in this session. */
   async function activeAttemptFor(applicationId: string, sessionId: string): Promise<LiveAttempt> {
     const attempt = await liveAttempt(applicationId);
-    if (attempt.status !== 'IN_PROGRESS' || pastGrace(attempt.endsAt, now())) throw attemptLocked();
+    const running = attempt.status === 'IN_PROGRESS' && !pastGrace(attempt.endsAt, now());
+    if (!running && attempt.status !== 'PAUSED') throw attemptLocked();
     if (sessionId !== attempt.activeSessionId) throw superseded();
     return attempt;
   }
@@ -429,6 +452,7 @@ export function createExamService(deps: ExamServiceDeps) {
       if (!locked || locked.attempt.candidateId !== applicationId) throw notFound('Question not found.');
       const { attempt, answer } = locked;
       const at = now();
+      if (attempt.status === 'PAUSED') throw examPaused();
       if (attempt.status !== 'IN_PROGRESS' || pastGrace(attempt.endsAt, at)) throw attemptLocked();
       if (input.sessionId !== attempt.activeSessionId) throw superseded();
       if (locked.questionType !== 'MCQ') throw badRequest('This is a written question: type an answer.');
@@ -465,6 +489,7 @@ export function createExamService(deps: ExamServiceDeps) {
       // Status, deadline and session are checked under the attempt row lock, so a
       // tab superseded by a concurrent resume cannot submit.
       const current = await tx.lockAttempt(attempt.id);
+      if (current?.status === 'PAUSED') throw examPaused();
       if (!current || current.status !== 'IN_PROGRESS' || pastGrace(current.endsAt, at)) throw attemptLocked();
       if (sessionId !== current.activeSessionId) throw superseded();
       const finished = await tx.finish(attempt.id, 'SUBMITTED', at, false);
@@ -516,6 +541,126 @@ export function createExamService(deps: ExamServiceDeps) {
       });
       return true;
     });
+  }
+
+  // ---- camera proctoring: pause, resume, end ---------------------------------
+
+  async function removeJob(attemptId: string) {
+    try {
+      await deps.queue.remove(attemptId);
+    } catch (err) {
+      // A leftover job is a no-op: autoSubmitAttempt only acts on IN_PROGRESS.
+      logger.warn('could not remove auto-submit job', { attemptId, message: err instanceof Error ? err.message : 'unknown' });
+    }
+  }
+
+  /**
+   * The candidate's page reports the face (or camera) missing for the grace period:
+   * the attempt pauses with the time left saved. Repeating it while paused just
+   * returns the paused state. An attempt whose time is already up is not paused.
+   */
+  async function pause(auth: Auth, applicationId: string, input: ExamPauseInput, client: ClientInfo): Promise<ExamState> {
+    void auth;
+    const attempt = await liveAttempt(applicationId);
+    const at = now();
+    const paused = await repo.transaction(async (tx) => {
+      const current = await tx.lockAttempt(attempt.id);
+      if (!current) throw notFound('No exam attempt found.');
+      if (current.status === 'PAUSED') return false;
+      if (current.status !== 'IN_PROGRESS' || pastGrace(current.endsAt, at)) throw attemptLocked();
+      if (input.sessionId !== current.activeSessionId) throw superseded();
+      const remainingMs = current.endsAt.getTime() - at.getTime();
+      // Time is up (only the save grace is left): let the auto-submit lock it as usual.
+      if (remainingMs <= 0) throw attemptLocked();
+      if (!(await tx.pause(attempt.id, at, input.reason, remainingMs))) return false;
+      await tx.addActivity({
+        candidateId: applicationId,
+        attemptId: attempt.id,
+        eventType: 'EXAM_PAUSED',
+        ip: client.ip,
+        sessionId: input.sessionId,
+        userAgent: client.userAgent,
+        metadata: { reason: input.reason, remainingMs },
+      });
+      return true;
+    });
+    if (paused) {
+      await removeJob(attempt.id);
+      if (deps.onPaused) {
+        deps.onPaused(attempt.id).catch((err: unknown) => {
+          logger.error('could not send the exam-paused alert', { attemptId: attempt.id, message: err instanceof Error ? err.message : 'unknown' });
+        });
+      }
+    }
+    return buildState(attempt.id);
+  }
+
+  /** HOD / Super Admin: a PAUSED attempt continues with exactly the time it had left. 409 NOT_PAUSED otherwise. */
+  async function resumePaused(attemptId: string, actor: ProctorActor, note?: string): Promise<{ attemptId: string; status: 'IN_PROGRESS'; endsAt: string }> {
+    const at = now();
+    const endsAt = await repo.transaction(async (tx) => {
+      const current = await tx.lockAttempt(attemptId);
+      if (!current) throw notFound('No exam attempt found.');
+      if (current.status !== 'PAUSED') throw conflict('This exam is not paused.', 'NOT_PAUSED');
+      const remainingMs = Math.max(0, current.pausedRemainingMs ?? 0);
+      const newEndsAt = new Date(at.getTime() + remainingMs);
+      if (!(await tx.unpause(attemptId, newEndsAt))) throw conflict('This exam is not paused.', 'NOT_PAUSED');
+      const pausedForMs = current.pausedAt ? at.getTime() - current.pausedAt.getTime() : null;
+      await tx.addActivity({
+        candidateId: current.candidateId,
+        attemptId,
+        eventType: 'EXAM_RESUMED',
+        ip: actor.ip ?? SYSTEM_IP,
+        metadata: { adminId: actor.id, remainingMs, pausedForMs, ...(note ? { note } : {}) },
+      });
+      await tx.audit({
+        adminId: actor.id,
+        action: 'EXAM_RESUMED',
+        entity: 'attempt',
+        entityId: attemptId,
+        metadata: { candidateId: current.candidateId, remainingMs, pausedForMs, ...(note ? { note } : {}) },
+        ip: actor.ip,
+      });
+      return newEndsAt;
+    });
+    try {
+      await deps.queue.enqueue(attemptId, endsAt);
+    } catch (err) {
+      // The minute sweep still locks the attempt on time.
+      logger.error('could not enqueue auto-submit', { attemptId, message: err instanceof Error ? err.message : 'unknown' });
+    }
+    return { attemptId, status: 'IN_PROGRESS', endsAt: endsAt.toISOString() };
+  }
+
+  /** HOD / Super Admin: a PAUSED attempt is submitted as it stands (submit type PROCTOR). 409 NOT_PAUSED otherwise. */
+  async function endPaused(attemptId: string, actor: ProctorActor, note?: string): Promise<{ attemptId: string; status: 'SUBMITTED'; submittedAt: string }> {
+    const at = now();
+    await repo.transaction(async (tx) => {
+      const current = await tx.lockAttempt(attemptId);
+      if (!current) throw notFound('No exam attempt found.');
+      if (current.status !== 'PAUSED' || !(await tx.finishPaused(attemptId, at))) throw conflict('This exam is not paused.', 'NOT_PAUSED');
+      const from = await tx.candidateStatus(current.candidateId);
+      await tx.setCandidateStatus(current.candidateId, from, 'SUBMITTED');
+      await tx.writeFinalVersions(attemptId, at);
+      await autoMark(tx, attemptId, current.candidateId, at);
+      await tx.addActivity({
+        candidateId: current.candidateId,
+        attemptId,
+        eventType: 'EXAM_ENDED_BY_PROCTOR',
+        ip: actor.ip ?? SYSTEM_IP,
+        metadata: { adminId: actor.id, ...(note ? { note } : {}) },
+      });
+      await tx.audit({
+        adminId: actor.id,
+        action: 'EXAM_ENDED_BY_PROCTOR',
+        entity: 'attempt',
+        entityId: attemptId,
+        metadata: { candidateId: current.candidateId, ...(note ? { note } : {}) },
+        ip: actor.ip,
+      });
+    });
+    await removeJob(attemptId);
+    return { attemptId, status: 'SUBMITTED', submittedAt: at.toISOString() };
   }
 
   // ---- candidate exam list ----------------------------------------------------
@@ -692,6 +837,9 @@ export function createExamService(deps: ExamServiceDeps) {
     saveChoice,
     recordEvents,
     submit,
+    pause,
+    resumePaused,
+    endPaused,
     autoSubmitAttempt,
     listExpiredAttemptIds,
     computeLocationFlags,

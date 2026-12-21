@@ -29,6 +29,7 @@ import { systemConfig } from './modules/systemConfig/index.js';
 import { authenticateAdmin } from './shared/middleware/authenticateAdmin.js';
 import { authorize } from './shared/middleware/authorize.js';
 import { createFeatureControlRouter, requireFeature } from './modules/featureControl/featureControl.js';
+import { createProctoringRouter, proctoringRepository } from './modules/proctoring/index.js';
 
 const integrationsService = createIntegrationsService({
   config: systemConfig,
@@ -67,6 +68,18 @@ router.use('/admin/candidates', authenticateAdmin, createAdminResumeRouter(resum
 router.use('/admin/candidates', authenticateAdmin, createAtsCandidateRouter(ats, atsScreening));
 router.use('/admin/candidates', authenticateAdmin, createAdminProjectRouter(projects));
 router.use('/admin/submissions', authenticateAdmin, createEvaluationRouter(evaluation));
+// Camera proctoring: paused exams, resume / end (HOD: own department, per route inside).
+router.use(
+  '/admin/proctoring',
+  authenticateAdmin,
+  requireFeature('PROCTORING'),
+  createProctoringRouter({
+    listPaused: proctoringRepository.listPaused,
+    pausedAttempt: proctoringRepository.pausedAttempt,
+    resume: examService.resumePaused,
+    end: examService.endPaused,
+  }),
+);
 // Last /admin mount: dashboard, leaderboard, decisions, exports (per-route roles).
 router.use('/admin', authenticateAdmin, createDrivesRouter(drives));
 router.use('/admin', authenticateAdmin, createResultsRouter(results));

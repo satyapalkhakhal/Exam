@@ -98,6 +98,40 @@ export type ExamEventsInput = z.infer<typeof ExamEventsSchema>;
 
 export const SubmitExamSchema = z.object({ sessionId });
 
+// ---- camera proctoring (docs/camera-proctoring.md) ----
+
+/** Why the exam paused: no face seen, or no camera picture, for the grace period. */
+export const PROCTOR_PAUSE_REASONS = ['FACE_MISSING', 'CAMERA_LOST'] as const;
+export type ProctorPauseReason = (typeof PROCTOR_PAUSE_REASONS)[number];
+export const PROCTOR_PAUSE_LABELS: Record<ProctorPauseReason, string> = {
+  FACE_MISSING: 'Face not visible to the camera',
+  CAMERA_LOST: 'Camera disconnected or blocked',
+};
+/** Seconds the face (or camera) may be missing before the exam pauses. */
+export const PROCTOR_GRACE_SECONDS = 10;
+
+export const ExamPauseSchema = z.object({ sessionId, reason: z.enum(PROCTOR_PAUSE_REASONS) }).strict();
+export type ExamPauseInput = z.infer<typeof ExamPauseSchema>;
+
+/** HOD / Super Admin resuming or ending a paused exam: an optional note for the record. */
+export const ProctorDecisionSchema = z.object({ note: z.string().trim().max(500).optional() }).strict();
+export type ProctorDecisionInput = z.infer<typeof ProctorDecisionSchema>;
+
+/** One paused exam on the HOD's "Paused exams" list. */
+export interface PausedExamDto {
+  attemptId: string;
+  candidateId: string;
+  candidateCode: string;
+  fullName: string;
+  jobRole: string;
+  roundNumber: number;
+  driveName: string;
+  reason: ProctorPauseReason;
+  pausedAt: string;
+  remainingMs: number;
+  pauseCount: number;
+}
+
 export interface ExamAnswerState {
   text: string;
   wordCount: number;
@@ -125,20 +159,29 @@ export interface ExamState {
   attemptId: string;
   /** Only returned by start and resume. */
   sessionId?: string;
-  status: 'IN_PROGRESS' | 'SUBMITTED' | 'AUTO_SUBMITTED';
+  status: 'IN_PROGRESS' | 'PAUSED' | 'SUBMITTED' | 'AUTO_SUBMITTED';
   serverNow: string;
   startedAt: string;
   endsAt: string;
   durationMinutes: number;
   /** Marks lost per wrong MCQ answer (0 = none), shown to the candidate. */
   mcqNegativeMarks: number;
+  /** Set while camera proctoring has paused the exam: the timer is frozen at remainingMs. */
+  pause: ExamPauseState | null;
   questions: ExamQuestionState[];
+}
+
+export interface ExamPauseState {
+  reason: ProctorPauseReason;
+  pausedAt: string;
+  /** Exam time left when it paused; the candidate gets exactly this back on resume. */
+  remainingMs: number;
 }
 
 /** The candidate's own receipt after the exam: times and counts only, never answers or marks. */
 export interface ExamSummaryDto {
-  status: 'IN_PROGRESS' | 'SUBMITTED' | 'AUTO_SUBMITTED';
-  submitType: 'MANUAL' | 'AUTO' | null;
+  status: 'IN_PROGRESS' | 'PAUSED' | 'SUBMITTED' | 'AUTO_SUBMITTED';
+  submitType: 'MANUAL' | 'AUTO' | 'PROCTOR' | null;
   startedAt: string;
   submittedAt: string | null;
   questionCount: number;

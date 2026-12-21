@@ -24,8 +24,8 @@ export type CandidateSelection = 'YES' | 'NO' | 'AWAITED';
 
 export interface CandidateExamAttemptDto {
   attemptId: string;
-  status: 'IN_PROGRESS' | 'SUBMITTED' | 'AUTO_SUBMITTED';
-  submitType: 'MANUAL' | 'AUTO' | null;
+  status: 'IN_PROGRESS' | 'PAUSED' | 'SUBMITTED' | 'AUTO_SUBMITTED';
+  submitType: 'MANUAL' | 'AUTO' | 'PROCTOR' | null;
   startedAt: string;
   endsAt: string;
   submittedAt: string | null;
