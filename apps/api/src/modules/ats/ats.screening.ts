@@ -5,7 +5,9 @@
 // resume uploaded later is not re-scored); HR can let a candidate through
 // (OVERRIDE). A job profile with no JD cannot be scored and lets everyone through.
 // Applications added before screening existed (ats_required = false) and Round 2
-// entries are never gated.
+// entries are never gated. The old applications (not Round 2) are still scored on
+// every resume upload, for HR's information only: their score and verdict follow the
+// latest resume, and their exam stays visible whatever the verdict.
 
 import type { AtsGateDto, CandidateScreeningDto } from '@exam/shared';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -52,36 +54,45 @@ export function createAtsScreening(deps: ScreeningDeps) {
   /**
    * Scores every gated application of the account that has no verdict yet. Safe to
    * call often (on upload and whenever the exam list is read); never throws, so a
-   * storage hiccup only delays screening.
+   * storage hiccup only delays screening. `afterUpload` also re-scores the account's
+   * old, ungated applications (score only, never hides an exam).
    */
-  async function screenAccount(accountId: string): Promise<void> {
+  async function screenAccount(accountId: string, opts: { afterUpload?: boolean } = {}): Promise<void> {
     try {
-      const pending = await prisma.candidate.findMany({
-        where: { accountId, atsRequired: true, atsVerdict: null },
-        select: { id: true, jobRole: { select: { name: true, description: true, atsPassScore: true } } },
-      });
-      if (pending.length === 0) return;
+      const select = { id: true, jobRole: { select: { name: true, description: true, atsPassScore: true } } } as const;
+      const pending = await prisma.candidate.findMany({ where: { accountId, atsRequired: true, atsVerdict: null }, select });
+      const ungated = opts.afterUpload
+        ? await prisma.candidate.findMany({ where: { accountId, atsRequired: false, promotedFromId: null }, select })
+        : [];
+      if (pending.length === 0 && ungated.length === 0) return;
       const { text } = await resumeText(accountId);
       if (!text) return;
-      for (const app of pending) {
+      const verdictOf = (app: (typeof pending)[number]) => {
         const jd = app.jobRole.description.trim();
         const score = jd ? scoreResume(text, jd, app.jobRole.name).score : null;
-        const verdict = score === null || score >= app.jobRole.atsPassScore ? 'SHORTLIST' : 'REJECT';
+        const verdict: 'SHORTLIST' | 'REJECT' = score === null || score >= app.jobRole.atsPassScore ? 'SHORTLIST' : 'REJECT';
+        return { score, verdict, metadata: { verdict, score, cutOff: app.jobRole.atsPassScore, ...(jd ? {} : { reason: 'no job description' }) } };
+      };
+      for (const app of pending) {
+        const { score, verdict, metadata } = verdictOf(app);
         await prisma.$transaction(async (tx) => {
           // atsVerdict: null in the filter keeps the first verdict final under concurrent calls.
           const { count } = await tx.candidate.updateMany({
             where: { id: app.id, atsVerdict: null },
             data: { atsVerdict: verdict, atsScore: score, atsCheckedAt: deps.now() },
           });
-          if (count === 1) {
-            await writeAudit(tx, {
-              adminId: null,
-              action: 'ATS_SCREENED',
-              entity: 'candidate',
-              entityId: app.id,
-              metadata: { verdict, score, cutOff: app.jobRole.atsPassScore, ...(jd ? {} : { reason: 'no job description' }) },
-            });
-          }
+          if (count === 1) await writeAudit(tx, { adminId: null, action: 'ATS_SCREENED', entity: 'candidate', entityId: app.id, metadata });
+        });
+      }
+      for (const app of ungated) {
+        const { score, verdict, metadata } = verdictOf(app);
+        await prisma.$transaction(async (tx) => {
+          // atsRequired: false in the filter: never overwrite a gate verdict.
+          const { count } = await tx.candidate.updateMany({
+            where: { id: app.id, atsRequired: false },
+            data: { atsVerdict: verdict, atsScore: score, atsCheckedAt: deps.now() },
+          });
+          if (count === 1) await writeAudit(tx, { adminId: null, action: 'ATS_SCREENED', entity: 'candidate', entityId: app.id, metadata: { ...metadata, gated: false } });
         });
       }
     } catch (err) {

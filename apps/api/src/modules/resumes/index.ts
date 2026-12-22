@@ -18,5 +18,5 @@ export const resumes = createResumesService({
   audit: (entry) => audit.record(entry),
   warn: (message, meta) => logger.warn(message, meta),
   now: () => new Date(),
-  afterUpload: (accountId) => atsScreening.screenAccount(accountId),
+  afterUpload: (accountId) => atsScreening.screenAccount(accountId, { afterUpload: true }),
 });

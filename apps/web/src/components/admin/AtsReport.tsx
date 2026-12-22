@@ -126,7 +126,7 @@ function Report({ r }: { r: AtsReportDto }) {
   );
 }
 
-/** New applications only: whether the exam is shown to the candidate, and HR's way to let them through. */
+/** New applications: whether the exam is shown, and HR's way to let them through. Old ones: their score, for information. */
 function Gate({ candidateId }: { candidateId: string }) {
   const gate = useAtsGate(candidateId);
   const override = useAtsOverride(candidateId);
@@ -134,7 +134,21 @@ function Gate({ candidateId }: { candidateId: string }) {
   const [reason, setReason] = useState('');
   const [asking, setAsking] = useState(false);
   const g = gate.data;
-  if (!g || !g.required) return null;
+  if (!g) return null;
+  if (!g.required) {
+    // Old application (added before screening): scored on each resume upload, never gated.
+    if (g.verdict === null) return null;
+    return (
+      <div className="rounded-md border border-border bg-muted/40 px-3 py-2">
+        <p>
+          <span className="font-medium">ATS score: </span>
+          {g.score !== null ? `${g.score} (${g.verdict === 'REJECT' ? 'below' : 'meets'} the cut-off)` : 'no JD to score against'}. Added before ATS
+          screening, so the exam stays visible whatever the score.
+          {g.checkedAt && <span className="text-muted-foreground"> · {formatIst(g.checkedAt)}</span>}
+        </p>
+      </div>
+    );
+  }
   const text =
     g.verdict === 'REJECT' ? `Rejected by ATS (score ${g.score ?? '–'}): the exam is hidden and the candidate sees a rejection message.`
     : g.verdict === 'SHORTLIST' ? `Passed ATS${g.score !== null ? ` (score ${g.score})` : ' (no JD to score against)'}: the exam is visible.`

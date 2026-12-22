@@ -46,7 +46,7 @@ export interface ResumesDeps {
   audit: (entry: AuditRecord) => Promise<void>;
   warn: (message: string, meta: Record<string, unknown>) => void;
   now: () => Date;
-  /** Runs ATS screening for the account's new applications once the resume is stored. */
+  /** Runs ATS screening once the resume is stored: gates new applications, scores old ones (no gate). */
   afterUpload?: (accountId: string) => Promise<void>;
 }
 

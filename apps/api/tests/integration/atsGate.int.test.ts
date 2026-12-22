@@ -156,3 +156,27 @@ test('candidates added before screening existed are not gated', async () => {
   assert.deepEqual(list.exams.map((e) => e.applicationId), [old.id]);
   assert.deepEqual(list.screening, { resumeRequired: false, resumeUnreadable: false, rejected: [] });
 });
+
+test('old applications are scored on resume upload, for information only: the exam stays visible', async () => {
+  const old = await createCandidate({ candidateCode: 'OLD-2', fullName: 'Old Weak', email: 'oldweak@atsgate.test', mobile: '9100000005', driveId });
+  const cand = await candidateSignIn('oldweak@atsgate.test');
+  // Reading the exam list alone does not score it: only an upload does.
+  await exams(cand);
+  assert.equal((await sa.get(`/api/admin/candidates/${old.id}/ats-gate`)).body.data.verdict, null);
+
+  assert.equal((await cand.put('/api/candidate/resume').attach('file', WEAK, 'weak.docx')).status, 200);
+  let gate = (await sa.get(`/api/admin/candidates/${old.id}/ats-gate`)).body.data;
+  assert.equal(gate.required, false);
+  assert.equal(gate.verdict, 'REJECT');
+  assert.ok(gate.score < 60);
+  const list = await exams(cand);
+  assert.deepEqual(list.exams.map((e) => e.applicationId), [old.id], 'a low score never hides an old application');
+  assert.deepEqual(list.screening.rejected, []);
+
+  // Not final: the next upload re-scores it.
+  assert.equal((await cand.put('/api/candidate/resume').attach('file', STRONG, 'strong.docx')).status, 200);
+  gate = (await sa.get(`/api/admin/candidates/${old.id}/ats-gate`)).body.data;
+  assert.equal(gate.verdict, 'SHORTLIST');
+  assert.ok(gate.score >= 60);
+  assert.equal(await prisma.adminAuditLog.count({ where: { action: 'ATS_SCREENED', entityId: old.id } }), 2);
+});
