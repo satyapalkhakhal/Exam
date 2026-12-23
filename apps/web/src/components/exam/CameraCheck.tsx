@@ -15,6 +15,8 @@ const HELP: Record<CameraProblem, string> = {
   NOT_FOUND: 'No camera was found. Connect a webcam, then click Try again.',
   IN_USE: 'Your camera is being used by another app (for example Zoom, Teams or Meet). Close it, then click Try again.',
   UNSUPPORTED: 'This browser cannot use the camera. Open the exam in the latest Chrome, Edge or Firefox.',
+  DETECTOR:
+    'Your camera works, but this browser cannot check for your face. Turn on hardware (graphics) acceleration in the browser settings and restart it, or use another browser or computer.',
   ERROR: 'We could not start your camera. Check it is connected and not covered, then click Try again.',
 };
 

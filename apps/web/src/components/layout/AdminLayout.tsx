@@ -9,11 +9,12 @@ import {
   LayoutDashboard, Users, FileQuestion, Settings, ClipboardCheck, Trophy, Mail, UserCog, Plug, ScrollText, LogOut, Menu, X,
   SlidersHorizontal,
   type LucideIcon,
-  School, Building2,
+  School, Building2, PauseCircle,
 } from 'lucide-react';
 import { ADMIN_ROLE_LABELS } from '@exam/shared';
 import { navFor } from '@/lib/adminNav';
 import { apiFetch } from '@/lib/api';
+import { usePausedExams } from '@/api/admin/proctoring';
 import { cn } from '@/lib/utils';
 import { useAdminAuth } from '@/stores/adminAuth';
 
@@ -25,6 +26,7 @@ const ICONS: Record<string, LucideIcon> = {
   '/admin/colleges': School,
   '/admin/departments': Building2,
   '/admin/submissions': ClipboardCheck,
+  '/admin/paused-exams': PauseCircle,
   '/admin/leaderboard': Trophy,
   '/admin/email-templates': Mail,
   '/admin/users': UserCog,
@@ -39,6 +41,8 @@ export function AdminLayout() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const items = admin ? navFor(admin.role, admin.features) : [];
+  // Exams waiting on a resume / end decision, counted next to the menu item on every screen.
+  const pausedCount = usePausedExams(items.some((i) => i.to === '/admin/paused-exams')).data?.length ?? 0;
 
   const signOut = async () => {
     try {
@@ -94,6 +98,9 @@ export function AdminLayout() {
             >
               <Icon className="h-4 w-4 shrink-0" />
               <span>{label}</span>
+              {to === '/admin/paused-exams' && pausedCount > 0 && (
+                <span className="ml-auto rounded-full bg-destructive px-2 py-0.5 text-[10px] font-bold text-white" aria-label={`${pausedCount} waiting`}>{pausedCount}</span>
+              )}
             </NavLink>
             );
           })}

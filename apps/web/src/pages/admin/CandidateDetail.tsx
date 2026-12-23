@@ -23,6 +23,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { SendEmailDialog } from '@/components/admin/SendEmailDialog';
+import { PausedExamBanner } from '@/components/admin/PausedExamDecision';
 import { ResultBadge } from '@/components/admin/ResultBadge';
 import { EmailDispatchTable } from '@/components/admin/EmailDispatchTable';
 import { CandidateFiles } from '@/components/admin/CandidateFiles';
@@ -327,6 +328,7 @@ export default function CandidateDetail() {
           {data.roundType !== 'PROJECT' && <Button variant="destructive" size="sm" onClick={() => setResetStep('reason')}>Reset attempt</Button>}
         </div>
       </div>
+      <PausedExamBanner key={c.id} candidateId={c.id} />
       {otherApplications.length > 0 && (
         <section aria-label="Other entries" className="rounded-lg border border-border bg-card p-3 text-sm">
           <h2 className="mb-1 font-medium">Other entries by this person</h2>
