@@ -4,14 +4,16 @@
 // reports a sample: the number of faces seen, or "no camera" when there is no picture
 // (permission revoked, webcam unplugged, privacy shutter). A lost camera is reopened every
 // few seconds so a replugged webcam comes back on its own. Tracks are stopped on unmount.
+// The detector can load and still fail on every frame (it needs WebGL): that is reported as
+// "no camera" too, so an exam is never left unwatched.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FaceDetector } from '@mediapipe/tasks-vision';
-import { countFaces, loadFaceDetector } from './faceDetector';
+import { countFaces, loadFaceDetector, resetFaceDetector } from './faceDetector';
 import type { CameraSample } from './faceWatch';
 
-/** Why the camera could not be opened, for the help text. */
-export type CameraProblem = 'DENIED' | 'NOT_FOUND' | 'IN_USE' | 'UNSUPPORTED' | 'ERROR';
+/** Why the camera could not be opened (or, DETECTOR, its picture not checked), for the help text. */
+export type CameraProblem = 'DENIED' | 'NOT_FOUND' | 'IN_USE' | 'UNSUPPORTED' | 'DETECTOR' | 'ERROR';
 
 export interface CameraState {
   /** starting: asking for the camera / loading; live: picture coming in; failed: see `problem`. */
@@ -25,6 +27,8 @@ export interface CameraState {
 
 const SAMPLE_MS = 500;
 const REOPEN_MS = 3000;
+/** Failed detections in a row before the detector counts as broken; fewer is a hiccup. */
+const DETECT_FAILURES = 3;
 
 export function cameraProblemOf(err: unknown): CameraProblem {
   const name = err instanceof DOMException || err instanceof Error ? err.name : '';
@@ -49,6 +53,7 @@ export function useCamera(
     let stream: MediaStream | null = null;
     let detector: FaceDetector | null = null;
     let detectorFailed = false;
+    let detectErrors = 0;
     let opening = false;
     let openFailed = false;
     let lastOpen = 0;
@@ -131,8 +136,14 @@ export function useCamera(
       try {
         faces = countFaces(detector, video);
       } catch {
+        detectErrors += 1;
+        if (detectErrors < DETECT_FAILURES) return;
+        if (detectErrors === DETECT_FAILURES) resetFaceDetector(); // Try again loads a new one
+        onSampleRef.current?.({ kind: 'noCamera' }, at);
+        setState((s) => (s.problem === 'DETECTOR' ? s : { ...s, status: 'failed', problem: 'DETECTOR', faces: null }));
         return;
       }
+      detectErrors = 0;
       if (faces === null) return;
       onSampleRef.current?.({ kind: 'faces', count: faces }, at);
       setState((s) => (s.faces === faces && s.status === 'live' ? s : { ...s, status: 'live', problem: null, faces }));

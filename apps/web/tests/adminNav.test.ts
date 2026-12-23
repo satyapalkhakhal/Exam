@@ -7,8 +7,8 @@ import { adminHome, navFor } from '../src/lib/adminNav.js';
 const defaults = (role: 'HOD' | 'EVALUATOR' | 'SUPER_ADMIN') => featuresFor(role, null);
 const labels = (role: 'HOD' | 'EVALUATOR' | 'SUPER_ADMIN') => navFor(role, defaults(role)).map((n) => n.label);
 
-test('by default an HOD sees candidates, questions, job profiles, submissions, the leaderboard and feedback', () => {
-  assert.deepEqual(labels('HOD'), ['Candidates', 'Questions', 'Job profiles', 'Submissions', 'Leaderboard', 'Candidate feedback']);
+test('by default an HOD sees candidates, questions, job profiles, submissions, paused exams, the leaderboard and feedback', () => {
+  assert.deepEqual(labels('HOD'), ['Candidates', 'Questions', 'Job profiles', 'Submissions', 'Paused exams', 'Leaderboard', 'Candidate feedback']);
 });
 
 test('by default an Evaluator keeps Dashboard and Submissions', () => {

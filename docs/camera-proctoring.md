@@ -1,6 +1,6 @@
 # Camera proctoring: plan
 
-Status: step 1 built (nginx camera permission, schema, pause / resume / end API, HOD alert email) on 2026-12-20; step 2 built (camera check before Start, face-missing / camera-lost countdown and pause on the exam screen, paused screen that carries on after a resume) on 2026-12-21. Steps 3–5 not built yet: the HOD's "Paused exams" page in the admin UI, snapshots, multiple people / phone. Covers the BRD2 "Proctoring" and "Camera & Pause" items.
+Status: step 1 built (nginx camera permission, schema, pause / resume / end API, HOD alert email) on 2026-12-20; step 2 built (camera check before Start, face-missing / camera-lost countdown and pause on the exam screen, paused screen that carries on after a resume) on 2026-12-21. step 3 built ("Paused exams" admin page with Resume / End, the same buttons on the candidate page, a count in the sidebar) on 2026-12-23. Steps 4–5 not built yet: snapshots, multiple people / phone. Covers the BRD2 "Proctoring" and "Camera & Pause" items.
 
 ## Decisions
 
@@ -28,7 +28,7 @@ Status: step 1 built (nginx camera permission, schema, pause / resume / end API,
 ## What the HOD sees
 
 - An **email** at the moment of the pause: candidate name and code, job profile, round, drive, the reason ("Face not visible for 10 seconds"), the time, and a link to the candidate.
-- A **"Paused exams"** list on their dashboard (only their department's candidates): reason, when, time left, the last snapshots, and two buttons:
+- A **"Paused exams"** page (only their department's candidates; a count shows in the sidebar): reason, when, time left, the last snapshots (step 4), and two buttons, also on the candidate page the email links to:
   - **Resume**: the exam continues with exactly the time that was left.
   - **End exam**: the exam is submitted with the answers saved so far (recorded as ended by proctoring).
 - On the candidate page, a **Proctoring** section: every warning and pause with time and snapshot, for review during marking.
@@ -43,6 +43,7 @@ If a job profile has no department or the department has no HOD, the alert goes 
   - Face detector (BlazeFace short range): face missing / more than one face. Runs every 500 ms.
   - Object detector (EfficientDet-Lite0, COCO classes include "cell phone"): runs every 3 s, to keep low-end laptops responsive.
 - The model files and WASM runtime are **served from our own site** (`/models/…`), not a CDN, so it works on locked-down college networks.
+- The face detector needs WebGL. Without it the camera check says so and Start stays disabled; if it stops working during the exam it counts as a lost camera (countdown, then pause).
 - The 10-second face-missing timer runs in the browser; the pause request is sent when it expires.
 - Snapshots: 640×480 JPEG at about 40 KB, so roughly 1–2 MB per candidate per hour.
 

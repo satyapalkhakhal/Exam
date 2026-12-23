@@ -36,6 +36,7 @@ const CandidateDetail = lazy(() => import('@/pages/admin/CandidateDetail'));
 const ProjectViewer = lazy(() => import('@/pages/admin/ProjectViewer'));
 const DocumentViewer = lazy(() => import('@/pages/admin/DocumentViewer'));
 const Submissions = lazy(() => import('@/pages/admin/Submissions'));
+const PausedExams = lazy(() => import('@/pages/admin/PausedExams'));
 const Marking = lazy(() => import('@/pages/admin/Marking'));
 const Leaderboard = lazy(() => import('@/pages/admin/Leaderboard'));
 const Feedback = lazy(() => import('@/pages/admin/Feedback'));
@@ -81,6 +82,9 @@ export function App() {
             </Route>
             <Route element={<AdminRoute features={['QUESTIONS', 'QUESTION_IMPORT']} />}>
               <Route path="/admin/questions" element={<Questions />} />
+            </Route>
+            <Route element={<AdminRoute features={['PROCTORING']} />}>
+              <Route path="/admin/paused-exams" element={<PausedExams />} />
             </Route>
             <Route element={<AdminRoute features={['LEADERBOARD']} />}>
               <Route path="/admin/leaderboard" element={<Leaderboard />} />

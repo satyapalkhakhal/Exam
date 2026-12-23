@@ -73,10 +73,10 @@ export function CameraProctor({ active, onPause, onEvent }: Props) {
         <div role="alert" className="fixed inset-x-4 top-20 z-[150] mx-auto max-w-lg rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900 shadow-lg">
           <p className="flex items-center gap-2 font-semibold">
             {view.problem === 'CAMERA_LOST' ? <CameraOff className="h-4 w-4" aria-hidden="true" /> : <UserX className="h-4 w-4" aria-hidden="true" />}
-            {view.problem === 'CAMERA_LOST' ? 'Your camera is not working.' : 'We can’t see your face. Look at the screen.'}
+            {view.problem === 'CAMERA_LOST' ? (cam.problem === 'DETECTOR' ? 'We can’t check your camera picture.' : 'Your camera is not working.') : 'We can’t see your face. Look at the screen.'}
           </p>
           <p className="mt-1">
-            {view.problem === 'CAMERA_LOST' ? 'Check it is connected, switched on and not covered. ' : ''}
+            {view.problem === 'CAMERA_LOST' ? (cam.problem === 'DETECTOR' ? 'This browser’s graphics support has stopped working. ' : 'Check it is connected, switched on and not covered. ') : ''}
             {seconds !== null && seconds > 0 ? `The exam pauses in ${seconds} s.` : 'Pausing the exam…'}
           </p>
           {cam.status === 'failed' && (

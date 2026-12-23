@@ -31,6 +31,11 @@ export function loadFaceDetector(): Promise<FaceDetector> {
   return loading;
 }
 
+/** Drop a detector that stopped working (no WebGL, lost graphics context): the next load builds a new one. */
+export function resetFaceDetector(): void {
+  loading = null;
+}
+
 let lastTs = 0;
 
 /** Faces in the video's current frame, or null when the video has no picture yet. */

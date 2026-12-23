@@ -26,6 +26,7 @@ export const NAV_ENTRIES: NavEntry[] = [
   { label: 'Colleges', to: '/admin/colleges', features: ['COLLEGES'] },
   { label: 'Departments', to: '/admin/departments', features: ['DEPARTMENTS'] },
   { label: 'Submissions', to: '/admin/submissions', features: ['SUBMISSIONS'] },
+  { label: 'Paused exams', to: '/admin/paused-exams', features: ['PROCTORING'] },
   { label: 'Leaderboard', to: '/admin/leaderboard', features: ['LEADERBOARD'] },
   { label: 'Candidate feedback', to: '/admin/feedback', features: ['FEEDBACK'] },
   { label: 'Email templates', to: '/admin/email-templates', features: ['EMAIL_TEMPLATES'] },
