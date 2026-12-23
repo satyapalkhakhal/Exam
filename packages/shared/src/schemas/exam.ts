@@ -30,6 +30,14 @@ export const EXAM_EVENT_TYPES = [
   'FACE_VISIBLE',
   'CAMERA_LOST',
   'CAMERA_RESTORED',
+  // Looking away, a phone, a second person: seen / over. The last one: a check could not run.
+  'LOOKING_AWAY',
+  'LOOKING_BACK',
+  'PHONE_DETECTED',
+  'PHONE_GONE',
+  'MULTIPLE_PEOPLE',
+  'ONE_PERSON_AGAIN',
+  'PROCTOR_CHECK_UNAVAILABLE',
 ] as const;
 export const ExamEventTypeSchema = z.enum(EXAM_EVENT_TYPES);
 export type ExamEventType = z.infer<typeof ExamEventTypeSchema>;
@@ -105,15 +113,28 @@ export const SubmitExamSchema = z.object({ sessionId });
 
 // ---- camera proctoring (docs/camera-proctoring.md) ----
 
-/** Why the exam paused: no face seen, or no camera picture, for the grace period. */
-export const PROCTOR_PAUSE_REASONS = ['FACE_MISSING', 'CAMERA_LOST'] as const;
+/** Why the exam paused: seen by the camera check for the whole grace period of that reason. */
+export const PROCTOR_PAUSE_REASONS = ['FACE_MISSING', 'CAMERA_LOST', 'LOOKING_AWAY', 'PHONE_DETECTED', 'MULTIPLE_PEOPLE'] as const;
 export type ProctorPauseReason = (typeof PROCTOR_PAUSE_REASONS)[number];
 export const PROCTOR_PAUSE_LABELS: Record<ProctorPauseReason, string> = {
   FACE_MISSING: 'Face not visible to the camera',
   CAMERA_LOST: 'Camera disconnected or blocked',
+  LOOKING_AWAY: 'Looking away from the screen',
+  PHONE_DETECTED: 'Phone in view',
+  MULTIPLE_PEOPLE: 'More than one person in view',
 };
-/** Seconds the face (or camera) may be missing before the exam pauses. */
-export const PROCTOR_GRACE_SECONDS = 10;
+/**
+ * Seconds each problem may last before the exam pauses. Strict by decision (2026-12-23):
+ * the candidate must keep looking at the screen. A lost camera gets longer, since it is
+ * usually a technical fault. The phone check runs less often, so 3 s is about 3 sightings.
+ */
+export const PROCTOR_PAUSE_GRACE_SECONDS: Record<ProctorPauseReason, number> = {
+  FACE_MISSING: 2,
+  LOOKING_AWAY: 2,
+  MULTIPLE_PEOPLE: 2,
+  PHONE_DETECTED: 3,
+  CAMERA_LOST: 10,
+};
 
 export const ExamPauseSchema = z.object({ sessionId, reason: z.enum(PROCTOR_PAUSE_REASONS) }).strict();
 export type ExamPauseInput = z.infer<typeof ExamPauseSchema>;

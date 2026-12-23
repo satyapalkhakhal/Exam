@@ -1,11 +1,11 @@
 // modules/proctoring/pauseAlert.ts
-// The email an HOD (or the Super Admins) get the moment camera proctoring pauses
+// The email the HOD and the Super Admins (who act as HR) get the moment camera proctoring pauses
 // a candidate's exam: who, which exam, why, when, the time left, and a link to the
 // candidate. Sent straight to each recipient (no queue): a pause is rare and the
 // alert is time-critical. A missing email setup or a failed send is logged, never
 // thrown: the pause itself has already happened.
 
-import { PROCTOR_GRACE_SECONDS, PROCTOR_PAUSE_LABELS, type PausedExamDto } from '@exam/shared';
+import { PROCTOR_PAUSE_GRACE_SECONDS, PROCTOR_PAUSE_LABELS, type PausedExamDto } from '@exam/shared';
 import { logger } from '../../infrastructure/logger/logger.js';
 import type { AlertRecipient } from './proctoring.repository.js';
 
@@ -27,7 +27,7 @@ export interface EmailParts {
 }
 
 export function buildPauseAlertEmail(p: PausedExamDto & { recipientName: string; link: string }): EmailParts {
-  const why = `${PROCTOR_PAUSE_LABELS[p.reason]} for ${PROCTOR_GRACE_SECONDS} seconds`;
+  const why = `${PROCTOR_PAUSE_LABELS[p.reason]} for ${PROCTOR_PAUSE_GRACE_SECONDS[p.reason]} seconds`;
   const rows: [string, string][] = [
     ['Candidate', `${p.fullName} (${p.candidateCode})`],
     ['Exam', p.driveName],

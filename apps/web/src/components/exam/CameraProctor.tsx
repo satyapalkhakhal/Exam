@@ -1,21 +1,42 @@
 // src/components/exam/CameraProctor.tsx
 // Why: camera proctoring on the exam screen (docs/camera-proctoring.md). A small preview
-// sits in the corner; when the face (or the camera) goes missing a warning counts down
+// sits in the corner; when the face or camera goes missing, the candidate looks away, or a
+// phone or second person is in view, a warning counts down
 // the grace period, and at the end the page is asked to pause the exam. Each change is
 // reported for the activity log. While `active` is false (paused, time up, another
 // window) the camera stays on but nothing is counted.
 
 import { useEffect, useRef, useState } from 'react';
-import { CameraOff, UserX } from 'lucide-react';
-import { PROCTOR_GRACE_SECONDS, type ProctorPauseReason } from '@exam/shared';
+import { CameraOff, EyeOff, Smartphone, Users, UserX, type LucideIcon } from 'lucide-react';
+import { type ProctorPauseReason } from '@exam/shared';
 import { Button } from '@/components/ui/button';
-import { createFaceWatch, type CameraSample, type FaceWatchView } from '@/lib/proctor/faceWatch';
-import { useCamera } from '@/lib/proctor/useCamera';
+import { createAttentionTracker } from '@/lib/proctor/attention';
+import { createFaceWatch, type FaceWatchView } from '@/lib/proctor/faceWatch';
+import { useCamera, type CameraReading } from '@/lib/proctor/useCamera';
 import type { ExamEventType } from '@/lib/eventQueue';
 import { cn } from '@/lib/utils';
 
-const OPENS: Record<ProctorPauseReason, ExamEventType> = { FACE_MISSING: 'FACE_MISSING', CAMERA_LOST: 'CAMERA_LOST' };
-const CLOSES: Record<ProctorPauseReason, ExamEventType> = { FACE_MISSING: 'FACE_VISIBLE', CAMERA_LOST: 'CAMERA_RESTORED' };
+const OPENS: Record<ProctorPauseReason, ExamEventType> = {
+  FACE_MISSING: 'FACE_MISSING',
+  CAMERA_LOST: 'CAMERA_LOST',
+  LOOKING_AWAY: 'LOOKING_AWAY',
+  PHONE_DETECTED: 'PHONE_DETECTED',
+  MULTIPLE_PEOPLE: 'MULTIPLE_PEOPLE',
+};
+const CLOSES: Record<ProctorPauseReason, ExamEventType> = {
+  FACE_MISSING: 'FACE_VISIBLE',
+  CAMERA_LOST: 'CAMERA_RESTORED',
+  LOOKING_AWAY: 'LOOKING_BACK',
+  PHONE_DETECTED: 'PHONE_GONE',
+  MULTIPLE_PEOPLE: 'ONE_PERSON_AGAIN',
+};
+const WARNINGS: Record<ProctorPauseReason, { icon: LucideIcon; text: string }> = {
+  FACE_MISSING: { icon: UserX, text: 'We can’t see your face. Look at the screen.' },
+  CAMERA_LOST: { icon: CameraOff, text: 'Your camera is not working.' },
+  LOOKING_AWAY: { icon: EyeOff, text: 'Keep your face and eyes on the screen.' },
+  PHONE_DETECTED: { icon: Smartphone, text: 'A phone is in view. Put it away.' },
+  MULTIPLE_PEOPLE: { icon: Users, text: 'More than one person is in view. You must be alone.' },
+};
 
 interface Props {
   active: boolean;
@@ -25,7 +46,9 @@ interface Props {
 
 export function CameraProctor({ active, onPause, onEvent }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [watch] = useState(() => createFaceWatch(PROCTOR_GRACE_SECONDS * 1000));
+  const [watch] = useState(() => createFaceWatch());
+  const [attention] = useState(createAttentionTracker);
+  const unavailableSent = useRef(false);
   const [view, setView] = useState<Pick<FaceWatchView, 'problem' | 'msLeft'>>({ problem: null, msLeft: null });
   const activeRef = useRef(active);
   const cbRef = useRef({ onPause, onEvent });
@@ -35,12 +58,16 @@ export function CameraProctor({ active, onPause, onEvent }: Props) {
   useEffect(() => {
     activeRef.current = active;
     watch.reset();
+    attention.reset();
     setView({ problem: null, msLeft: null });
-  }, [active, watch]);
+  }, [active, watch, attention]);
 
-  const onSample = (sample: CameraSample, at: number) => {
+  const onSample = (reading: CameraReading, at: number) => {
     if (!activeRef.current) return;
-    const v = watch.observe(sample, at);
+    const v = watch.observe(
+      reading.kind === 'faces' ? { kind: 'faces', count: reading.count, phone: reading.phone, lookingAway: attention.isAway(reading.pose) } : reading,
+      at,
+    );
     if (v.changed) {
       if (v.changed.from) cbRef.current.onEvent(CLOSES[v.changed.from]);
       if (v.changed.to) cbRef.current.onEvent(OPENS[v.changed.to]);
@@ -48,10 +75,17 @@ export function CameraProctor({ active, onPause, onEvent }: Props) {
     setView((prev) => (prev.problem === v.problem && prev.msLeft === v.msLeft ? prev : { problem: v.problem, msLeft: v.msLeft }));
     if (v.pause) cbRef.current.onPause(v.pause);
   };
-  const cam = useCamera(videoRef, onSample);
+  const cam = useCamera(videoRef, onSample, {
+    onUnavailable: () => {
+      if (unavailableSent.current) return;
+      unavailableSent.current = true;
+      cbRef.current.onEvent('PROCTOR_CHECK_UNAVAILABLE');
+    },
+  });
 
   const seconds = view.msLeft === null ? null : Math.ceil(view.msLeft / 1000);
   const warning = active && view.problem !== null;
+  const shown = view.problem ? WARNINGS[view.problem] : null;
 
   return (
     <>
@@ -72,8 +106,8 @@ export function CameraProctor({ active, onPause, onEvent }: Props) {
       {warning && (
         <div role="alert" className="fixed inset-x-4 top-20 z-[150] mx-auto max-w-lg rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900 shadow-lg">
           <p className="flex items-center gap-2 font-semibold">
-            {view.problem === 'CAMERA_LOST' ? <CameraOff className="h-4 w-4" aria-hidden="true" /> : <UserX className="h-4 w-4" aria-hidden="true" />}
-            {view.problem === 'CAMERA_LOST' ? (cam.problem === 'DETECTOR' ? 'We can’t check your camera picture.' : 'Your camera is not working.') : 'We can’t see your face. Look at the screen.'}
+            {shown && <shown.icon className="h-4 w-4 shrink-0" aria-hidden="true" />}
+            {view.problem === 'CAMERA_LOST' && cam.problem === 'DETECTOR' ? 'We can’t check your camera picture.' : shown?.text}
           </p>
           <p className="mt-1">
             {view.problem === 'CAMERA_LOST' ? (cam.problem === 'DETECTOR' ? 'This browser’s graphics support has stopped working. ' : 'Check it is connected, switched on and not covered. ') : ''}

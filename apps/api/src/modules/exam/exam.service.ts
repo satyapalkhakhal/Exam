@@ -53,7 +53,7 @@ export interface ExamServiceDeps {
   bindFamily: (family: string, accountId: string) => Promise<void>;
   /** ATS screening of new applications: scored before listing; the dashboard says why some are hidden. */
   screening?: { screenAccount: (accountId: string) => Promise<void>; screeningFor: (accountId: string) => Promise<CandidateScreeningDto> };
-  /** Tells the department's HOD (or the Super Admins) that an exam paused. Never blocks the pause. */
+  /** Tells the department's HOD and the Super Admins that an exam paused. Never blocks the pause. */
   onPaused?: (attemptId: string) => Promise<void>;
   now?: () => Date;
 }

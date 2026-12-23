@@ -20,7 +20,14 @@ export type ExamEventType =
   | 'FACE_MISSING'
   | 'FACE_VISIBLE'
   | 'CAMERA_LOST'
-  | 'CAMERA_RESTORED';
+  | 'CAMERA_RESTORED'
+  | 'LOOKING_AWAY'
+  | 'LOOKING_BACK'
+  | 'PHONE_DETECTED'
+  | 'PHONE_GONE'
+  | 'MULTIPLE_PEOPLE'
+  | 'ONE_PERSON_AGAIN'
+  | 'PROCTOR_CHECK_UNAVAILABLE';
 
 export interface QueuedEvent {
   type: ExamEventType;

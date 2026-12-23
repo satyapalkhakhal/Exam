@@ -20,7 +20,7 @@ const paused = {
 test('the alert names the candidate, the reason, the IST time, the time left and links to the candidate', () => {
   const e = buildPauseAlertEmail({ ...paused, recipientName: 'Meera', link: 'https://exam.test/admin/candidates/c1' });
   assert.equal(e.subject, 'Exam paused: Demo <One> (DEMO001)');
-  assert.match(e.text, /Face not visible to the camera for 10 seconds/);
+  assert.match(e.text, /Face not visible to the camera for 2 seconds/);
   assert.match(e.text, /1:30:05 pm IST/i);
   assert.match(e.text, /12 min 34 s/);
   assert.match(e.text, /Pauses so far: 2/);
