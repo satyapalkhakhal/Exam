@@ -23,6 +23,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { SendEmailDialog } from '@/components/admin/SendEmailDialog';
+import { AddToDriveDialog } from '@/components/admin/AddToDriveDialog';
 import { PausedExamBanner } from '@/components/admin/PausedExamDecision';
 import { ResultBadge } from '@/components/admin/ResultBadge';
 import { EmailDispatchTable } from '@/components/admin/EmailDispatchTable';
@@ -216,7 +217,7 @@ function ProfileForm({ c }: { c: CandidateDetailProfile }) {
               <option key={d.id} value={d.id}>{d.displayName}</option>
             ))}
           </Select>
-          {started && <p className="text-xs text-muted-foreground">Started: can only move to another college's drive of the same round.</p>}
+          {started && <p className="text-xs text-muted-foreground">Started: this entry can only move to another college's drive of the same round. For a different exam, use Add to another drive at the top.</p>}
         </div>
       </div>
       {Object.keys(c.extra).length > 0 && (
@@ -286,12 +287,14 @@ export default function CandidateDetail() {
   const exempt = useSetLocationExempt(id);
   const reset = useResetAttempt(id);
   const [emailOpen, setEmailOpen] = useState(false);
+  const [addToDriveOpen, setAddToDriveOpen] = useState(false);
   const [exemptOpen, setExemptOpen] = useState(false);
   const [resetStep, setResetStep] = useState<'closed' | 'reason' | 'confirm'>('closed');
   const [resetReason, setResetReason] = useState('');
   // Emails: Super Admin, and an HOD while Feature Control gives the role "Send emails".
   const isHod = useAdminAuth((s) => s.admin?.role) === AdminRole.HOD;
   const canEmail = useHasFeature('CANDIDATE_EMAILS');
+  const canAdd = useHasFeature('CANDIDATE_IMPORT');
 
   if (isPending) return <p className="text-sm text-muted-foreground" role="status">Loading…</p>;
   if (error || !data) return <p className="text-sm text-destructive" role="alert">{error?.message ?? 'Candidate not found'}</p>;
@@ -325,10 +328,11 @@ export default function CandidateDetail() {
             Location exempt
           </label>
           {canEmail && <Button variant="outline" size="sm" onClick={() => setEmailOpen(true)}>Send email</Button>}
+          {canAdd && <Button variant="outline" size="sm" onClick={() => setAddToDriveOpen(true)}>Add to another drive</Button>}
           {data.roundType !== 'PROJECT' && <Button variant="destructive" size="sm" onClick={() => setResetStep('reason')}>Reset attempt</Button>}
         </div>
       </div>
-      <PausedExamBanner key={c.id} candidateId={c.id} />
+      <PausedExamBanner key={`paused-${c.id}`} candidateId={c.id} />
       {otherApplications.length > 0 && (
         <section aria-label="Other entries" className="rounded-lg border border-border bg-card p-3 text-sm">
           <h2 className="mb-1 font-medium">Other entries by this person</h2>
@@ -345,7 +349,7 @@ export default function CandidateDetail() {
         </section>
       )}
       <CandidateFiles candidateId={c.id} roundType={data.roundType ?? 'TEST'} projectKind={data.projectKind ?? 'CODE'} resume={data.resume ?? null} project={data.project ?? null} />
-      <AtsReport key={c.id} candidateId={c.id} hasResume={Boolean(data.resume)} />
+      <AtsReport key={`ats-${c.id}`} candidateId={c.id} hasResume={Boolean(data.resume)} />
       {(eligibility.error || reset.error) && (
         <p role="alert" className="text-sm text-destructive">{(eligibility.error ?? reset.error)?.message}</p>
       )}
@@ -458,6 +462,7 @@ export default function CandidateDetail() {
         defaultTemplate={templateForResult(c.result)}
         onClose={() => setEmailOpen(false)}
       />
+      <AddToDriveDialog key={`add-${c.id}`} open={addToDriveOpen && canAdd} candidateId={c.id} fullName={c.fullName} onClose={() => setAddToDriveOpen(false)} />
       <ReasonDialog
         open={exemptOpen}
         title={c.locationExempt ? 'Remove location exemption' : 'Exempt from location'}

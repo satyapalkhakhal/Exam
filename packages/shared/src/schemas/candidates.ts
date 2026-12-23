@@ -128,6 +128,9 @@ export type CandidateUpdateInput = z.infer<typeof CandidateUpdateSchema>;
  * (the questions are the same); into another round only those who have not started.
  */
 export const CANDIDATE_BULK_MAX = 1000;
+/** "Add to another drive": a second entry for the same person; their details are copied by the server. */
+export const CandidateAddToDriveSchema = z.object({ driveId: z.string().uuid() }).strict();
+
 export const CandidateMoveToDriveSchema = z.object({
   candidateIds: z
     .array(z.string().uuid())

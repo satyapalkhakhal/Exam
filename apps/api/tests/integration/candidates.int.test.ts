@@ -505,6 +505,33 @@ test('add candidate: an email that has an account attaches to it; the same drive
   assert.equal((await sa.post('/api/admin/candidates').send({ ...body, driveId: third.driveId, mobile: '9833333333' })).status, 409);
 });
 
+test('add to another drive: a second entry copies the profile and leaves the submitted one alone; duplicates are 409; evaluator 403', async () => {
+  const email = `addto-${crypto.randomUUID()}@c.test`;
+  const made = await sa.post('/api/admin/candidates').send({ fullName: 'Add To', email, mobile: '9811100077', xPercentage: 88.5, majorCpi: 8.1, driveId: driveA });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const id = made.body.data.id as string;
+  await prisma.candidate.update({ where: { id }, data: { status: 'SUBMITTED' } });
+  const url = `/api/admin/candidates/${id}/add-to-drive`;
+  assert.equal((await ev.post(url).send({ driveId: driveB })).status, 403);
+  const res = await sa.post(url).send({ driveId: driveB });
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  const [first, second] = await Promise.all([id, res.body.data.id as string].map((x) => prisma.candidate.findUniqueOrThrow({ where: { id: x } })));
+  assert.equal(second!.accountId, first!.accountId);
+  assert.equal(second!.driveId, driveB);
+  assert.equal(second!.status, 'NOT_STARTED');
+  assert.equal(second!.mobile, '9811100077');
+  assert.equal(Number(second!.xPercentage), 88.5);
+  assert.notEqual(second!.candidateCode, first!.candidateCode);
+  assert.equal(first!.driveId, driveA);
+  assert.equal(first!.status, 'SUBMITTED');
+  assert.ok(!JSON.stringify(res.body).includes(email), 'the reply keeps the email masked');
+  const log = await prisma.adminAuditLog.findFirstOrThrow({ where: { action: 'CANDIDATE_CREATED', entityId: second!.id } });
+  assert.equal((log.metadata as { copiedFrom: string }).copiedFrom, id);
+  assert.equal((await sa.post(url).send({ driveId: driveB })).status, 409, 'already in that drive');
+  assert.equal((await sa.post(url).send({ driveId: siblingDrive })).body.error.code, 'SAME_ROUND_BATCH');
+  assert.equal((await sa.post(`/api/admin/candidates/${crypto.randomUUID()}/add-to-drive`).send({ driveId: driveB })).status, 404);
+});
+
 test('bulk move: refuses a row whose account is already in the target drive (SAME_DRIVE via the person)', async () => {
   const [a] = await prisma.candidate.findMany({ where: { email: 'multi@iitg.ac.in', driveId: driveA } });
   const res = await sa.post('/api/admin/candidates/bulk/move').send({ candidateIds: [a!.id], driveId: driveB });

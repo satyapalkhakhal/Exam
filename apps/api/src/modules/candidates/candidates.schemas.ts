@@ -5,6 +5,7 @@ export {
   CandidateCreateSchema,
   CandidateUpdateSchema,
   CandidateEligibilitySchema,
+  CandidateAddToDriveSchema,
   CandidateMoveToDriveSchema,
   CandidateLocationExemptSchema,
   CandidateResetSchema,
