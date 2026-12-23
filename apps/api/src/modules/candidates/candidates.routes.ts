@@ -15,6 +15,7 @@ import { bodyField, ownDepartment, ownDepartmentCandidates, param } from '../../
 import { createCandidatesController } from './candidates.controller.js';
 import type { CandidatesService } from './candidates.service.js';
 import {
+  CandidateAddToDriveSchema,
   CandidateDetailQuerySchema,
   CandidateEligibilitySchema,
   CandidateMoveToDriveSchema,
@@ -46,6 +47,8 @@ export function createCandidatesRouter(service: CandidatesService): Router {
   r.get('/:id', sa, validate({ params: IdParamsSchema, query: CandidateDetailQuerySchema }), own, c.detail);
   r.get('/:id/contact', sa, validate({ params: IdParamsSchema }), own, c.contact);
   r.patch('/:id', sa, validate({ params: IdParamsSchema, body: CandidateUpdateSchema }), own, ownDrive, c.update);
+  // A second entry for the same person; needs the add permission, and both ends in the HOD's department.
+  r.post('/:id/add-to-drive', add, validate({ params: IdParamsSchema, body: CandidateAddToDriveSchema }), own, ownDrive, c.addToDrive);
   r.post('/bulk/move', sa, validate({ body: CandidateMoveToDriveSchema }), ownDrive, ownDepartmentCandidates(bodyField('candidateIds')), c.moveToDrive);
   r.patch('/:id/eligibility', sa, validate({ params: IdParamsSchema, body: CandidateEligibilitySchema }), own, c.eligibility);
   r.patch('/:id/location-exempt', sa, validate({ params: IdParamsSchema, body: CandidateLocationExemptSchema }), own, c.locationExempt);

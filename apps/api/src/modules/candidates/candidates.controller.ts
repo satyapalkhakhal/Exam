@@ -69,6 +69,9 @@ export function createCandidatesController(service: CandidatesService) {
     detail: wrap(async (req, res) => ok(res, await service.detail(idOf(req), req.query as never))),
     create: wrap(async (req, res) => ok(res, await service.create(req.body, actorId(req), ipOf(req)), 201)),
     update: wrap(async (req, res) => ok(res, await service.update(idOf(req), req.body, actorId(req), ipOf(req)))),
+    addToDrive: wrap(async (req, res) =>
+      ok(res, await service.addToDrive(idOf(req), (req.body as { driveId: string }).driveId, actorId(req), ipOf(req)), 201),
+    ),
     moveToDrive: wrap(async (req, res) => ok(res, await service.moveToDrive(req.body, actorId(req), ipOf(req)))),
     eligibility: wrap(async (req, res) =>
       ok(res, await service.setEligibility(idOf(req), (req.body as { eligible: boolean }).eligible, actorId(req), ipOf(req))),

@@ -267,6 +267,15 @@ export function useCreateCandidate() {
   });
 }
 
+/** A second entry for the same person in another drive; the server copies their details. */
+export function useAddToDrive(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (driveId: string) => apiFetch<CandidateRow>('admin', `/candidates/${id}/add-to-drive`, { method: 'POST', json: { driveId } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin'] }),
+  });
+}
+
 export const useEditCandidate = (id: string) =>
   useCandidateMutation((body: CandidateEdit) => apiFetch('admin', `/candidates/${id}`, { method: 'PATCH', json: body }));
 

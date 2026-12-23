@@ -440,6 +440,39 @@ export function createCandidatesService(repo: CandidatesRepository, deps: Candid
     return toRowDto(row);
   }
 
+  /**
+   * A second entry for the same person in another drive. This entry, its attempt and marks
+   * stay as they are; the profile is copied here, so masked contact details never leave the
+   * server. Refused (409) when the person is already in that drive, or in another college's
+   * drive of the same round and batch.
+   */
+  async function addToDrive(id: string, driveId: string, actorId: string, ip: string | null): Promise<CandidateRowDto> {
+    const found = await repo.findById(id);
+    if (!found) throw notFound('Candidate not found');
+    const from = toRowDto(found);
+    const drive = await usableDrive(driveId);
+    const [candidateCode] = await nextCandidateCodes(1);
+    const row = await repo.create(
+      {
+        fullName: found.fullName,
+        email: found.email,
+        rollNumber: from.rollNumber,
+        xPercentage: from.xPercentage,
+        xiiPercentage: from.xiiPercentage,
+        majorCpi: from.majorCpi,
+        discipline: from.discipline,
+        programme: from.programme,
+        source: from.source,
+        sourceDetail: from.sourceDetail,
+        driveId,
+        candidateCode: candidateCode!,
+        jobRoleId: drive.jobRoleId,
+      },
+      (newId) => ({ adminId: actorId, action: 'CANDIDATE_CREATED', entity: ENTITY, entityId: newId, metadata: { driveId, copiedFrom: id }, ip }),
+    );
+    return toRowDto(row);
+  }
+
   async function update(id: string, input: CandidateUpdateInput, actorId: string, ip: string | null): Promise<CandidateRowDto> {
     const existing = await repo.findById(id);
     if (!existing) throw notFound('Candidate not found');
@@ -626,7 +659,7 @@ export function createCandidatesService(repo: CandidatesRepository, deps: Candid
     return { imported, skipped: cached.total - imported - updated, ...(updates.length > 0 ? { updated } : {}) };
   }
 
-  return { list, matchingIds, exportList, revealContact, detail, create, update, moveToDrive, setEligibility, setLocationExempt, resetAttempt, previewImport, confirmImport };
+  return { list, matchingIds, exportList, revealContact, detail, create, addToDrive, update, moveToDrive, setEligibility, setLocationExempt, resetAttempt, previewImport, confirmImport };
 }
 
 export type CandidatesService = ReturnType<typeof createCandidatesService>;
