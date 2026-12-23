@@ -12,11 +12,17 @@ const MODEL_URL = '/proctor/models/blaze_face_short_range.tflite';
 
 let loading: Promise<FaceDetector> | null = null;
 
+/** The WASM runtime, for every detector. */
+export async function visionFileset() {
+  const { FilesetResolver } = await import('@mediapipe/tasks-vision');
+  return FilesetResolver.forVisionTasks(WASM_BASE);
+}
+
 export function loadFaceDetector(): Promise<FaceDetector> {
   if (!loading) {
     loading = (async () => {
-      const { FilesetResolver, FaceDetector } = await import('@mediapipe/tasks-vision');
-      const fileset = await FilesetResolver.forVisionTasks(WASM_BASE);
+      const { FaceDetector } = await import('@mediapipe/tasks-vision');
+      const fileset = await visionFileset();
       return FaceDetector.createFromOptions(fileset, {
         // CPU: BlazeFace takes a few ms a frame there, and it avoids WebGL quirks on old laptops.
         baseOptions: { modelAssetPath: MODEL_URL, delegate: 'CPU' },
@@ -37,11 +43,14 @@ export function resetFaceDetector(): void {
 }
 
 let lastTs = 0;
+/** detectForVideo needs strictly increasing timestamps, across pages and detectors. */
+export function nextTimestamp(): number {
+  lastTs = Math.max(performance.now(), lastTs + 1);
+  return lastTs;
+}
 
 /** Faces in the video's current frame, or null when the video has no picture yet. */
 export function countFaces(detector: FaceDetector, video: HTMLVideoElement): number | null {
   if (video.readyState < 2 || video.videoWidth === 0) return null;
-  // detectForVideo needs strictly increasing timestamps, across both pages.
-  lastTs = Math.max(performance.now(), lastTs + 1);
-  return detector.detectForVideo(video, lastTs).detections.length;
+  return detector.detectForVideo(video, nextTimestamp()).detections.length;
 }

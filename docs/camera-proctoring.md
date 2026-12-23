@@ -1,6 +1,6 @@
 # Camera proctoring: plan
 
-Status: step 1 built (nginx camera permission, schema, pause / resume / end API, HOD alert email) on 2026-12-20; step 2 built (camera check before Start, face-missing / camera-lost countdown and pause on the exam screen, paused screen that carries on after a resume) on 2026-12-21. step 3 built ("Paused exams" admin page with Resume / End, the same buttons on the candidate page, a count in the sidebar) on 2026-12-23. Steps 4–5 not built yet: snapshots, multiple people / phone. Covers the BRD2 "Proctoring" and "Camera & Pause" items.
+Status: step 1 built (nginx camera permission, schema, pause / resume / end API, HOD alert email) on 2026-12-20; step 2 built (camera check before Start, face-missing / camera-lost countdown and pause on the exam screen, paused screen that carries on after a resume) on 2026-12-21. step 3 built ("Paused exams" admin page with Resume / End, the same buttons on the candidate page, a count in the sidebar) on 2026-12-23. step 5 built in a stricter form (looking away, phone, second person; see "Strict checks") on 2026-12-23. Step 4, snapshots, is not built yet. Covers the BRD2 "Proctoring" and "Camera & Pause" items.
 
 ## Decisions
 
@@ -13,6 +13,22 @@ Status: step 1 built (nginx camera permission, schema, pause / resume / end API,
 | Q10 | Timer while paused? Who resumes? | The timer stops. The candidate's department HOD (or a Super Admin) resumes or ends the exam. |
 | — | What is saved? | Snapshots only, no video: one at start, one every 90 s, one at every violation. |
 | — | Checks in v1 | Face missing, more than one person, camera disconnected/blocked, phone in view. |
+
+## Strict checks (decided 2026-12-23; replaces the milder rules below where they differ)
+
+| Seen by the camera | Pauses after |
+|---|---|
+| Face not visible | 2 s |
+| Looking away: head turned, or eyes clearly off the screen | 2 s |
+| More than one person | 2 s |
+| Phone | 3 s (about 3 sightings) |
+| Camera disconnected or blocked | 10 s (usually a technical fault) |
+
+- Every problem shows a warning at once and is logged; every pause emails the department's HOD **and all active Super Admins**, who act as HR.
+- The times are `PROCTOR_PAUSE_GRACE_SECONDS` in `packages/shared/src/schemas/exam.ts`; the angles are `ATTENTION_LIMITS` in `apps/web/src/lib/proctor/attention.ts`. Small natural movements stay inside them. Each candidate's normal position is measured in the first 2 s of the exam and after every resume (up to 12 degrees off straight ahead).
+- Looking at the keyboard for 2 s counts as looking away if the head or eyes go far enough down.
+- Models: MediaPipe Face Landmarker (3.8 MB, head and eyes) and EfficientDet-Lite0 (4.6 MB, phone, every 1.5 s), served from `/proctor/models/`. A phone held up close is often labelled "laptop", so a laptop or remote held in front of the candidate also counts (`lib/proctor/phone.ts`).
+- If one of these two models cannot run, the exam goes on with the other checks and the timeline shows "A camera check could not run on this computer".
 
 ## What the candidate sees
 

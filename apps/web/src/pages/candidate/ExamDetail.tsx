@@ -252,7 +252,7 @@ export default function CandidateExamDetail() {
               {RULES.map((r) => (
                 <li key={r}>{r}</li>
               ))}
-              {exam?.cameraRequired && <li>Your camera must stay on. If your face is not visible for 10 seconds, the exam pauses until your HOD resumes it.</li>}
+              {exam?.cameraRequired && <li>Your camera must stay on. Keep your face and eyes on the screen, sit alone and keep phones out of view. If you look away for 2 seconds, or a phone or another person is seen, the exam pauses, and your HOD and HR are told. Only they can resume it.</li>}
               {exam && negativeMarkingText(exam.mcqNegativeMarks) && (
                 <li className="font-medium text-foreground">{negativeMarkingText(exam.mcqNegativeMarks)}</li>
               )}

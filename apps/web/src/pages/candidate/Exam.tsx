@@ -7,8 +7,9 @@
 // the real deadline; the client only flushes what it has and gets out of the way.
 // MCQs (spec 2026-11-10) come first; a choice is held as an encoded value in the same
 // answer state and autosaver (lib/examMcq), saved at once through the choice endpoint.
-// Camera proctoring (docs/camera-proctoring.md): when the round needs the camera, a face
-// (or camera) missing for the grace period pauses the exam on the server. While paused the
+// Camera proctoring (docs/camera-proctoring.md): when the round needs the camera, a
+// problem it sees (no face, looking away, a phone, a second person, no camera) that lasts its
+// grace period pauses the exam on the server. While paused the
 // questions are hidden, the timer shows the frozen time left, and the page polls every 5 s
 // so it carries on by itself once the HOD resumes it (or leaves if the HOD ends it).
 
@@ -51,7 +52,7 @@ import { useCandidateAuth } from '@/stores/candidateAuth';
 import { examPaths } from '@/lib/examSections';
 import { answerValue, decodeChoice, encodeChoice, isAnswered, negativeMarkingText, paletteGroups } from '@/lib/examMcq';
 import type { ExamState } from '@/types/exam';
-import { PROCTOR_GRACE_SECONDS, PROCTOR_PAUSE_LABELS, type ExamPauseState, type ProctorPauseReason } from '@exam/shared';
+import { PROCTOR_PAUSE_GRACE_SECONDS, PROCTOR_PAUSE_LABELS, type ExamPauseState, type ProctorPauseReason } from '@exam/shared';
 import { formatCountdown } from '@/lib/countdown';
 
 interface Boot {
@@ -685,10 +686,10 @@ function ExamRunner({ applicationId, boot, onTakeOver }: { applicationId: string
             <h2 id="paused-title" className="text-lg font-semibold">
               Your exam is paused
             </h2>
-            <p className="text-sm text-red-800">{PROCTOR_PAUSE_LABELS[pause.reason]} for {PROCTOR_GRACE_SECONDS} seconds.</p>
+            <p className="text-sm text-red-800">{PROCTOR_PAUSE_LABELS[pause.reason]} for {PROCTOR_PAUSE_GRACE_SECONDS[pause.reason]} seconds.</p>
             <p className="text-sm text-muted-foreground">
               The timer has stopped at <span className="font-semibold text-foreground">{formatCountdown(pause.remainingMs)}</span> and your saved answers are safe.
-              Your HOD has been told. Keep this page open and stay in front of the camera: the exam continues here as soon as it is resumed.
+              Your HOD and HR have been told. Keep this page open and stay in front of the camera: the exam continues here as soon as it is resumed.
             </p>
           </div>
         </div>

@@ -27,7 +27,7 @@ export default function PausedExams() {
       <div>
         <h1 className="text-xl font-semibold text-foreground">Paused exams</h1>
         <p className="text-sm text-muted-foreground">
-          Exams stopped because the candidate&apos;s face or camera was missing. The timer is stopped until you resume or end the exam. Updates on its own.
+          Exams stopped by the camera check: face or camera missing, looking away, a phone, or another person. The timer is stopped until you resume or end the exam. Updates on its own.
         </p>
       </div>
       {error && <p className="text-sm text-destructive" role="alert">{error.message}</p>}

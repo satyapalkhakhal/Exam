@@ -8,9 +8,13 @@
 // "no camera" too, so an exam is never left unwatched.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FaceDetector } from '@mediapipe/tasks-vision';
+import type { FaceDetector, FaceLandmarker, ObjectDetector } from '@mediapipe/tasks-vision';
 import { countFaces, loadFaceDetector, resetFaceDetector } from './faceDetector';
-import type { CameraSample } from './faceWatch';
+import type { FacePose } from './attention';
+import { loadFaceLandmarker, loadPhoneDetector, readPose, seesPhone } from './sceneDetectors';
+
+/** One reading: the faces and, with the scene checks on, where the face points and whether a phone is in view. */
+export type CameraReading = { kind: 'faces'; count: number; pose: FacePose | null; phone: boolean } | { kind: 'noCamera' };
 
 /** Why the camera could not be opened (or, DETECTOR, its picture not checked), for the help text. */
 export type CameraProblem = 'DENIED' | 'NOT_FOUND' | 'IN_USE' | 'UNSUPPORTED' | 'DETECTOR' | 'ERROR';
@@ -29,6 +33,9 @@ const SAMPLE_MS = 500;
 const REOPEN_MS = 3000;
 /** Failed detections in a row before the detector counts as broken; fewer is a hiccup. */
 const DETECT_FAILURES = 3;
+/** The phone check is the heaviest: every third sample. It is over after this many checks without one. */
+const PHONE_EVERY = 3;
+const PHONE_MISSES = 2;
 
 export function cameraProblemOf(err: unknown): CameraProblem {
   const name = err instanceof DOMException || err instanceof Error ? err.name : '';
@@ -40,12 +47,16 @@ export function cameraProblemOf(err: unknown): CameraProblem {
 
 export function useCamera(
   videoRef: React.RefObject<HTMLVideoElement | null>,
-  onSample?: (sample: CameraSample, at: number) => void,
+  onSample?: (sample: CameraReading, at: number) => void,
+  /** Exam screen: also check the head / eyes and look for a phone. onUnavailable: one of them cannot run. */
+  scene?: { onUnavailable: () => void },
 ): CameraState & { retry: () => void } {
   const [state, setState] = useState<CameraState>({ status: 'starting', problem: null, faces: null, detectorFailed: false });
   const [attempt, setAttempt] = useState(0);
   const onSampleRef = useRef(onSample);
   onSampleRef.current = onSample;
+  const sceneRef = useRef(scene);
+  sceneRef.current = scene;
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
   useEffect(() => {
@@ -54,6 +65,12 @@ export function useCamera(
     let detector: FaceDetector | null = null;
     let detectorFailed = false;
     let detectErrors = 0;
+    let landmarker: FaceLandmarker | null = null;
+    let phoneDetector: ObjectDetector | null = null;
+    let sceneErrors = 0;
+    let samples = 0;
+    let phone = false;
+    let phoneMisses = 0;
     let opening = false;
     let openFailed = false;
     let lastOpen = 0;
@@ -109,6 +126,39 @@ export function useCamera(
       },
     );
 
+    // Without the scene checks (camera check page) this only starts the download early.
+    const withScene = sceneRef.current !== undefined;
+    const unavailable = () => {
+      if (!disposed) sceneRef.current?.onUnavailable();
+    };
+    loadFaceLandmarker().then((d) => {
+      if (withScene) landmarker = d;
+    }, unavailable);
+    loadPhoneDetector().then((d) => {
+      if (withScene) phoneDetector = d;
+    }, unavailable);
+
+    /** Head / eyes and phone. A failure here never hides the face result; it is reported once. */
+    const readScene = (video: HTMLVideoElement, faces: number): { pose: FacePose | null; phone: boolean } => {
+      let pose: FacePose | null = null;
+      try {
+        if (landmarker && faces === 1) pose = readPose(landmarker, video);
+        if (phoneDetector && samples++ % PHONE_EVERY === 0) {
+          if (seesPhone(phoneDetector, video)) {
+            phone = true;
+            phoneMisses = 0;
+          } else if (phone && ++phoneMisses >= PHONE_MISSES) {
+            phone = false;
+          }
+        }
+        sceneErrors = 0;
+      } catch {
+        sceneErrors += 1;
+        if (sceneErrors === DETECT_FAILURES) unavailable();
+      }
+      return { pose, phone };
+    };
+
     const tick = setInterval(() => {
       const at = Date.now();
       const video = videoRef.current;
@@ -128,7 +178,7 @@ export function useCamera(
       }
       if (detectorFailed) {
         // No detector: only the camera is checked, so a working camera counts as a face.
-        onSampleRef.current?.({ kind: 'faces', count: 1 }, at);
+        onSampleRef.current?.({ kind: 'faces', count: 1, ...readScene(video, 1) }, at);
         return;
       }
       if (!detector) return;
@@ -145,7 +195,7 @@ export function useCamera(
       }
       detectErrors = 0;
       if (faces === null) return;
-      onSampleRef.current?.({ kind: 'faces', count: faces }, at);
+      onSampleRef.current?.({ kind: 'faces', count: faces, ...readScene(video, faces) }, at);
       setState((s) => (s.faces === faces && s.status === 'live' ? s : { ...s, status: 'live', problem: null, faces }));
     }, SAMPLE_MS);
 

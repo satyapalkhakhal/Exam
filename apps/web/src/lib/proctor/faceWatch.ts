@@ -1,16 +1,18 @@
 // src/lib/proctor/faceWatch.ts
 // Why: the rule behind the camera pause (docs/camera-proctoring.md), kept pure so it is
-// unit tested. Each detector sample says how many faces were seen, or that there was no
-// camera picture. A face missing (or the camera lost) starts a grace period; if it lasts
-// the whole grace the watch asks for a pause, once, until a face is seen again. Missing
-// face and lost camera are one continuous absence: switching between them keeps the clock.
+// unit tested. Each sample says what the camera shows. Anything wrong starts a grace period
+// (each reason has its own, PROCTOR_PAUSE_GRACE_SECONDS); if something stays wrong until it
+// ends, the watch asks for a pause, once, until all is well again. Going from one problem to
+// another never gains time: the earliest deadline stands.
 
-import type { ProctorPauseReason } from '@exam/shared';
+import { PROCTOR_PAUSE_GRACE_SECONDS, type ProctorPauseReason } from '@exam/shared';
 
-export type CameraSample = { kind: 'faces'; count: number } | { kind: 'noCamera' };
+export type CameraSample =
+  | { kind: 'faces'; count: number; lookingAway?: boolean; phone?: boolean }
+  | { kind: 'noCamera' };
 
 export interface FaceWatchView {
-  /** What is wrong now, or null when one or more faces are seen. */
+  /** What is wrong now, or null when all is well. */
   problem: ProctorPauseReason | null;
   /** Milliseconds of grace left while there is a problem; null otherwise. */
   msLeft: number | null;
@@ -22,28 +24,36 @@ export interface FaceWatchView {
 
 export interface FaceWatch {
   observe(sample: CameraSample, at: number): FaceWatchView;
-  /** Forget the current absence (after a resume): the grace starts again from the next sample. */
+  /** Forget the current problem (after a resume): the grace starts again from the next sample. */
   reset(): void;
 }
 
-export function createFaceWatch(graceMs: number): FaceWatch {
+/** The most serious thing wrong in a sample. */
+function problemOf(s: CameraSample): ProctorPauseReason | null {
+  if (s.kind === 'noCamera') return 'CAMERA_LOST';
+  if (s.count > 1) return 'MULTIPLE_PEOPLE';
+  if (s.phone) return 'PHONE_DETECTED';
+  if (s.count === 0) return 'FACE_MISSING';
+  return s.lookingAway ? 'LOOKING_AWAY' : null;
+}
+
+export function createFaceWatch(graceSeconds: Record<ProctorPauseReason, number> = PROCTOR_PAUSE_GRACE_SECONDS): FaceWatch {
   let problem: ProctorPauseReason | null = null;
-  let since: number | null = null;
+  let deadline: number | null = null;
   let pauseSent = false;
 
   return {
     observe(sample, at) {
-      const next: ProctorPauseReason | null =
-        sample.kind === 'noCamera' ? 'CAMERA_LOST' : sample.count > 0 ? null : 'FACE_MISSING';
+      const next = problemOf(sample);
       const changed = next !== problem ? { from: problem, to: next } : null;
       problem = next;
       if (next === null) {
-        since = null;
+        deadline = null;
         pauseSent = false;
         return { problem: null, msLeft: null, pause: null, changed };
       }
-      if (since === null) since = at;
-      const msLeft = Math.max(0, graceMs - (at - since));
+      if (changed) deadline = Math.min(deadline ?? Infinity, at + graceSeconds[next] * 1000);
+      const msLeft = Math.max(0, (deadline ?? at) - at);
       let pause: ProctorPauseReason | null = null;
       if (msLeft === 0 && !pauseSent) {
         pauseSent = true;
@@ -53,7 +63,7 @@ export function createFaceWatch(graceMs: number): FaceWatch {
     },
     reset() {
       problem = null;
-      since = null;
+      deadline = null;
       pauseSent = false;
     },
   };

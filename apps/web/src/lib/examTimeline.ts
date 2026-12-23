@@ -28,6 +28,13 @@ const META: Record<string, { label: string; severity: Severity }> = {
   FACE_VISIBLE: { label: 'Face visible again', severity: 'info' },
   CAMERA_LOST: { label: 'Camera disconnected or blocked', severity: 'warn' },
   CAMERA_RESTORED: { label: 'Camera working again', severity: 'info' },
+  LOOKING_AWAY: { label: 'Looked away from the screen', severity: 'warn' },
+  LOOKING_BACK: { label: 'Looking at the screen again', severity: 'info' },
+  PHONE_DETECTED: { label: 'Phone in view', severity: 'flag' },
+  PHONE_GONE: { label: 'Phone no longer in view', severity: 'info' },
+  MULTIPLE_PEOPLE: { label: 'More than one person in view', severity: 'flag' },
+  ONE_PERSON_AGAIN: { label: 'One person in view again', severity: 'info' },
+  PROCTOR_CHECK_UNAVAILABLE: { label: 'A camera check could not run on this computer', severity: 'warn' },
   EXAM_PAUSED: { label: 'Exam paused by camera proctoring', severity: 'flag' },
   EXAM_RESUMED: { label: 'Exam resumed by HOD', severity: 'info' },
   EXAM_ENDED_BY_PROCTOR: { label: 'Exam ended by HOD while paused', severity: 'flag' },
@@ -37,7 +44,7 @@ const META: Record<string, { label: string; severity: Severity }> = {
 };
 
 // A return event closes the most recent matching "away" event.
-const RETURNS: Record<string, string> = { TAB_VISIBLE: 'TAB_HIDDEN', WINDOW_FOCUS: 'WINDOW_BLUR', NETWORK_ONLINE: 'NETWORK_OFFLINE', FACE_VISIBLE: 'FACE_MISSING', CAMERA_RESTORED: 'CAMERA_LOST', EXAM_RESUMED: 'EXAM_PAUSED' };
+const RETURNS: Record<string, string> = { TAB_VISIBLE: 'TAB_HIDDEN', WINDOW_FOCUS: 'WINDOW_BLUR', NETWORK_ONLINE: 'NETWORK_OFFLINE', FACE_VISIBLE: 'FACE_MISSING', CAMERA_RESTORED: 'CAMERA_LOST', LOOKING_BACK: 'LOOKING_AWAY', PHONE_GONE: 'PHONE_DETECTED', ONE_PERSON_AGAIN: 'MULTIPLE_PEOPLE', EXAM_RESUMED: 'EXAM_PAUSED' };
 
 export interface TimelineRow {
   key: string;

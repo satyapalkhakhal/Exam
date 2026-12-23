@@ -171,7 +171,7 @@ test('a paused attempt is never auto-submitted, even past its old endsAt', async
   assert.equal((await prisma.examAttempt.findUniqueOrThrow({ where: { id: attemptId } })).status, 'PAUSED');
 });
 
-test('the paused list: own department for an HOD, everything for a Super Admin; alert goes to the department HOD', async () => {
+test('the paused list: own department for an HOD, everything for a Super Admin; alert goes to the department HOD and the Super Admins', async () => {
   const mine = (await admins.hodA!.get('/api/admin/proctoring/paused')).body.data as { attemptId: string; reason: string; candidateCode: string }[];
   assert.ok(mine.some((p) => p.attemptId === states.p1!.attemptId && p.reason === 'FACE_MISSING'));
   const other = (await admins.hodB!.get('/api/admin/proctoring/paused')).body.data as { attemptId: string }[];
@@ -179,7 +179,9 @@ test('the paused list: own department for an HOD, everything for a Super Admin; 
   const all = (await admins.sa!.get('/api/admin/proctoring/paused')).body.data as { attemptId: string }[];
   assert.ok(all.some((p) => p.attemptId === states.p1!.attemptId));
   const to = await proctoringRepository.alertRecipients(deptA);
-  assert.deepEqual(to.map((r) => r.email), [`hoda-${RUN}@proctor.test`]);
+  assert.ok(to.some((r) => r.email === `hoda-${RUN}@proctor.test`));
+  assert.ok(to.some((r) => r.email === `sa-${RUN}@proctor.test`));
+  assert.ok(!to.some((r) => r.email === `hodb-${RUN}@proctor.test`));
   const fallback = await proctoringRepository.alertRecipients(null);
   assert.ok(fallback.some((r) => r.email === `sa-${RUN}@proctor.test`));
   assert.ok(!fallback.some((r) => r.email === `hoda-${RUN}@proctor.test`));
@@ -212,7 +214,7 @@ test('resume gives back exactly the time left, re-enqueues the auto-submit, is a
 
 test('a second pause counts; end submits it as PROCTOR, marks the candidate SUBMITTED, and a new start is ALREADY_ATTEMPTED', async () => {
   const id = states.p1!.attemptId;
-  assert.equal((await pause('p1', 'CAMERA_LOST')).body.data.pause.reason, 'CAMERA_LOST');
+  assert.equal((await pause('p1', 'PHONE_DETECTED')).body.data.pause.reason, 'PHONE_DETECTED');
   assert.equal((await prisma.examAttempt.findUniqueOrThrow({ where: { id } })).pauseCount, 2);
   const res = await admins.sa!.post(`/api/admin/proctoring/attempts/${id}/end`).send({});
   assert.equal(res.status, 200, JSON.stringify(res.body));

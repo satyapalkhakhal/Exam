@@ -85,19 +85,14 @@ export const proctoringRepository = {
   },
 
   /**
-   * Who hears about a pause: the active admins who lead the department (HODs, or a
-   * Super Admin leading it). With no department or nobody leading it, every
-   * active Super Admin.
+   * Who hears about a pause: the department's active HODs, and every active Super
+   * Admin (they act as HR; there is no HR role).
    */
   async alertRecipients(departmentId: string | null): Promise<AlertRecipient[]> {
-    if (departmentId) {
-      const leads = await prisma.adminUser.findMany({
-        where: { active: true, departmentId, role: { in: ['HOD', 'SUPER_ADMIN'] } },
-        select: { email: true, name: true },
-      });
-      if (leads.length > 0) return leads;
-    }
-    return prisma.adminUser.findMany({ where: { active: true, role: 'SUPER_ADMIN' }, select: { email: true, name: true } });
+    return prisma.adminUser.findMany({
+      where: { active: true, OR: [{ role: 'SUPER_ADMIN' }, ...(departmentId ? [{ role: 'HOD' as const, departmentId }] : [])] },
+      select: { email: true, name: true },
+    });
   },
 };
 
