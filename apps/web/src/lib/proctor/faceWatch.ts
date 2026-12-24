@@ -3,13 +3,20 @@
 // unit tested. Each sample says what the camera shows. Anything wrong starts a grace period
 // (each reason has its own, PROCTOR_PAUSE_GRACE_SECONDS); if something stays wrong until it
 // ends, the watch asks for a pause, once, until all is well again. Going from one problem to
-// another never gains time: the earliest deadline stands.
+// another never gains time: the earliest deadline stands. Short glances away are also added up:
+// too much of the last half minute spent looking away pauses the exam, however short each one was.
 
 import { PROCTOR_PAUSE_GRACE_SECONDS, type ProctorPauseReason } from '@exam/shared';
 
 export type CameraSample =
   | { kind: 'faces'; count: number; lookingAway?: boolean; phone?: boolean }
   | { kind: 'noCamera' };
+
+/** Looking away (or face out of view) for `limitMs` in total within the last `windowMs` pauses the exam. */
+export const GLANCE_LIMIT = { limitMs: 6_000, windowMs: 30_000 };
+/** The most one sample can add, so a stalled page does not count as a long glance. */
+const MAX_SAMPLE_MS = 1_000;
+const isGlance = (p: ProctorPauseReason | null) => p === 'LOOKING_AWAY' || p === 'FACE_MISSING';
 
 export interface FaceWatchView {
   /** What is wrong now, or null when all is well. */
@@ -37,13 +44,21 @@ function problemOf(s: CameraSample): ProctorPauseReason | null {
   return s.lookingAway ? 'LOOKING_AWAY' : null;
 }
 
-export function createFaceWatch(graceSeconds: Record<ProctorPauseReason, number> = PROCTOR_PAUSE_GRACE_SECONDS): FaceWatch {
+export function createFaceWatch(
+  graceSeconds: Record<ProctorPauseReason, number> = PROCTOR_PAUSE_GRACE_SECONDS,
+  glances: { limitMs: number; windowMs: number } = GLANCE_LIMIT,
+): FaceWatch {
   let problem: ProctorPauseReason | null = null;
   let deadline: number | null = null;
   let pauseSent = false;
+  let away: { at: number; ms: number }[] = [];
+  let lastAt: number | null = null;
 
   return {
     observe(sample, at) {
+      if (lastAt !== null && isGlance(problem)) away.push({ at, ms: Math.min(MAX_SAMPLE_MS, Math.max(0, at - lastAt)) });
+      lastAt = at;
+      away = away.filter((g) => g.at > at - glances.windowMs);
       const next = problemOf(sample);
       const changed = next !== problem ? { from: problem, to: next } : null;
       problem = next;
@@ -53,7 +68,8 @@ export function createFaceWatch(graceSeconds: Record<ProctorPauseReason, number>
         return { problem: null, msLeft: null, pause: null, changed };
       }
       if (changed) deadline = Math.min(deadline ?? Infinity, at + graceSeconds[next] * 1000);
-      const msLeft = Math.max(0, (deadline ?? at) - at);
+      const glanceLeft = isGlance(next) ? glances.limitMs - away.reduce((sum, g) => sum + g.ms, 0) : Infinity;
+      const msLeft = Math.max(0, Math.min((deadline ?? at) - at, glanceLeft));
       let pause: ProctorPauseReason | null = null;
       if (msLeft === 0 && !pauseSent) {
         pauseSent = true;
@@ -65,6 +81,8 @@ export function createFaceWatch(graceSeconds: Record<ProctorPauseReason, number>
       problem = null;
       deadline = null;
       pauseSent = false;
+      away = [];
+      lastAt = null;
     },
   };
 }

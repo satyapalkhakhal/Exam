@@ -7,7 +7,7 @@
 // window) the camera stays on but nothing is counted.
 
 import { useEffect, useRef, useState } from 'react';
-import { CameraOff, EyeOff, Smartphone, Users, UserX, type LucideIcon } from 'lucide-react';
+import { CameraOff, EyeOff, MoveDiagonal, Smartphone, Users, UserX, type LucideIcon } from 'lucide-react';
 import { type ProctorPauseReason } from '@exam/shared';
 import { Button } from '@/components/ui/button';
 import { createAttentionTracker } from '@/lib/proctor/attention';
@@ -102,6 +102,14 @@ export function CameraProctor({ active, onPause, onEvent }: Props) {
           </div>
         )}
       </div>
+
+      {/* Advice only: sitting too far or too close never pauses the exam. */}
+      {active && !warning && cam.status === 'live' && cam.distance !== null && cam.distance !== 'OK' && (
+        <div role="status" className="fixed inset-x-4 top-20 z-[150] mx-auto flex max-w-lg items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900 shadow-lg">
+          <MoveDiagonal className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {cam.distance === 'TOO_FAR' ? 'You are too far away. Move closer to the camera.' : 'You are too close. Move back a little.'}
+        </div>
+      )}
 
       {warning && (
         <div role="alert" className="fixed inset-x-4 top-20 z-[150] mx-auto max-w-lg rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900 shadow-lg">

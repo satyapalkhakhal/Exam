@@ -44,12 +44,12 @@ export const loadPhoneDetector = once<ObjectDetector>(async () => {
   });
 });
 
-/** Head and eye direction, or null when the face cannot be measured in this frame. */
-export function readPose(landmarker: FaceLandmarker, video: HTMLVideoElement): FacePose | null {
+/** Head and eye direction, or 'LOST' when the face cannot be measured in this frame. */
+export function readPose(landmarker: FaceLandmarker, video: HTMLVideoElement): FacePose | 'LOST' {
   const r = landmarker.detectForVideo(video, nextTimestamp());
   const matrix = r.facialTransformationMatrixes[0]?.data;
   const shapes = r.faceBlendshapes[0]?.categories;
-  if (!matrix || !shapes) return null;
+  if (!matrix || !shapes) return 'LOST';
   const scores = new Map(shapes.map((c) => [c.categoryName, c.score]));
   return { ...headAngles(matrix), ...gazeOf((name) => scores.get(name) ?? 0) };
 }
