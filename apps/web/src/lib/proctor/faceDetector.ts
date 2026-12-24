@@ -49,8 +49,9 @@ export function nextTimestamp(): number {
   return lastTs;
 }
 
-/** Faces in the video's current frame, or null when the video has no picture yet. */
-export function countFaces(detector: FaceDetector, video: HTMLVideoElement): number | null {
+/** Faces in the video's current frame and the tallest one's share of its height; null when the video has no picture yet. */
+export function readFaces(detector: FaceDetector, video: HTMLVideoElement): { count: number; height: number } | null {
   if (video.readyState < 2 || video.videoWidth === 0) return null;
-  return detector.detectForVideo(video, nextTimestamp()).detections.length;
+  const { detections } = detector.detectForVideo(video, nextTimestamp());
+  return { count: detections.length, height: Math.max(0, ...detections.map((d) => d.boundingBox?.height ?? 0)) / video.videoHeight };
 }

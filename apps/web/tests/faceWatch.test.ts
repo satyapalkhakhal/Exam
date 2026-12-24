@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createFaceWatch as create } from '../src/lib/proctor/faceWatch';
 
 const createFaceWatch = (ms: number) =>
-  create({ FACE_MISSING: ms / 1000, CAMERA_LOST: ms / 1000, LOOKING_AWAY: ms / 1000, PHONE_DETECTED: ms / 1000, MULTIPLE_PEOPLE: ms / 1000 });
+  create({ FACE_MISSING: ms / 1000, CAMERA_LOST: ms / 1000, LOOKING_AWAY: ms / 1000, PHONE_DETECTED: ms / 1000, MULTIPLE_PEOPLE: ms / 1000 }, { limitMs: Infinity, windowMs: 30_000 });
 
 const face = { kind: 'faces', count: 1 } as const;
 const none = { kind: 'faces', count: 0 } as const;
@@ -92,4 +92,33 @@ test('changing from one problem to another never gains time, and a shorter grace
   w.reset();
   w.observe(noCam, 0);
   assert.equal(w.observe(none, 3_000).msLeft, 2_000);
+});
+
+/** Samples every 500 ms: each cycle is `awayMs` looking away, then `backMs` back. Returns when the pause came, or null. */
+function glancing(w: ReturnType<typeof create>, awayMs: number, backMs: number, forMs: number, from = 0): number | null {
+  for (let t = 0; t < forMs; t += 500) {
+    const lookingAway = t % (awayMs + backMs) < awayMs;
+    if (w.observe({ kind: 'faces', count: 1, lookingAway }, from + t).pause) return t;
+  }
+  return null;
+}
+
+test('short glances away add up to a pause', () => {
+  const at = glancing(create(), 1_500, 1_500, 60_000);
+  assert.ok(at !== null && at >= 10_000 && at <= 12_000, String(at));
+});
+
+test('an occasional glance never pauses', () => {
+  assert.equal(glancing(create(), 1_000, 9_000, 300_000), null);
+});
+
+test('the countdown shows the glance time left, and a reset clears it', () => {
+  const w = create();
+  // 3 glances of 1.5 s, then 1 s: 5.5 s used.
+  assert.equal(glancing(w, 1_500, 1_500, 9_000), null);
+  w.observe({ kind: 'faces', count: 1, lookingAway: true }, 9_000);
+  w.observe(face, 10_000);
+  assert.equal(w.observe({ kind: 'faces', count: 1, lookingAway: true }, 10_500).msLeft, 500);
+  w.reset();
+  assert.equal(w.observe({ kind: 'faces', count: 1, lookingAway: true }, 11_000).msLeft, 2_000);
 });

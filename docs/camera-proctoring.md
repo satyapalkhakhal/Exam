@@ -26,7 +26,11 @@ Status: step 1 built (nginx camera permission, schema, pause / resume / end API,
 
 - Every problem shows a warning at once and is logged; every pause emails the department's HOD **and all active Super Admins**, who act as HR.
 - The times are `PROCTOR_PAUSE_GRACE_SECONDS` in `packages/shared/src/schemas/exam.ts`; the angles are `ATTENTION_LIMITS` in `apps/web/src/lib/proctor/attention.ts`. Small natural movements stay inside them. Each candidate's normal position is measured in the first 2 s of the exam and after every resume (up to 12 degrees off straight ahead).
-- Looking at the keyboard for 2 s counts as looking away if the head or eyes go far enough down.
+- Head down (tightened 2026-12-24): 10 degrees below the candidate's normal position counts as looking away, and starting with the head down does not make that normal. A head bent over the desk measures only about 15 degrees, so the earlier 20 missed it. Part of the webcam's own tilt is taken off. A face in view whose angle cannot be measured also counts, after 3 samples.
+- So looking at the keyboard for 2 s usually pauses the exam, also on written questions.
+- Repeated glances (2026-12-24): looking away or face out of view for 6 s in total within the last 30 s also pauses, even when each glance is under 2 s. Logged with the same reason as a long one. Limits: `GLANCE_LIMIT` in `apps/web/src/lib/proctor/faceWatch.ts`. A pause and resume starts the count again.
+- Not caught: glances that stay under that total, and moving only the eyes a little.
+- Distance (2026-12-24): candidates are told to sit a bent arm's length away (elbow to fingertips, 40-50 cm), a natural typing position. The face must fill 22-60% of the picture height (about 28% at a normal laptop position). Start stays disabled outside that; during the exam it is an on-screen message only, never a pause and not logged. Limits: `FACE_HEIGHT_LIMITS` in `apps/web/src/lib/proctor/distance.ts`.
 - Models: MediaPipe Face Landmarker (3.8 MB, head and eyes) and EfficientDet-Lite0 (4.6 MB, phone, every 1.5 s), served from `/proctor/models/`. A phone held up close is often labelled "laptop", so a laptop or remote held in front of the candidate also counts (`lib/proctor/phone.ts`).
 - If one of these two models cannot run, the exam goes on with the other checks and the timeline shows "A camera check could not run on this computer".
 

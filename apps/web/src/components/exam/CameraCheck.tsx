@@ -1,6 +1,6 @@
 // src/components/exam/CameraCheck.tsx
 // Why: camera proctoring step 2 (docs/camera-proctoring.md). Before Start the candidate
-// sees their own camera, and Start stays disabled until exactly one face is seen. A blocked camera
+// sees their own camera, and Start stays disabled until exactly one face is seen, near enough for a clear picture. A blocked camera
 // gets plain instructions; allowing it in the browser starts the camera without a reload.
 
 import { useEffect, useRef } from 'react';
@@ -23,7 +23,7 @@ const HELP: Record<CameraProblem, string> = {
 export function CameraCheck({ onReadyChange }: { onReadyChange: (ready: boolean) => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const cam = useCamera(videoRef);
-  const faceSeen = cam.status === 'live' && (cam.detectorFailed || cam.faces === 1);
+  const faceSeen = cam.status === 'live' && (cam.detectorFailed || (cam.faces === 1 && cam.distance === 'OK'));
 
   const onReadyRef = useRef(onReadyChange);
   onReadyRef.current = onReadyChange;
@@ -46,13 +46,13 @@ export function CameraCheck({ onReadyChange }: { onReadyChange: (ready: boolean)
   } else if (faceSeen) {
     line = (
       <span className="flex items-center gap-2 font-medium text-emerald-700">
-        <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Your face is visible. You can start.
+        <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Your face is clear and at a good distance. You can start.
       </span>
     );
   } else {
     line = (
       <span className="flex items-center gap-2 text-amber-800">
-        <Camera className="h-4 w-4" aria-hidden="true" /> {cam.faces === null ? 'Checking the camera…' : (cam.faces ?? 0) > 1 ? 'More than one person is in view. You must be alone.' : 'We can’t see your face. Sit in front of the camera in good light.'}
+        <Camera className="h-4 w-4" aria-hidden="true" /> {cam.faces === null ? 'Checking the camera…' : (cam.faces ?? 0) > 1 ? 'More than one person is in view. You must be alone.' : cam.distance === 'TOO_FAR' ? 'You are too far away. Move closer to the camera.' : cam.distance === 'TOO_CLOSE' ? 'You are too close. Move back a little.' : 'We can’t see your face. Sit in front of the camera in good light.'}
       </span>
     );
   }
@@ -64,7 +64,7 @@ export function CameraCheck({ onReadyChange }: { onReadyChange: (ready: boolean)
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <p className="text-muted-foreground">
-          Your camera stays on during the exam. Sit alone, put your phone away, and keep your face and eyes on the screen. Looking away for 2 seconds pauses the exam until your HOD resumes it.
+          Your camera stays on during the exam. Sit alone, about a bent arm’s length (elbow to fingertips, 40–50 cm) from the screen, put your phone away, and keep your face and eyes on the screen. Looking away or down for 2 seconds, or again and again, pauses the exam until your HOD resumes it.
         </p>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
           <div className="relative aspect-[4/3] w-full max-w-[16rem] overflow-hidden rounded-lg border bg-muted">

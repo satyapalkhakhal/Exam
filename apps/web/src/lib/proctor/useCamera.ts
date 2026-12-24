@@ -9,12 +9,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FaceDetector, FaceLandmarker, ObjectDetector } from '@mediapipe/tasks-vision';
-import { countFaces, loadFaceDetector, resetFaceDetector } from './faceDetector';
+import { readFaces, loadFaceDetector, resetFaceDetector } from './faceDetector';
 import type { FacePose } from './attention';
+import { faceDistance, type FaceDistance } from './distance';
 import { loadFaceLandmarker, loadPhoneDetector, readPose, seesPhone } from './sceneDetectors';
 
 /** One reading: the faces and, with the scene checks on, where the face points and whether a phone is in view. */
-export type CameraReading = { kind: 'faces'; count: number; pose: FacePose | null; phone: boolean } | { kind: 'noCamera' };
+export type CameraReading = { kind: 'faces'; count: number; pose: FacePose | 'LOST' | null; phone: boolean } | { kind: 'noCamera' };
 
 /** Why the camera could not be opened (or, DETECTOR, its picture not checked), for the help text. */
 export type CameraProblem = 'DENIED' | 'NOT_FOUND' | 'IN_USE' | 'UNSUPPORTED' | 'DETECTOR' | 'ERROR';
@@ -25,6 +26,8 @@ export interface CameraState {
   problem: CameraProblem | null;
   /** Faces in the last sample; null before the first one or when face detection is unavailable. */
   faces: number | null;
+  /** Whether the one face in view is near enough for a clear picture; null when not one face. */
+  distance: FaceDistance | null;
   /** The face detector could not be loaded (network): only the camera itself is checked. */
   detectorFailed: boolean;
 }
@@ -51,7 +54,7 @@ export function useCamera(
   /** Exam screen: also check the head / eyes and look for a phone. onUnavailable: one of them cannot run. */
   scene?: { onUnavailable: () => void },
 ): CameraState & { retry: () => void } {
-  const [state, setState] = useState<CameraState>({ status: 'starting', problem: null, faces: null, detectorFailed: false });
+  const [state, setState] = useState<CameraState>({ status: 'starting', problem: null, faces: null, distance: null, detectorFailed: false });
   const [attempt, setAttempt] = useState(0);
   const onSampleRef = useRef(onSample);
   onSampleRef.current = onSample;
@@ -109,7 +112,7 @@ export function useCamera(
         setState((st) => ({ ...st, status: 'live', problem: null }));
       } catch (err) {
         openFailed = true;
-        if (!disposed) setState((st) => ({ ...st, status: 'failed', problem: cameraProblemOf(err), faces: null }));
+        if (!disposed) setState((st) => ({ ...st, status: 'failed', problem: cameraProblemOf(err), faces: null, distance: null }));
       } finally {
         opening = false;
       }
@@ -139,8 +142,8 @@ export function useCamera(
     }, unavailable);
 
     /** Head / eyes and phone. A failure here never hides the face result; it is reported once. */
-    const readScene = (video: HTMLVideoElement, faces: number): { pose: FacePose | null; phone: boolean } => {
-      let pose: FacePose | null = null;
+    const readScene = (video: HTMLVideoElement, faces: number): { pose: FacePose | 'LOST' | null; phone: boolean } => {
+      let pose: FacePose | 'LOST' | null = null;
       try {
         if (landmarker && faces === 1) pose = readPose(landmarker, video);
         if (phoneDetector && samples++ % PHONE_EVERY === 0) {
@@ -169,7 +172,7 @@ export function useCamera(
         // so a dismissed prompt is not shown again every few seconds.
         if (stream && !opening && at - lastOpen >= REOPEN_MS) void open();
         if (stream || openFailed) onSampleRef.current?.({ kind: 'noCamera' }, at);
-        if (stream) setState((s) => (s.status === 'live' ? { ...s, status: 'failed', problem: 'ERROR', faces: null } : s));
+        if (stream) setState((s) => (s.status === 'live' ? { ...s, status: 'failed', problem: 'ERROR', faces: null, distance: null } : s));
         return;
       }
       if (video.srcObject !== stream) {
@@ -182,21 +185,25 @@ export function useCamera(
         return;
       }
       if (!detector) return;
-      let faces: number | null = null;
+      let seen: ReturnType<typeof readFaces> = null;
       try {
-        faces = countFaces(detector, video);
+        seen = readFaces(detector, video);
       } catch {
         detectErrors += 1;
         if (detectErrors < DETECT_FAILURES) return;
         if (detectErrors === DETECT_FAILURES) resetFaceDetector(); // Try again loads a new one
         onSampleRef.current?.({ kind: 'noCamera' }, at);
-        setState((s) => (s.problem === 'DETECTOR' ? s : { ...s, status: 'failed', problem: 'DETECTOR', faces: null }));
+        setState((s) => (s.problem === 'DETECTOR' ? s : { ...s, status: 'failed', problem: 'DETECTOR', faces: null, distance: null }));
         return;
       }
       detectErrors = 0;
-      if (faces === null) return;
+      if (seen === null) return;
+      const { count: faces, height } = seen;
       onSampleRef.current?.({ kind: 'faces', count: faces, ...readScene(video, faces) }, at);
-      setState((s) => (s.faces === faces && s.status === 'live' ? s : { ...s, status: 'live', problem: null, faces }));
+      setState((s) => {
+        const distance = faces === 1 ? faceDistance(height, s.distance) : null;
+        return s.faces === faces && s.distance === distance && s.status === 'live' ? s : { ...s, status: 'live', problem: null, faces, distance };
+      });
     }, SAMPLE_MS);
 
     return () => {
