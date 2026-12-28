@@ -4,7 +4,8 @@
 // event carries the question open at the time (the exam screen attaches it), so
 // the open question is known at each event; the time between two events goes to
 // the question open at the first. Time while the tab is hidden or after the page
-// was closed is not counted until the candidate comes back. Pure, so the API
+// was closed is not counted until the candidate comes back, nor is time while camera
+// proctoring has the exam paused (the exam clock is stopped too). Pure, so the API
 // export and the marking screen compute the same numbers.
 
 export interface QuestionTimeEvent {
@@ -33,9 +34,10 @@ export function questionTimesMs(events: QuestionTimeEvent[], window: { start: nu
 
   let current: string | null = null;
   let present = true;
+  let paused = false;
   let since = window.start;
   const close = (t: number) => {
-    if (current !== null && present && t > since) out.set(current, (out.get(current) ?? 0) + (t - since));
+    if (current !== null && present && !paused && t > since) out.set(current, (out.get(current) ?? 0) + (t - since));
   };
 
   for (const e of sorted) {
@@ -44,10 +46,27 @@ export function questionTimesMs(events: QuestionTimeEvent[], window: { start: nu
     since = t;
     if (AWAY.has(e.type)) present = false;
     else if (BACK.has(e.type)) present = true;
+    if (e.type === 'EXAM_PAUSED') paused = true;
+    else if (e.type === 'EXAM_RESUMED') paused = false;
     if (e.questionId) current = e.questionId;
   }
   close(window.end);
   return out;
+}
+
+/** Milliseconds the exam stood paused by camera proctoring inside the window (a pause never resumed runs to its end). */
+export function pausedMs(events: Pick<QuestionTimeEvent, 'type' | 'at'>[], window: { start: number; end: number }): number {
+  const clamp = (t: number) => Math.min(window.end, Math.max(window.start, t));
+  let since: number | null = null;
+  let total = 0;
+  for (const e of events.filter((x) => x.type === 'EXAM_PAUSED' || x.type === 'EXAM_RESUMED').sort((a, b) => a.at - b.at)) {
+    if (e.type === 'EXAM_PAUSED') since ??= clamp(e.at);
+    else if (since !== null) {
+      total += clamp(e.at) - since;
+      since = null;
+    }
+  }
+  return since === null ? total : total + Math.max(0, window.end - since);
 }
 
 /** Whole seconds, or null for a question never opened. */

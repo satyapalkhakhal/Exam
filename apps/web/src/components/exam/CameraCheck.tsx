@@ -64,7 +64,7 @@ export function CameraCheck({ onReadyChange }: { onReadyChange: (ready: boolean)
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <p className="text-muted-foreground">
-          Your camera stays on during the exam. Sit alone, about a bent arm’s length (elbow to fingertips, 40–50 cm) from the screen, put your phone away, and keep your face and eyes on the screen. Looking away or down for 2 seconds, or again and again, pauses the exam until your HOD resumes it.
+          Your camera stays on during the exam. It takes pictures at the start, every 90 seconds and whenever it sees a problem; these are stored and seen only by the hiring team. No video or sound is recorded. Sit alone, about a bent arm’s length (elbow to fingertips, 40–50 cm) from the screen, put your phone away, and keep your face and eyes on the screen. Looking away or down for 2 seconds, or again and again, pauses the exam until your HOD resumes it.
         </p>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
           <div className="relative aspect-[4/3] w-full max-w-[16rem] overflow-hidden rounded-lg border bg-muted">

@@ -13,7 +13,7 @@ import { createResultsService } from './results.service.js';
 export { createResultsRouter } from './results.routes.js';
 export { createResultsService } from './results.service.js';
 export type { ResultsService } from './results.service.js';
-export { writeCsv } from './exports.js';
+export { exportFileName, writeCsv, writeWorkbook } from './exports.js';
 export type { Cell, SheetSpec } from './exports.js';
 
 export const results = createResultsService({

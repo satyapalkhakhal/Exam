@@ -14,7 +14,7 @@ import type { SavePayload, SaveResult } from '@/lib/autosave';
 import { toChoiceBody } from '@/lib/examMcq';
 import type { QueuedEvent } from '@/lib/eventQueue';
 import { tabPresenceFor } from '@/lib/tabPresence';
-import type { CandidateExamDetailDto, CandidateExamListDto, ExamSummaryDto, ProctorPauseReason } from '@exam/shared';
+import type { CandidateExamDetailDto, CandidateExamListDto, ExamSummaryDto, ProctorPauseReason, ProctorSnapshotKind } from '@exam/shared';
 import type { ExamState } from '@/types/exam';
 import type { LocationPayload } from './location';
 
@@ -160,6 +160,16 @@ export function beaconEvents(applicationId: string, sessionId: string, events: Q
 /** Camera proctoring: the face or camera was missing for the grace period. Returns the paused state. */
 export const pauseExam = (applicationId: string, sessionId: string, reason: ProctorPauseReason) =>
   apiFetch<ExamState>('candidate', `${base(applicationId)}/pause`, { method: 'POST', json: { sessionId, reason } });
+
+/** Camera proctoring: one picture for the review (start, every 90 s, violation). */
+export function postSnapshot(applicationId: string, sessionId: string, shot: { kind: ProctorSnapshotKind; reason?: ProctorPauseReason }, image: Blob): Promise<unknown> {
+  const body = new FormData();
+  body.set('sessionId', sessionId);
+  body.set('kind', shot.kind);
+  if (shot.reason) body.set('reason', shot.reason);
+  body.set('file', image, 'snapshot.jpg');
+  return apiFetch('candidate', `${base(applicationId)}/proctor/snapshot`, { method: 'POST', body });
+}
 
 export const submitExam = (applicationId: string, sessionId: string) =>
   apiFetch<unknown>('candidate', `${base(applicationId)}/submit`, { method: 'POST', json: { sessionId } });

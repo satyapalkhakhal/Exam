@@ -840,6 +840,7 @@ export function createExamService(deps: ExamServiceDeps) {
     saveAnswer,
     saveChoice,
     recordEvents,
+    activeAttemptFor,
     submit,
     pause,
     resumePaused,

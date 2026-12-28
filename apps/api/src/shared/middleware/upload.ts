@@ -7,7 +7,7 @@
 import path from 'node:path';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import multer from 'multer';
-import { EMAIL_ATTACHMENT_MAX_BYTES, EMAIL_ATTACHMENT_TYPES } from '@exam/shared';
+import { EMAIL_ATTACHMENT_MAX_BYTES, EMAIL_ATTACHMENT_TYPES, PROCTOR_SNAPSHOT_MAX_BYTES } from '@exam/shared';
 import { AppError, badRequest } from '../errors.js';
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -94,3 +94,24 @@ export function uploadEmailAttachment(field = 'file'): RequestHandler {
     });
   };
 }
+
+// ---- camera snapshots (docs/camera-proctoring.md) ---------------------------------
+// About 40 KB each, so memory is fine. The leading bytes decide, not the MIME type.
+
+const snapshotUploader = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: PROCTOR_SNAPSHOT_MAX_BYTES, files: 1, fields: 5, fieldSize: 1024 },
+}).single('file');
+
+const isJpeg = (b: Buffer) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+
+export const uploadSnapshot: RequestHandler = (req, res, next) => {
+  snapshotUploader(req, res, (err: unknown) => {
+    if (err instanceof multer.MulterError) {
+      return next(err.code === 'LIMIT_FILE_SIZE' ? new AppError(413, 'PAYLOAD_TOO_LARGE', 'The picture is too large') : badRequest('Invalid upload'));
+    }
+    if (err) return next(err);
+    if (!req.file || !isJpeg(req.file.buffer)) return next(new AppError(400, 'INVALID_FILE_TYPE', 'Send one JPEG picture.'));
+    next();
+  });
+};

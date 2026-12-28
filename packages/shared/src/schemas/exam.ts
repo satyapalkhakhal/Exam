@@ -143,6 +143,37 @@ export type ExamPauseInput = z.infer<typeof ExamPauseSchema>;
 export const ProctorDecisionSchema = z.object({ note: z.string().trim().max(500).optional() }).strict();
 export type ProctorDecisionInput = z.infer<typeof ProctorDecisionSchema>;
 
+// ---- camera snapshots ----
+export const PROCTOR_SNAPSHOT_KINDS = ['START', 'PERIODIC', 'VIOLATION'] as const;
+export type ProctorSnapshotKind = (typeof PROCTOR_SNAPSHOT_KINDS)[number];
+/** One picture every this many seconds while all is well. */
+export const PROCTOR_SNAPSHOT_EVERY_SECONDS = 90;
+/** A 640x480 JPEG is about 40 KB; anything far above that is not one of ours. */
+export const PROCTOR_SNAPSHOT_MAX_BYTES = 300 * 1024;
+
+/** The text fields sent with the picture (multipart, file field "file"). */
+export const ProctorSnapshotSchema = z
+  .object({ sessionId, kind: z.enum(PROCTOR_SNAPSHOT_KINDS), reason: z.enum(PROCTOR_PAUSE_REASONS).optional() })
+  .strict()
+  .refine((v) => (v.kind === 'VIOLATION') === (v.reason !== undefined), { message: 'A reason is needed for a violation, and only then', path: ['reason'] });
+export type ProctorSnapshotInput = z.infer<typeof ProctorSnapshotSchema>;
+
+export interface ProctorSnapshotDto {
+  id: string;
+  attemptId: string;
+  kind: ProctorSnapshotKind;
+  reason: ProctorPauseReason | null;
+  takenAt: string;
+}
+
+/** The snapshots of one attempt, oldest first. A reset attempt keeps its own. */
+export interface AttemptSnapshotsDto {
+  attemptId: string;
+  status: string;
+  startedAt: string;
+  snapshots: ProctorSnapshotDto[];
+}
+
 /** One paused exam on the HOD's "Paused exams" list. */
 export interface PausedExamDto {
   attemptId: string;
@@ -156,6 +187,8 @@ export interface PausedExamDto {
   pausedAt: string;
   remainingMs: number;
   pauseCount: number;
+  /** The newest violation picture, to judge the pause by; null when there is none. */
+  snapshotId: string | null;
 }
 
 export interface ExamAnswerState {

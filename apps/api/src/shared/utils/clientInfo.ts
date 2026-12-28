@@ -19,6 +19,12 @@ export interface ClientInfo {
 
 const MAX_UA_LENGTH = 512;
 
+/** "Chrome on Windows", for a stored User-Agent. */
+export function describeUserAgent(userAgent: string | null): string {
+  const { browser, os } = new UAParser((userAgent ?? '').slice(0, MAX_UA_LENGTH)).getResult();
+  return browser.name || os.name ? `${browser.name ?? 'Unknown browser'} on ${os.name ?? 'unknown system'}` : 'Unknown device';
+}
+
 export function clientInfo(req: Request): ClientInfo {
   const raw: unknown = req.headers['user-agent'];
   const userAgent = typeof raw === 'string' ? raw.slice(0, MAX_UA_LENGTH) : '';

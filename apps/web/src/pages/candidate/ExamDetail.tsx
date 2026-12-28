@@ -35,7 +35,7 @@ const ANOTHER_EXAM_MESSAGE = 'You already have another exam in progress. Finish 
 
 const RULES = [
   'Pasting, copying and dropping text into the answer box is blocked, and every attempt is recorded.',
-  'Your activity during the exam (tab switches, going offline) is recorded.',
+  'Stay on the exam page. Switching tab or window shows a warning and is recorded, and so is going offline.',
   'The timer keeps running if you close the tab or lose connection.',
   'Your exam is submitted automatically when time is up.',
 ];
@@ -252,7 +252,7 @@ export default function CandidateExamDetail() {
               {RULES.map((r) => (
                 <li key={r}>{r}</li>
               ))}
-              {exam?.cameraRequired && <li>Your camera must stay on. Keep your face and eyes on the screen, sit alone and keep phones out of view. If you look away for 2 seconds, or a phone or another person is seen, the exam pauses, and your HOD and HR are told. Only they can resume it.</li>}
+              {exam?.cameraRequired && <li>Your camera must stay on. Keep your face and eyes on the screen, sit alone and keep phones out of view. If you look away for 2 seconds, or a phone or another person is seen, the exam pauses, and your HOD and HR are told. Only they can resume it. Pictures from your camera are saved during the exam for the hiring team to review.</li>}
               {exam && negativeMarkingText(exam.mcqNegativeMarks) && (
                 <li className="font-medium text-foreground">{negativeMarkingText(exam.mcqNegativeMarks)}</li>
               )}

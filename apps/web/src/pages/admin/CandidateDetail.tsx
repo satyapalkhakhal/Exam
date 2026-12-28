@@ -24,6 +24,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { SendEmailDialog } from '@/components/admin/SendEmailDialog';
 import { AddToDriveDialog } from '@/components/admin/AddToDriveDialog';
+import { CameraSnapshots } from '@/components/admin/CameraSnapshots';
 import { PausedExamBanner } from '@/components/admin/PausedExamDecision';
 import { ResultBadge } from '@/components/admin/ResultBadge';
 import { EmailDispatchTable } from '@/components/admin/EmailDispatchTable';
@@ -295,10 +296,13 @@ export default function CandidateDetail() {
   const isHod = useAdminAuth((s) => s.admin?.role) === AdminRole.HOD;
   const canEmail = useHasFeature('CANDIDATE_EMAILS');
   const canAdd = useHasFeature('CANDIDATE_IMPORT');
+  const canReport = useHasFeature('ANALYTICS');
+  const canProctor = useHasFeature('PROCTORING');
 
   if (isPending) return <p className="text-sm text-muted-foreground" role="status">Loading…</p>;
   if (error || !data) return <p className="text-sm text-destructive" role="alert">{error?.message ?? 'Candidate not found'}</p>;
   const { candidate: c, loginLogs, activity, flags, history, attempt } = data;
+  const showSnapshots = canProctor && data.roundType !== 'PROJECT' && data.roundType !== 'INTERVIEW';
   const otherApplications = data.otherApplications ?? [];
   const integrity = flags?.integrity;
   const locationFlags = flags?.location ?? [];
@@ -329,6 +333,7 @@ export default function CandidateDetail() {
           </label>
           {canEmail && <Button variant="outline" size="sm" onClick={() => setEmailOpen(true)}>Send email</Button>}
           {canAdd && <Button variant="outline" size="sm" onClick={() => setAddToDriveOpen(true)}>Add to another drive</Button>}
+          {canReport && attempt && <Button asChild variant="outline" size="sm"><Link to={`/admin/analytics/candidates/${c.id}`}>Exam report</Link></Button>}
           {data.roundType !== 'PROJECT' && <Button variant="destructive" size="sm" onClick={() => setResetStep('reason')}>Reset attempt</Button>}
         </div>
       </div>
@@ -360,6 +365,7 @@ export default function CandidateDetail() {
           <TabsTrigger value="location">Login &amp; location</TabsTrigger>
           <TabsTrigger value="activity">Activity</TabsTrigger>
           <TabsTrigger value="flags">Flags ({flagTotal})</TabsTrigger>
+          {showSnapshots && <TabsTrigger value="snapshots">Snapshots</TabsTrigger>}
           <TabsTrigger value="history">History</TabsTrigger>
           {canEmail && <TabsTrigger value="emails">Emails</TabsTrigger>}
         </TabsList>
@@ -434,6 +440,8 @@ export default function CandidateDetail() {
             </Table>
           </div>
         </TabsContent>
+
+        {showSnapshots && <TabsContent value="snapshots"><CameraSnapshots candidateId={c.id} /></TabsContent>}
 
         <TabsContent value="history">
           <div className="overflow-x-auto rounded-lg border border-border bg-card">

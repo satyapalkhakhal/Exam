@@ -9,6 +9,8 @@ import { getEmailConfig, isChannelReady, sendEmail } from '../messaging/index.js
 import { createPauseAlert } from './pauseAlert.js';
 import { proctoringRepository } from './proctoring.repository.js';
 
+export { createCandidateSnapshotRouter } from './snapshots.routes.js';
+export { createSnapshotsService, type SnapshotsService } from './snapshots.service.js';
 export { createProctoringRouter } from './proctoring.routes.js';
 export { buildPauseAlertEmail, createPauseAlert } from './pauseAlert.js';
 export { proctoringRepository } from './proctoring.repository.js';

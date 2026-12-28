@@ -14,7 +14,7 @@ export interface ObjectStore {
   delete(key: string): Promise<void>;
 }
 
-export type ObjectKind = 'resumes' | 'projects';
+export type ObjectKind = 'resumes' | 'projects' | 'proctoring';
 
 export function newObjectKey(kind: ObjectKind, ownerId: string, ext: string): string {
   return `${kind}/${ownerId}/${crypto.randomUUID()}.${ext}`;

@@ -38,6 +38,9 @@ const DocumentViewer = lazy(() => import('@/pages/admin/DocumentViewer'));
 const Submissions = lazy(() => import('@/pages/admin/Submissions'));
 const PausedExams = lazy(() => import('@/pages/admin/PausedExams'));
 const Marking = lazy(() => import('@/pages/admin/Marking'));
+const Analytics = lazy(() => import('@/pages/admin/Analytics'));
+const CandidateReport = lazy(() => import('@/pages/admin/CandidateReport'));
+const SecurityReports = lazy(() => import('@/pages/admin/SecurityReports'));
 const Leaderboard = lazy(() => import('@/pages/admin/Leaderboard'));
 const Feedback = lazy(() => import('@/pages/admin/Feedback'));
 const EmailTemplates = lazy(() => import('@/pages/admin/EmailTemplates'));
@@ -88,6 +91,13 @@ export function App() {
             </Route>
             <Route element={<AdminRoute features={['LEADERBOARD']} />}>
               <Route path="/admin/leaderboard" element={<Leaderboard />} />
+            </Route>
+            <Route element={<AdminRoute features={['ANALYTICS']} />}>
+              <Route path="/admin/analytics" element={<Analytics />} />
+              <Route path="/admin/analytics/candidates/:id" element={<CandidateReport />} />
+            </Route>
+            <Route element={<AdminRoute features={['SECURITY_REPORTS']} />}>
+              <Route path="/admin/security" element={<SecurityReports />} />
             </Route>
             <Route element={<AdminRoute features={['FEEDBACK']} />}>
               <Route path="/admin/feedback" element={<Feedback />} />
