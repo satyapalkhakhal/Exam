@@ -4,7 +4,7 @@
 import { collegeCodeOf } from '@exam/shared';
 import { prisma } from '../../infrastructure/db/prisma.js';
 import type { Prisma } from '../../generated/prisma/client.js';
-import { ATS_PASSED } from '../ats/index.js';
+import { atsVisible } from '../ats/index.js';
 import { num } from '../evaluation/index.js';
 import type { AnalyticsAttempt, DriveAttendance } from './analytics.compute.js';
 
@@ -61,9 +61,10 @@ export type ReportCandidate = Awaited<ReturnType<typeof reportChunk>>[number];
 export const analyticsRepository = {
   async attendance(driveIds: string[]): Promise<DriveAttendance[]> {
     const driveId = { in: driveIds };
+    const visible = await atsVisible();
     const [drives, expected, appeared] = await Promise.all([
       prisma.drive.findMany({ where: { id: driveId }, select: { id: true, isOpen: true, windowEnd: true } }),
-      countByDrive({ driveId, OR: [LIVE_ATTEMPT, { eligible: true, ...ATS_PASSED }] }),
+      countByDrive({ driveId, OR: [LIVE_ATTEMPT, { eligible: true, ...visible }] }),
       countByDrive({ driveId, ...LIVE_ATTEMPT }),
     ]);
     return drives.map((d) => ({ isOpen: d.isOpen, windowEnd: d.windowEnd, candidates: expected.get(d.id) ?? 0, appeared: appeared.get(d.id) ?? 0 }));
@@ -116,7 +117,7 @@ export const analyticsRepository = {
   /** Every candidate of the drives who could sit the exam or did, with just enough to rank and order them. */
   async reportIndex(driveIds: string[]): Promise<ReportIndexRow[]> {
     const rows = await prisma.candidate.findMany({
-      where: { driveId: { in: driveIds }, OR: [LIVE_ATTEMPT, { eligible: true, ...ATS_PASSED }] },
+      where: { driveId: { in: driveIds }, OR: [LIVE_ATTEMPT, { eligible: true, ...(await atsVisible()) }] },
       orderBy: { candidateCode: 'asc' },
       select: {
         id: true, candidateCode: true, fullName: true, driveId: true,

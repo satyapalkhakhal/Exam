@@ -42,7 +42,7 @@ As of 2026-12-28. Replaces the status columns of `BRD2_Remaining_Tasks.xlsx` (15
 
 ## Rules used in analytics
 
-- **Absent**: could take the exam, never started, and the drive is over (its window ended, or it was closed after someone sat it). Otherwise "not yet appeared". Candidates who are not eligible or have not passed resume screening are left out.
+- **Absent**: could take the exam, never started, and the drive is over (its window ended, or it was closed after someone sat it). Otherwise "not yet appeared". Candidates who are not eligible or have not passed resume screening are left out (while ATS is switched off, resume screening is ignored).
 - **MCQ accuracy**: correct answers out of those who answered.
 - **Scores and ranking**: submitted evaluations only. Ranked by exam marks with no tie-break (Q15): equal marks share a rank and a tie at the cut stays in. N defaults to 50 and can be set up to 500 (Q14).
 - **Rank on the candidate report** is always across the whole round, even when one college is picked.

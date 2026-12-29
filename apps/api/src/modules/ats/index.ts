@@ -10,6 +10,7 @@ import { createAtsService } from './ats.service.js';
 
 export { createAtsCandidateRouter, createAtsSettingRouter, createJdFileRouter } from './ats.routes.js';
 export type { AtsService } from './ats.service.js';
+export { atsVisible } from './ats.screening.js';
 export type { AtsScreening } from './ats.screening.js';
 
 export const ats = createAtsService({ store: requireStore, repo: atsRepository, audit: (entry) => audit.record(entry), now: () => new Date() });
