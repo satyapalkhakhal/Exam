@@ -5,6 +5,8 @@
 // words (case-insensitive, whole words, no synonyms or stemming), and each match carries
 // the resume line it was found on, quoted exactly.
 
+import { z } from 'zod';
+
 export const ATS_STATUSES = ['OK', 'NO_RESUME', 'NO_JD', 'UNSUPPORTED_FORMAT', 'NO_TEXT'] as const;
 export type AtsStatus = (typeof ATS_STATUSES)[number];
 
@@ -64,8 +66,22 @@ export interface AtsReportDto {
 /** The stored screening result of one application (new applications only). OVERRIDE = HR let them through. */
 export type AtsGateVerdict = 'SHORTLIST' | 'REJECT' | 'OVERRIDE';
 
+/** Super Admin's on/off setting for the ATS gate. */
+export const AtsSettingSchema = z.object({ enabled: z.boolean() }).strict();
+export type AtsSettingInput = z.infer<typeof AtsSettingSchema>;
+export interface AtsSettingDto {
+  /** false: nobody needs a resume or an ATS pass to see their exam. */
+  enabled: boolean;
+  /** null = never changed (on by default). */
+  updatedAt: string | null;
+}
+
 /** Admin view of an application's ATS gate. */
 export interface AtsGateDto {
+  /** Whether ATS screening is switched on at all. */
+  enabled: boolean;
+  /** Whether the candidate can see the exam now, as far as ATS is concerned. */
+  open: boolean;
   /** false = added before screening existed (or a Round 2 entry): never gated. */
   required: boolean;
   /** null = not screened yet (no readable resume). */

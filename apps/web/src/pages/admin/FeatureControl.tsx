@@ -37,7 +37,7 @@ import {
 import { CONTROLLED_ROLES, type ControlledRole, type FeatureKey } from '@exam/shared';
 import { Switch } from '@/components/ui/switch';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { useFeatureControl, useSetFeature } from '@/api/admin/featureControl';
+import { useAtsSetting, useFeatureControl, useSetAts, useSetFeature } from '@/api/admin/featureControl';
 import { formatIst } from '@/lib/istTime';
 
 const ICONS: Record<FeatureKey, LucideIcon> = {
@@ -69,6 +69,50 @@ const ICONS: Record<FeatureKey, LucideIcon> = {
 
 const ROLE_LABEL: Record<ControlledRole, string> = { HOD: 'HOD', EVALUATOR: 'Evaluator' };
 
+/** ATS screening for the whole portal. Asks first either way: it changes who can see their exam. */
+function AtsSetting() {
+  const q = useAtsSetting();
+  const set = useSetAts();
+  const [asking, setAsking] = useState(false);
+  if (q.isError) return <p className="text-sm text-destructive" role="alert">{q.error.message}</p>;
+  if (!q.data) return null;
+  const on = q.data.enabled;
+  return (
+    <section aria-label="ATS resume screening" className="rounded-xl border border-border bg-card px-5 py-4">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 className="text-sm font-medium">ATS resume screening</h2>
+          <p className="text-xs text-muted-foreground">
+            {on
+              ? 'On: new candidates see their exam only after their resume passes the job profile\'s cut-off.'
+              : 'Off: candidates see their exam without a resume check.'}
+            {q.data.updatedAt && <> Last changed {formatIst(q.data.updatedAt)}.</>}
+          </p>
+        </div>
+        <Switch checked={on} disabled={set.isPending} aria-label="ATS resume screening" className="data-[state=checked]:bg-green-600" onCheckedChange={() => setAsking(true)} />
+      </div>
+      {set.isError && <p className="mt-2 text-sm text-destructive" role="alert">{set.error.message}</p>}
+      <ConfirmDialog
+        open={asking}
+        title={on ? 'Turn off ATS screening?' : 'Turn on ATS screening?'}
+        description={
+          on
+            ? 'Every eligible candidate will see their exam without a resume check, including those ATS rejected.'
+            : 'New candidates who have not started will need a resume that passes the cut-off, and earlier ATS rejections apply again. Anyone who has already started keeps their exam.'
+        }
+        confirmLabel={on ? 'Turn off' : 'Turn on'}
+        isPending={set.isPending}
+        onConfirm={() => {
+          set.mutate(!on);
+          setAsking(false);
+        }}
+        onOpenChange={(o) => !o && setAsking(false)}
+        variant="default"
+      />
+    </section>
+  );
+}
+
 export default function FeatureControl() {
   const q = useFeatureControl();
   const set = useSetFeature();
@@ -86,6 +130,8 @@ export default function FeatureControl() {
           {q.data?.updatedAt && <> Last changed {formatIst(q.data.updatedAt)}.</>}
         </p>
       </div>
+
+      <AtsSetting />
 
       {q.isPending && <p className="text-sm text-muted-foreground" role="status">Loading…</p>}
       {q.isError && <p className="text-sm text-destructive" role="alert">{q.error.message}</p>}

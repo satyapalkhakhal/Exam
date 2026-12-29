@@ -76,6 +76,7 @@ before(async () => {
   await prisma.$executeRawUnsafe(
     'TRUNCATE TABLE admin_audit_logs, candidate_login_logs, activity_logs, candidate_status_history, exam_attempts, project_submissions, candidate_accounts, candidates, drives, colleges, exam_rounds, job_roles, admin_users RESTART IDENTITY CASCADE',
   );
+  await prisma.systemConfig.deleteMany({ where: { key: 'ats.screening' } });
   await getRedis().flushdb();
   await prisma.adminUser.create({ data: { email: SA.email, name: 'G Super', role: 'SUPER_ADMIN', passwordHash: await bcrypt.hash(SA.password, 4) } });
   const r = await createRoleWithDrive('Performance Marketing Intern', { college: 'IITG', batch: 'Dec 2026', isOpen: true, windowStart: new Date(Date.now() - 3600e3), windowEnd: new Date(Date.now() + 86400e3) });
@@ -155,4 +156,48 @@ test('candidates added before screening existed are not gated', async () => {
   const list = await exams(cand);
   assert.deepEqual(list.exams.map((e) => e.applicationId), [old.id]);
   assert.deepEqual(list.screening, { resumeRequired: false, resumeUnreadable: false, rejected: [] });
+});
+
+test('switched off: no resume needed and rejections lift; switched on again: only those who started keep their exam', async () => {
+  const setAts = async (enabled: boolean) => {
+    const res = await sa.put('/api/admin/ats-setting').send({ enabled });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.data.enabled, enabled);
+  };
+  const waiting = await addNew('No Resume', 'none@atsgate.test', '9100000005');
+  const rejected = await addNew('Weak Resume', 'weak@atsgate.test', '9100000006');
+  const a = await candidateSignIn('none@atsgate.test');
+  const b = await candidateSignIn('weak@atsgate.test');
+  assert.equal((await b.put('/api/candidate/resume').attach('file', WEAK, 'weak.docx')).status, 200);
+  assert.equal((await exams(b)).screening.rejected.length, 1);
+  assert.equal((await sa.get('/api/admin/ats-setting')).body.data.enabled, true, 'on by default');
+
+  await setAts(false);
+  for (const [agent, id] of [[a, waiting], [b, rejected]] as const) {
+    const list = await exams(agent);
+    assert.deepEqual(list.exams.map((e) => e.applicationId), [id]);
+    assert.deepEqual(list.screening, { resumeRequired: false, resumeUnreadable: false, rejected: [] });
+    assert.equal((await agent.get(`/api/candidate/exams/${id}`)).status, 200);
+  }
+  const off = (await sa.get(`/api/admin/candidates/${rejected}/ats-gate`)).body.data;
+  assert.deepEqual([off.enabled, off.open, off.verdict], [false, true, 'REJECT']);
+  assert.equal(await prisma.adminAuditLog.count({ where: { action: 'ATS_SETTING_CHANGED' } }), 1);
+
+  // The rejected one starts, then ATS comes back on mid-exam.
+  await prisma.examAttempt.create({ data: { candidateId: rejected, startedAt: new Date(), endsAt: new Date(Date.now() + 3600e3), activeSessionId: crypto.randomUUID(), startIp: '127.0.0.1', userAgent: 'test', maxMarks: 10 } });
+  await setAts(true);
+  assert.deepEqual((await exams(b)).exams.map((e) => e.applicationId), [rejected], 'a running exam is not taken away');
+  assert.deepEqual((await exams(b)).screening.rejected, []);
+  assert.equal((await b.get(`/api/candidate/exams/${rejected}`)).status, 200);
+  const back = await exams(a);
+  assert.deepEqual(back.exams, []);
+  assert.equal(back.screening.resumeRequired, true);
+});
+
+test('only a Super Admin can read or change the ATS setting', async () => {
+  await prisma.adminUser.create({ data: { email: 'eval@atsgate.test', name: 'G Eval', role: 'EVALUATOR', passwordHash: await bcrypt.hash('eval-pass-123', 4) } });
+  const ev = await adminSignIn({ email: 'eval@atsgate.test', password: 'eval-pass-123' });
+  assert.equal((await ev.get('/api/admin/ats-setting')).status, 403);
+  assert.equal((await ev.put('/api/admin/ats-setting').send({ enabled: false })).status, 403);
+  assert.equal((await sa.put('/api/admin/ats-setting').send({ enabled: 'no' })).status, 400);
 });
