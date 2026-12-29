@@ -64,3 +64,12 @@ test('questionRoundOptions leaves out face-to-face interview rounds', async () =
   const roles = [{ id: 'r', name: 'Quant', type: 'PLACEMENT', rounds: [round('a', 1, 'TEST'), round('b', 3, 'INTERVIEW')] }] as never;
   assert.deepEqual(questionRoundOptions(roles).map((o) => o.id), ['a']);
 });
+
+test('questionProfiles totals each job profile, leaving out interview rounds', async () => {
+  const { questionProfiles } = await import('../src/lib/drivePicker.js');
+  const roles = [
+    role({ id: 'j1', rounds: [{ ...round('r1', 1), counts: { questions: 12 } }, { ...round('r2', 2), counts: { questions: 3 } }, { ...round('r3', 3), type: 'INTERVIEW' as const }] }),
+    role({ id: 'j2' }),
+  ];
+  assert.deepEqual(questionProfiles(roles).map((p) => [p.role.id, p.rounds, p.questions]), [['j1', 2, 15], ['j2', 0, 0]]);
+});
