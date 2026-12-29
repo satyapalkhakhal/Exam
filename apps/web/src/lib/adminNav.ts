@@ -28,6 +28,8 @@ export const NAV_ENTRIES: NavEntry[] = [
   { label: 'Submissions', to: '/admin/submissions', features: ['SUBMISSIONS'] },
   { label: 'Paused exams', to: '/admin/paused-exams', features: ['PROCTORING'] },
   { label: 'Leaderboard', to: '/admin/leaderboard', features: ['LEADERBOARD'] },
+  { label: 'Analytics', to: '/admin/analytics', features: ['ANALYTICS'] },
+  { label: 'Security reports', to: '/admin/security', features: ['SECURITY_REPORTS'] },
   { label: 'Candidate feedback', to: '/admin/feedback', features: ['FEEDBACK'] },
   { label: 'Email templates', to: '/admin/email-templates', features: ['EMAIL_TEMPLATES'] },
   { label: 'Admin Users', to: '/admin/users', features: ['ADMIN_USERS'] },

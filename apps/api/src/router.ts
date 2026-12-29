@@ -17,6 +17,8 @@ import { candidateAuthService, createCandidateAuthRouter } from './modules/candi
 import { createExamRouter, examAuth, examService, ownsApplication } from './modules/exam/index.js';
 import { createEvaluationRouter, evaluation } from './modules/evaluation/index.js';
 import { createResultsRouter, results } from './modules/results/index.js';
+import { analytics, candidateReports, createAnalyticsRouter } from './modules/analytics/index.js';
+import { createSecurityRouter, security } from './modules/security/index.js';
 import { createFeedbackRouter, feedback } from './modules/feedback/index.js';
 import { aiEvaluation, createAiEvaluationRouter } from './modules/aiEvaluation/index.js';
 import { audit, createAuditRouter } from './modules/audit/index.js';
@@ -26,10 +28,11 @@ import { createIntegrationsRouter, createIntegrationsService, integrationsReposi
 import { createEmailTemplatesRouter, createEmailsRouter, emails } from './modules/emails/index.js';
 import { sendEmail, sendSms } from './modules/messaging/index.js';
 import { systemConfig } from './modules/systemConfig/index.js';
+import { requireStore } from './infrastructure/storage/index.js';
 import { authenticateAdmin } from './shared/middleware/authenticateAdmin.js';
 import { authorize } from './shared/middleware/authorize.js';
 import { createFeatureControlRouter, requireFeature } from './modules/featureControl/featureControl.js';
-import { createProctoringRouter, proctoringRepository } from './modules/proctoring/index.js';
+import { createCandidateSnapshotRouter, createProctoringRouter, createSnapshotsService, proctoringRepository } from './modules/proctoring/index.js';
 
 const integrationsService = createIntegrationsService({
   config: systemConfig,
@@ -38,6 +41,13 @@ const integrationsService = createIntegrationsService({
   sendEmail,
   testAi: aiEvaluation.testConnection,
   countCandidatesWithoutMobile: integrationsRepository.countCandidatesWithoutMobile,
+});
+
+const snapshots = createSnapshotsService({
+  openAttempt: examService.activeAttemptFor,
+  store: requireStore,
+  repo: proctoringRepository,
+  audit: (entry) => audit.record(entry),
 });
 
 const superAdminOnly = [authenticateAdmin, authorize('SUPER_ADMIN')];
@@ -78,13 +88,16 @@ router.use(
     pausedAttempt: proctoringRepository.pausedAttempt,
     resume: examService.resumePaused,
     end: examService.endPaused,
-  }),
+  }, snapshots),
 );
 // Last /admin mount: dashboard, leaderboard, decisions, exports (per-route roles).
 router.use('/admin', authenticateAdmin, createDrivesRouter(drives));
+router.use('/admin', authenticateAdmin, createAnalyticsRouter(analytics, candidateReports));
+router.use('/admin', authenticateAdmin, createSecurityRouter(security));
 router.use('/admin', authenticateAdmin, createResultsRouter(results));
 router.use('/candidate', createCandidateAuthRouter(candidateAuthService));
 router.use('/candidate/resume', createCandidateResumeRouter(resumes, candidateAuthService.isActive, candidateAuthService.readiness));
 // Before the exam router so its JSON-only body handling never sees the multipart upload.
 router.use('/candidate/exams/:applicationId/project', createCandidateProjectRouter(projects, candidateAuthService.isActive, ownsApplication, candidateAuthService.readiness));
+router.use('/candidate/exams/:applicationId/proctor/snapshot', createCandidateSnapshotRouter(snapshots, candidateAuthService.isActive, ownsApplication, candidateAuthService.readiness));
 router.use('/candidate/exams', createExamRouter(examService, examAuth, ownsApplication));

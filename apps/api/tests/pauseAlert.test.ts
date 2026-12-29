@@ -15,6 +15,7 @@ const paused = {
   pausedAt: '2026-12-20T08:00:05.000Z',
   remainingMs: 754_000,
   pauseCount: 2,
+  snapshotId: null,
 };
 
 test('the alert names the candidate, the reason, the IST time, the time left and links to the candidate', () => {

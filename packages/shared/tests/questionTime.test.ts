@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { eventTimeMs, questionTimesMs, toSeconds } from '../src/questionTime.js';
+import { eventTimeMs, pausedMs, questionTimesMs, toSeconds } from '../src/questionTime.js';
 
 const S = 1000;
 const ev = (type: string, questionId: string | null, sec: number) => ({ type, questionId, at: sec * S });
@@ -40,4 +40,18 @@ test('toSeconds and eventTimeMs', () => {
   assert.equal(eventTimeMs(created, { clientAt: '2026-12-01T10:00:00Z' }), Date.parse('2026-12-01T10:00:00Z'));
   assert.equal(eventTimeMs(created, { clientAt: 'junk' }), created.getTime());
   assert.equal(eventTimeMs(created, null), created.getTime());
+});
+
+test('questionTimesMs: a camera pause is not counted, even if the candidate returns to the tab during it', () => {
+  const m = questionTimesMs(
+    [ev('QUESTION_VIEWED', 'a', 0), ev('EXAM_PAUSED', null, 10), ev('TAB_HIDDEN', 'a', 15), ev('TAB_VISIBLE', 'a', 20), ev('EXAM_RESUMED', null, 40)],
+    { start: 0, end: 60 * S },
+  );
+  assert.equal(m.get('a'), 30 * S);
+});
+
+test('pausedMs: pauses add up; one never resumed runs to the end; none is 0', () => {
+  const w = { start: 0, end: 100 * S };
+  assert.equal(pausedMs([ev('EXAM_PAUSED', null, 10), ev('EXAM_RESUMED', null, 30), ev('EXAM_PAUSED', null, 90)], w), 30 * S);
+  assert.equal(pausedMs([ev('QUESTION_VIEWED', 'a', 0)], w), 0);
 });

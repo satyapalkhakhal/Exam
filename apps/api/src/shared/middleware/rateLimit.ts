@@ -225,6 +225,14 @@ export const projectUploadLimiter = lazyLimiter({
   key: (req) => req.applicationId ?? req.candidate?.id ?? ipOf(req),
 });
 
+/** Camera snapshots: 200 per 10 min per candidate (the page sends at most one every few seconds). */
+export const proctorSnapshotLimiter = lazyLimiter({
+  name: 'proctorSnap',
+  windowMs: 10 * 60_000,
+  limit: 200,
+  key: (req) => req.candidate?.id ?? ipOf(req),
+});
+
 /** Exam saves, beacons and event batches: EXAM_WRITE_LIMIT per 10 min per candidate (autosave runs every few seconds). */
 export const candidateExamWriteLimiter = lazyLimiter({
   name: 'candExamWrite',

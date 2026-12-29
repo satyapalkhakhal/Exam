@@ -12,6 +12,8 @@
 import {
   DEFAULT_COMPOSITE_WEIGHTS,
   compositeScore,
+  eventTimeMs,
+  pausedMs,
   type CompositeWeights,
   toSeconds,
   type LeaderboardSort,
@@ -83,7 +85,8 @@ const FLAG_COLUMNS = [
   { header: 'Excessive tab switching', key: 'excessiveTabSwitching' },
 ] as const;
 
-const minutes = (a: Date, b: Date | null): number | null => (b ? Math.round((b.getTime() - a.getTime()) / 6_000) / 10 : null);
+/** Minutes from a to b without the camera pauses between them (the exam clock is stopped then). */
+const minutes = (a: Date, b: Date | null, paused = 0): number | null => (b ? Math.round((b.getTime() - a.getTime() - paused) / 6_000) / 10 : null);
 
 interface RowScores {
   aiMarksByOrder: Map<number, number>;
@@ -357,6 +360,7 @@ export function createResultsService(deps: ResultsDeps) {
     rows: ScoredAttempt[],
     flags: Map<string, CandidateFlags>,
     times: Map<string, Map<string, number>> = new Map(),
+    paused: Map<string, number> = new Map(),
   ): SheetSpec {
     const weights: CompositeWeights = drive?.weights ?? DEFAULT_COMPOSITE_WEIGHTS;
     // Per-question columns for written questions only (by the order the candidate saw them).
@@ -442,7 +446,7 @@ export function createResultsService(deps: ResultsDeps) {
           r.evaluation?.status ?? 'PENDING',
           r.submittedAt,
           r.submitType,
-          minutes(r.startedAt, r.submittedAt),
+          minutes(r.startedAt, r.submittedAt, paused.get(r.id)),
           ...orders.map((o) => (evaluated ? num(byOrder.get(o)?.evaluation?.marks ?? null) : null)),
           evaluated ? num(r.totalMarks) : null,
           evaluated ? num(r.maxMarks) : null,
@@ -477,7 +481,13 @@ export function createResultsService(deps: ResultsDeps) {
     const flags = await deps.getFlagsBatch(attempts.map((a) => a.candidate.id));
     const events = await repo.questionTimeEvents(attempts.map((a) => a.id));
     const times = new Map(attempts.map((a) => [a.id, attemptQuestionTimes(a, events.get(a.id) ?? [])]));
-    const sheets = drives.map((d) => resultsSheet(d, attempts.filter((a) => a.candidate.driveId === d.id), flags, times));
+    const paused = new Map(
+      attempts.map((a) => {
+        const marks = (events.get(a.id) ?? []).map((e) => ({ type: e.eventType, at: eventTimeMs(e.createdAt, e.metadata) }));
+        return [a.id, a.submittedAt ? pausedMs(marks, { start: a.startedAt.getTime(), end: a.submittedAt.getTime() }) : 0];
+      }),
+    );
+    const sheets = drives.map((d) => resultsSheet(d, attempts.filter((a) => a.candidate.driveId === d.id), flags, times, paused));
     return { label: labelOf(filter, drives), sheets: sheets.length > 0 ? sheets : [resultsSheet(null, [], flags)] };
   }
 

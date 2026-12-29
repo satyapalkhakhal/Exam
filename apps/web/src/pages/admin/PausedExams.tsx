@@ -8,6 +8,7 @@ import { Link } from 'react-router';
 import { PROCTOR_PAUSE_LABELS } from '@exam/shared';
 import { usePausedExams } from '@/api/admin/proctoring';
 import { PausedExamButtons, PausedExamDialog, type PendingDecision } from '@/components/admin/PausedExamDecision';
+import { SnapshotThumb } from '@/components/admin/CameraSnapshots';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatCountdown } from '@/lib/countdown';
 import { formatIst } from '@/lib/istTime';
@@ -54,6 +55,7 @@ export default function PausedExams() {
                 <TableCell>
                   {PROCTOR_PAUSE_LABELS[p.reason]}
                   {p.pauseCount > 1 && <div className="text-xs text-muted-foreground">Paused {p.pauseCount} times</div>}
+                  {p.snapshotId && <div className="mt-1"><SnapshotThumb key={p.snapshotId} attemptId={p.attemptId} id={p.snapshotId} label={`${p.fullName}: latest problem`} /></div>}
                 </TableCell>
                 <TableCell>
                   <span className="font-mono">{formatCountdown(p.remainingMs)}</span>

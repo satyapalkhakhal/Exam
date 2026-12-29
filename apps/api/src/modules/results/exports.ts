@@ -36,7 +36,7 @@ export function sheetNames(names: string[]): string[] {
 export type ExportFormat = 'xlsx' | 'csv';
 
 /** `results-<role>-<YYYY-MM-DD>.xlsx` (or .csv), the date in India time. */
-export function exportFileName(kind: 'results' | 'activity' | 'candidates', roleName: string | null, at: Date, format: ExportFormat = 'xlsx'): string {
+export function exportFileName(kind: 'results' | 'activity' | 'candidates' | 'top' | 'candidate-report' | 'security', roleName: string | null, at: Date, format: ExportFormat = 'xlsx'): string {
   const slug = roleName ? roleName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'role' : 'all';
   const ist = new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);
   return `${kind}-${slug}-${ist}.${format}`;

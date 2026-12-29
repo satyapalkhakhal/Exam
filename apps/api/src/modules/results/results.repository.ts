@@ -210,14 +210,14 @@ export const resultsRepository = {
   },
 
   /**
-   * The candidate-sent exam events of the attempts (time per question), in id
+   * The candidate-sent exam events and camera pauses of the attempts (time per question), in id
    * chunks so a large export never builds one huge IN list.
    */
   async questionTimeEvents(attemptIds: string[]): Promise<Map<string, { eventType: string; questionId: string | null; createdAt: Date; metadata: unknown }[]>> {
     const out = new Map<string, { eventType: string; questionId: string | null; createdAt: Date; metadata: unknown }[]>();
     for (let i = 0; i < attemptIds.length; i += 500) {
       const rows = await prisma.activityLog.findMany({
-        where: { attemptId: { in: attemptIds.slice(i, i + 500) }, eventType: { in: [...EXAM_EVENT_TYPES] } },
+        where: { attemptId: { in: attemptIds.slice(i, i + 500) }, eventType: { in: [...EXAM_EVENT_TYPES, 'EXAM_PAUSED', 'EXAM_RESUMED'] } },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         select: { attemptId: true, eventType: true, questionId: true, createdAt: true, metadata: true },
       });

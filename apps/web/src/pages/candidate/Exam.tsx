@@ -12,6 +12,7 @@
 // grace period pauses the exam on the server. While paused the
 // questions are hidden, the timer shows the frozen time left, and the page polls every 5 s
 // so it carries on by itself once the HOD resumes it (or leaves if the HOD ends it).
+// Leaving the tab or window shows a warning the candidate must dismiss (lib/leaveWatch).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router';
@@ -24,12 +25,15 @@ import { QuestionPalette } from '@/components/exam/QuestionPalette';
 import { McqCard } from '@/components/exam/McqCard';
 import { SubmitDialog } from '@/components/exam/SubmitDialog';
 import { CameraProctor } from '@/components/exam/CameraProctor';
+import { LeaveWarningDialog } from '@/components/exam/LeaveWarningDialog';
+import { sendWithRetry } from '@/lib/proctor/capture';
 import {
   beaconAnswer,
   beaconEvents,
   forgetSession,
   getExamState,
   pauseExam,
+  postSnapshot,
   useCandidateExam,
   useInvalidateExams,
   postEvents,
@@ -43,6 +47,7 @@ import { ApiError } from '@/lib/api';
 import { examTitle } from '@/lib/submissionReceipt';
 import { createAutosaver, readMirror, shouldRestoreMirror, type Autosaver, type MirrorStorage, type SaveStatus } from '@/lib/autosave';
 import { createEventQueue, type ExamEventType } from '@/lib/eventQueue';
+import { createLeaveWatch, type LeaveWarning } from '@/lib/leaveWatch';
 import { attachPasteGuard, type BlockedKind } from '@/lib/pasteGuard';
 import { createExamLifecycle, type ExamLifecycle, type LifecyclePhase } from '@/lib/examLifecycle';
 import { createServerClock, type ServerClock } from '@/lib/serverClock';
@@ -113,6 +118,23 @@ const safeLocal: MirrorStorage = {
     }
   },
 };
+
+// The number of times this tab has left the exam, kept across a reload.
+const leavesKey = (attemptId: string) => `exam:${attemptId}:leaves`;
+function readLeaves(attemptId: string): number {
+  try {
+    return Number(sessionStorage.getItem(leavesKey(attemptId))) || 0;
+  } catch {
+    return 0;
+  }
+}
+function storeLeaves(attemptId: string, count: number) {
+  try {
+    sessionStorage.setItem(leavesKey(attemptId), String(count));
+  } catch {
+    /* blocked: the count restarts after a reload */
+  }
+}
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const within = (p: Promise<unknown>, ms: number) => Promise.race([p.then(() => undefined, () => undefined), sleep(ms)]);
@@ -220,6 +242,7 @@ function ExamRunner({ applicationId, boot, onTakeOver }: { applicationId: string
   const [takeoverError, setTakeoverError] = useState<string | null>(null);
   const [takingOver, setTakingOver] = useState(false);
   const [toast, setToast] = useState(false);
+  const [leaveWarning, setLeaveWarning] = useState<LeaveWarning | null>(null);
   const [submitOpen, setSubmitOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -430,15 +453,34 @@ function ExamRunner({ applicationId, boot, onTakeOver }: { applicationId: string
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => setToast(false), 5000);
     });
+    const leaveWatch = createLeaveWatch({
+      initialCount: readLeaves(state.attemptId),
+      onWarning: (w) => {
+        storeLeaves(state.attemptId, w.count);
+        setLeaveWarning(w);
+      },
+    });
+    const checkLeave = () => {
+      // Paused or over: the questions are hidden, so there is nothing to warn about.
+      if (pauseRef.current || phaseRef.current !== 'active') leaveWatch.reset();
+      else leaveWatch.update({ hidden: document.visibilityState === 'hidden', focused: document.hasFocus() });
+    };
     const onVisibility = () => {
+      checkLeave();
       if (document.visibilityState === 'hidden') {
         push('TAB_HIDDEN');
         void saverRef.current?.flush();
         void eventsRef.current?.flush();
       } else push('TAB_VISIBLE');
     };
-    const onBlur = () => push('WINDOW_BLUR');
-    const onFocus = () => push('WINDOW_FOCUS');
+    const onBlur = () => {
+      push('WINDOW_BLUR');
+      checkLeave();
+    };
+    const onFocus = () => {
+      push('WINDOW_FOCUS');
+      checkLeave();
+    };
     const onOnline = () => {
       push('NETWORK_ONLINE');
       void saverRef.current?.flush();
@@ -466,6 +508,7 @@ function ExamRunner({ applicationId, boot, onTakeOver }: { applicationId: string
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       clearTimeout(toastTimer);
+      leaveWatch.reset();
       detachGuard();
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('blur', onBlur);
@@ -475,7 +518,7 @@ function ExamRunner({ applicationId, boot, onTakeOver }: { applicationId: string
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
-  }, [push]);
+  }, [push, state.attemptId]);
 
   // ---- navigation, answers, flags ------------------------------------------------------
   const answersRef = useRef(answers);
@@ -670,6 +713,8 @@ function ExamRunner({ applicationId, boot, onTakeOver }: { applicationId: string
         onConfirm={() => void onSubmit()}
       />
 
+      <LeaveWarningDialog warning={locked ? null : leaveWarning} onContinue={() => setLeaveWarning(null)} />
+
       {toast && (
         <div role="alert" className="fixed inset-x-4 bottom-4 z-40 mx-auto max-w-md rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-lg">
           {BLOCKED_TOAST}
@@ -677,7 +722,8 @@ function ExamRunner({ applicationId, boot, onTakeOver }: { applicationId: string
       )}
 
       {state.cameraRequired && (
-        <CameraProctor active={phase === 'active' && pause === null} onPause={(r) => void requestPause(r)} onEvent={(t) => push(t)} />
+        <CameraProctor active={phase === 'active' && pause === null} onPause={(r) => void requestPause(r)} onEvent={(t) => push(t)}
+          onSnapshot={(shot, image) => void sendWithRetry(() => postSnapshot(applicationId, sessionId, shot, image))} />
       )}
 
       {pause && phase === 'active' && (

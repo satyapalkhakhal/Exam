@@ -9,6 +9,7 @@
 // content (rows stay; the purge is the only writer besides the app's inserts),
 // and AI scores (docs/ai-evaluation.md) their rationale, strengths and
 // improvements text (marks, confidence and concerns stay for the record).
+// Camera snapshots go completely (rows and pictures).
 // Stored files (spec 2026-12-02) go too: a purged candidate's project zip is
 // deleted from object storage and its file and GitHub link nulled; an
 // anonymised account's resume likewise. A failed object delete is counted and
@@ -126,6 +127,8 @@ async function main(): Promise<void> {
   for (const row of rows) {
     const project = await prisma.projectSubmission.findUnique({ where: { candidateId: row.id }, select: { fileKey: true } });
     if (project?.fileKey) objectKeys.push(project.fileKey);
+    const shots = await prisma.proctorSnapshot.findMany({ where: { attempt: { candidateId: row.id } }, select: { objectKey: true } });
+    objectKeys.push(...shots.map((s) => s.objectKey));
     const c = anonymizeCandidate(row);
     await prisma.$transaction([
       prisma.candidate.update({
@@ -151,6 +154,7 @@ async function main(): Promise<void> {
         where: { attemptQuestion: { attempt: { candidateId: row.id } } },
         data: AI_SCORE_SCRUB,
       }),
+      prisma.proctorSnapshot.deleteMany({ where: { attempt: { candidateId: row.id } } }),
       prisma.projectSubmission.updateMany({ where: { candidateId: row.id }, data: PROJECT_SCRUB }),
     ]);
   }

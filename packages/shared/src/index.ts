@@ -18,4 +18,6 @@ export * from './schemas/evaluation.js';
 export * from './schemas/emails.js';
 export * from './schemas/aiEvaluation.js';
 export * from './questionTime.js';
+export * from './schemas/analytics.js';
+export * from './schemas/security.js';
 export * from './schemas/feedback.js';

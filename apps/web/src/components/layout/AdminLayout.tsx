@@ -9,7 +9,7 @@ import {
   LayoutDashboard, Users, FileQuestion, Settings, ClipboardCheck, Trophy, Mail, UserCog, Plug, ScrollText, LogOut, Menu, X,
   SlidersHorizontal,
   type LucideIcon,
-  School, Building2, PauseCircle,
+  School, Building2, PauseCircle, BarChart3, ShieldAlert,
 } from 'lucide-react';
 import { ADMIN_ROLE_LABELS } from '@exam/shared';
 import { navFor } from '@/lib/adminNav';
@@ -28,6 +28,8 @@ const ICONS: Record<string, LucideIcon> = {
   '/admin/submissions': ClipboardCheck,
   '/admin/paused-exams': PauseCircle,
   '/admin/leaderboard': Trophy,
+  '/admin/analytics': BarChart3,
+  '/admin/security': ShieldAlert,
   '/admin/email-templates': Mail,
   '/admin/users': UserCog,
   '/admin/integrations': Plug,
@@ -68,7 +70,7 @@ export function AdminLayout() {
     <div className="flex min-h-screen bg-background">
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-50 flex h-screen w-60 flex-col border-r border-border bg-card transition-transform duration-300 lg:sticky lg:top-0 lg:translate-x-0',
+          'fixed inset-y-0 left-0 z-50 flex h-screen w-60 flex-col border-r border-border bg-card transition-transform duration-300 lg:sticky lg:top-0 lg:translate-x-0 print:hidden',
           open ? 'translate-x-0' : '-translate-x-full',
         )}
       >
@@ -127,7 +129,7 @@ export function AdminLayout() {
       {open && <div className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} />}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-card/90 px-4 backdrop-blur-sm lg:hidden">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-card/90 px-4 backdrop-blur-sm lg:hidden print:hidden">
           <button onClick={() => setOpen(true)} className="-ml-1.5 rounded-lg p-1.5 text-muted-foreground hover:bg-muted/60 hover:text-foreground" aria-label="Open menu">
             <Menu className="h-5 w-5" />
           </button>

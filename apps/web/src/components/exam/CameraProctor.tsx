@@ -3,7 +3,8 @@
 // sits in the corner; when the face or camera goes missing, the candidate looks away, or a
 // phone or second person is in view, a warning counts down
 // the grace period, and at the end the page is asked to pause the exam. Each change is
-// reported for the activity log. While `active` is false (paused, time up, another
+// reported for the activity log, and pictures are taken at the start, every 90 s and on a
+// violation (lib/proctor/snapshotPlan.ts). While `active` is false (paused, time up, another
 // window) the camera stays on but nothing is counted.
 
 import { useEffect, useRef, useState } from 'react';
@@ -12,6 +13,8 @@ import { type ProctorPauseReason } from '@exam/shared';
 import { Button } from '@/components/ui/button';
 import { createAttentionTracker } from '@/lib/proctor/attention';
 import { createFaceWatch, type FaceWatchView } from '@/lib/proctor/faceWatch';
+import { captureFrame, pictureReady } from '@/lib/proctor/capture';
+import { createSnapshotPlan, type DueSnapshot } from '@/lib/proctor/snapshotPlan';
 import { useCamera, type CameraReading } from '@/lib/proctor/useCamera';
 import type { ExamEventType } from '@/lib/eventQueue';
 import { cn } from '@/lib/utils';
@@ -42,25 +45,28 @@ interface Props {
   active: boolean;
   onPause: (reason: ProctorPauseReason) => void;
   onEvent: (type: ExamEventType) => void;
+  onSnapshot: (shot: DueSnapshot, image: Blob) => void;
 }
 
-export function CameraProctor({ active, onPause, onEvent }: Props) {
+export function CameraProctor({ active, onPause, onEvent, onSnapshot }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [watch] = useState(() => createFaceWatch());
   const [attention] = useState(createAttentionTracker);
+  const [snapshots] = useState(() => createSnapshotPlan());
   const unavailableSent = useRef(false);
   const [view, setView] = useState<Pick<FaceWatchView, 'problem' | 'msLeft'>>({ problem: null, msLeft: null });
   const activeRef = useRef(active);
-  const cbRef = useRef({ onPause, onEvent });
-  cbRef.current = { onPause, onEvent };
+  const cbRef = useRef({ onPause, onEvent, onSnapshot });
+  cbRef.current = { onPause, onEvent, onSnapshot };
 
   // Coming back from a pause (or a takeover) starts a fresh grace period.
   useEffect(() => {
     activeRef.current = active;
     watch.reset();
     attention.reset();
+    snapshots.newEpisode();
     setView({ problem: null, msLeft: null });
-  }, [active, watch, attention]);
+  }, [active, watch, attention, snapshots]);
 
   const onSample = (reading: CameraReading, at: number) => {
     if (!activeRef.current) return;
@@ -73,6 +79,16 @@ export function CameraProctor({ active, onPause, onEvent }: Props) {
       if (v.changed.to) cbRef.current.onEvent(OPENS[v.changed.to]);
     }
     setView((prev) => (prev.problem === v.problem && prev.msLeft === v.msLeft ? prev : { problem: v.problem, msLeft: v.msLeft }));
+    const video = videoRef.current;
+    if (pictureReady(video)) {
+      const shot = snapshots.due({ problem: v.problem, pausing: v.pause !== null }, at);
+      if (shot) {
+        captureFrame(video).then(
+          (image) => image && cbRef.current.onSnapshot(shot, image),
+          () => {},
+        );
+      }
+    }
     if (v.pause) cbRef.current.onPause(v.pause);
   };
   const cam = useCamera(videoRef, onSample, {

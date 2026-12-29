@@ -1,6 +1,6 @@
 # Camera proctoring: plan
 
-Status: step 1 built (nginx camera permission, schema, pause / resume / end API, HOD alert email) on 2026-12-20; step 2 built (camera check before Start, face-missing / camera-lost countdown and pause on the exam screen, paused screen that carries on after a resume) on 2026-12-21. step 3 built ("Paused exams" admin page with Resume / End, the same buttons on the candidate page, a count in the sidebar) on 2026-12-23. step 5 built in a stricter form (looking away, phone, second person; see "Strict checks") on 2026-12-23. Step 4, snapshots, is not built yet. Covers the BRD2 "Proctoring" and "Camera & Pause" items.
+Status: step 1 built (nginx camera permission, schema, pause / resume / end API, HOD alert email) on 2026-12-20; step 2 built (camera check before Start, face-missing / camera-lost countdown and pause on the exam screen, paused screen that carries on after a resume) on 2026-12-21. step 3 built ("Paused exams" admin page with Resume / End, the same buttons on the candidate page, a count in the sidebar) on 2026-12-23. step 5 built in a stricter form (looking away, phone, second person; see "Strict checks") on 2026-12-23. Step 4 built (snapshots, see "Snapshots as built") on 2026-12-28. Covers the BRD2 "Proctoring" and "Camera & Pause" items.
 
 ## Decisions
 
@@ -33,6 +33,15 @@ Status: step 1 built (nginx camera permission, schema, pause / resume / end API,
 - Distance (2026-12-24): candidates are told to sit a bent arm's length away (elbow to fingertips, 40-50 cm), a natural typing position. The face must fill 22-60% of the picture height (about 28% at a normal laptop position). Start stays disabled outside that; during the exam it is an on-screen message only, never a pause and not logged. Limits: `FACE_HEIGHT_LIMITS` in `apps/web/src/lib/proctor/distance.ts`.
 - Models: MediaPipe Face Landmarker (3.8 MB, head and eyes) and EfficientDet-Lite0 (4.6 MB, phone, every 1.5 s), served from `/proctor/models/`. A phone held up close is often labelled "laptop", so a laptop or remote held in front of the candidate also counts (`lib/proctor/phone.ts`).
 - If one of these two models cannot run, the exam goes on with the other checks and the timeline shows "A camera check could not run on this computer".
+
+## Snapshots as built (2026-12-28)
+
+- **When:** one when the exam screen opens, one every 90 s, one when a violation starts. Violations less than 10 s apart share a picture, but one that pauses the exam always has its own. A lost camera gives no picture. Rules: `apps/web/src/lib/proctor/snapshotPlan.ts`.
+- **What:** a JPEG at most 640 px wide. No video, no sound. The camera check and the exam instructions tell the candidate that pictures are saved.
+- **Upload:** `POST /api/candidate/exams/:applicationId/proctor/snapshot` (multipart; JPEG only, 300 KB, 1,000 per attempt). A failed upload is retried twice (after 5 s and 20 s), then dropped; it never disturbs the exam.
+- **Storage:** the resume bucket, `proctoring/<attemptId>/<uuid>.jpg`. Needs the `STORAGE_*` settings; without them nothing is saved and the exam goes on.
+- **Review:** "Snapshots" tab on the candidate page, and the latest violation picture on Paused exams. Needs the Camera proctoring feature; an HOD sees their own department only. Opening the tab is audited as `PROCTOR_SNAPSHOTS_VIEWED`.
+- **Deletion:** `purge-candidates` deletes them with the candidate's other personal data. Nothing deletes them on a schedule yet (see "Still open").
 
 ## What the candidate sees
 

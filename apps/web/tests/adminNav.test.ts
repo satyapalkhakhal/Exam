@@ -7,8 +7,8 @@ import { adminHome, navFor } from '../src/lib/adminNav.js';
 const defaults = (role: 'HOD' | 'EVALUATOR' | 'SUPER_ADMIN') => featuresFor(role, null);
 const labels = (role: 'HOD' | 'EVALUATOR' | 'SUPER_ADMIN') => navFor(role, defaults(role)).map((n) => n.label);
 
-test('by default an HOD sees candidates, questions, job profiles, submissions, paused exams, the leaderboard and feedback', () => {
-  assert.deepEqual(labels('HOD'), ['Candidates', 'Questions', 'Job profiles', 'Submissions', 'Paused exams', 'Leaderboard', 'Candidate feedback']);
+test('by default an HOD sees candidates, questions, job profiles, submissions, paused exams, the leaderboard, analytics, security reports and feedback', () => {
+  assert.deepEqual(labels('HOD'), ['Candidates', 'Questions', 'Job profiles', 'Submissions', 'Paused exams', 'Leaderboard', 'Analytics', 'Security reports', 'Candidate feedback']);
 });
 
 test('by default an Evaluator keeps Dashboard and Submissions', () => {
@@ -21,7 +21,7 @@ test('the Super Admin sees every screen, Departments next to Colleges, and Featu
   assert.equal(l.filter((x) => x.startsWith('Job profiles')).length, 1);
   assert.ok(l.includes('Job profiles & drives'));
   assert.equal(l.at(-1), 'Feature control');
-  assert.equal(l.indexOf('Candidate feedback'), l.indexOf('Leaderboard') + 1);
+  assert.equal(l.indexOf('Candidate feedback'), l.indexOf('Security reports') + 1);
 });
 
 test('Feature control is never shown to another role, even with every feature on', () => {
