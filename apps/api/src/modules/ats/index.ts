@@ -8,9 +8,8 @@ import { audit } from '../audit/index.js';
 import { atsRepository } from './ats.repository.js';
 import { createAtsService } from './ats.service.js';
 
-export { createAtsCandidateRouter, createJdFileRouter } from './ats.routes.js';
+export { createAtsCandidateRouter, createAtsSettingRouter, createJdFileRouter } from './ats.routes.js';
 export type { AtsService } from './ats.service.js';
-export { ATS_PASSED } from './ats.screening.js';
 export type { AtsScreening } from './ats.screening.js';
 
 export const ats = createAtsService({ store: requireStore, repo: atsRepository, audit: (entry) => audit.record(entry), now: () => new Date() });
