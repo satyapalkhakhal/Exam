@@ -6,20 +6,51 @@
 // (OVERRIDE). A job profile with no JD cannot be scored and lets everyone through.
 // Applications added before screening existed (ats_required = false) and Round 2
 // entries are never gated.
+// Super Admin can switch the whole gate off (Feature control page): then every
+// exam is visible and nothing is scored. Switched back on, it applies again,
+// except to candidates who started their exam or project while it was off.
 
-import type { AtsGateDto, CandidateScreeningDto } from '@exam/shared';
+import type { AtsGateDto, AtsSettingDto, CandidateScreeningDto } from '@exam/shared';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../infrastructure/db/prisma.js';
 import type { ObjectStore } from '../../infrastructure/storage/objectStore.js';
 import { badRequest, notFound } from '../../shared/errors.js';
-import { writeAudit, type AuditRecord } from '../audit/index.js';
+import { audit, writeAudit, type AuditRecord } from '../audit/index.js';
+import { getConfig, setConfig } from '../systemConfig/index.js';
 import { extractResumeText } from './ats.extract.js';
 import { scoreResume } from './ats.scorer.js';
 
-/** Prisma filter: applications whose exam may be shown and taken. */
-export const ATS_PASSED: Prisma.CandidateWhereInput = {
-  OR: [{ atsRequired: false }, { atsVerdict: { in: ['SHORTLIST', 'OVERRIDE'] } }],
+/** Began while the gate was off (any attempt, a reset one included, or a project upload): never shut out again. */
+const STARTED: Prisma.CandidateWhereInput = { OR: [{ attempts: { some: {} } }, { project: { isNot: null } }] };
+
+/** Applications whose exam may be shown and taken while ATS is on. */
+const ATS_PASSED: Prisma.CandidateWhereInput = {
+  OR: [{ atsRequired: false }, { atsVerdict: { in: ['SHORTLIST', 'OVERRIDE'] } }, STARTED],
 };
+
+/** system_configs row. Cached 60 s per process, so a change reaches other API processes within a minute. */
+export const ATS_CONFIG_KEY = 'ats.screening';
+
+/** On unless a Super Admin switched it off. */
+export async function atsEnabled(): Promise<boolean> {
+  return (await getConfig<{ enabled?: boolean }>(ATS_CONFIG_KEY))?.enabled !== false;
+}
+
+/** Prisma filter: applications whose exam may be shown and taken now. */
+export async function atsVisible(): Promise<Prisma.CandidateWhereInput> {
+  return (await atsEnabled()) ? ATS_PASSED : {};
+}
+
+export async function atsSetting(): Promise<AtsSettingDto> {
+  const row = await prisma.systemConfig.findUnique({ where: { key: ATS_CONFIG_KEY }, select: { updatedAt: true } });
+  return { enabled: await atsEnabled(), updatedAt: row?.updatedAt.toISOString() ?? null };
+}
+
+export async function setAtsEnabled(enabled: boolean, actor: { id: string; ip: string | null }): Promise<AtsSettingDto> {
+  await setConfig(ATS_CONFIG_KEY, { enabled }, actor.id);
+  await audit.record({ adminId: actor.id, action: 'ATS_SETTING_CHANGED', entity: 'system_config', entityId: ATS_CONFIG_KEY, metadata: { enabled }, ip: actor.ip });
+  return atsSetting();
+}
 
 const READABLE = new Set(['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']);
 
@@ -56,8 +87,9 @@ export function createAtsScreening(deps: ScreeningDeps) {
    */
   async function screenAccount(accountId: string): Promise<void> {
     try {
+      if (!(await atsEnabled())) return;
       const pending = await prisma.candidate.findMany({
-        where: { accountId, atsRequired: true, atsVerdict: null },
+        where: { accountId, atsRequired: true, atsVerdict: null, NOT: STARTED },
         select: { id: true, jobRole: { select: { name: true, description: true, atsPassScore: true } } },
       });
       if (pending.length === 0) return;
@@ -91,8 +123,9 @@ export function createAtsScreening(deps: ScreeningDeps) {
 
   /** What the candidate dashboard says about applications not listed. */
   async function screeningFor(accountId: string): Promise<CandidateScreeningDto> {
+    if (!(await atsEnabled())) return { resumeRequired: false, resumeUnreadable: false, rejected: [] };
     const gated = await prisma.candidate.findMany({
-      where: { accountId, eligible: true, atsRequired: true, OR: [{ atsVerdict: null }, { atsVerdict: 'REJECT' }] },
+      where: { accountId, eligible: true, atsRequired: true, OR: [{ atsVerdict: null }, { atsVerdict: 'REJECT' }], NOT: STARTED },
       select: { id: true, atsVerdict: true, jobRole: { select: { id: true, name: true } } },
       orderBy: [{ jobRole: { name: 'asc' } }, { id: 'asc' }],
     });
@@ -113,7 +146,8 @@ export function createAtsScreening(deps: ScreeningDeps) {
       select: { atsRequired: true, atsVerdict: true, atsScore: true, atsCheckedAt: true },
     });
     if (!c) throw notFound('Candidate not found');
-    return { required: c.atsRequired, verdict: c.atsVerdict, score: c.atsScore, checkedAt: c.atsCheckedAt?.toISOString() ?? null };
+    const open = (await prisma.candidate.count({ where: { AND: [{ id: candidateId }, await atsVisible()] } })) > 0;
+    return { enabled: await atsEnabled(), open, required: c.atsRequired, verdict: c.atsVerdict, score: c.atsScore, checkedAt: c.atsCheckedAt?.toISOString() ?? null };
   }
 
   /** HR lets a gated candidate through (rejected, or still waiting for a readable resume). Audited. */
@@ -122,7 +156,7 @@ export function createAtsScreening(deps: ScreeningDeps) {
     if (!c) throw notFound('Candidate not found');
     if (!c.atsRequired) throw badRequest('This candidate is not screened by ATS.');
     if (c.atsVerdict === 'SHORTLIST' || c.atsVerdict === 'OVERRIDE') throw badRequest('This candidate has already passed ATS screening.');
-    const audit: AuditRecord = {
+    const entry: AuditRecord = {
       adminId: actor.id,
       action: 'ATS_OVERRIDDEN',
       entity: 'candidate',
@@ -132,7 +166,7 @@ export function createAtsScreening(deps: ScreeningDeps) {
     };
     await prisma.$transaction(async (tx) => {
       await tx.candidate.update({ where: { id: candidateId }, data: { atsVerdict: 'OVERRIDE', atsCheckedAt: deps.now() } });
-      await writeAudit(tx, audit);
+      await writeAudit(tx, entry);
     });
     return gateFor(candidateId);
   }

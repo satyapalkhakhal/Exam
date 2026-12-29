@@ -8,7 +8,7 @@ import { Router } from 'express';
 import { adminAuthService, createAdminAuthRouter } from './modules/adminAuth/index.js';
 import { adminUsersService, createAdminUsersRouter } from './modules/adminUsers/index.js';
 import { createJobRolesRouter, jobRoles } from './modules/jobRoles/index.js';
-import { ats, atsScreening, createAtsCandidateRouter, createJdFileRouter } from './modules/ats/index.js';
+import { ats, atsScreening, createAtsCandidateRouter, createAtsSettingRouter, createJdFileRouter } from './modules/ats/index.js';
 import { createDepartmentsRouter, departments } from './modules/departments/index.js';
 import { createDrivesRouter, drives } from './modules/drives/index.js';
 import { createQuestionsRouter, createRoundQuestionsRouter, questions } from './modules/questions/index.js';
@@ -50,6 +50,7 @@ router.use('/admin/integrations', authenticateAdmin, requireFeature('INTEGRATION
 router.use('/admin/ai-evaluations', authenticateAdmin, requireFeature('AI_MARKING'), createAiEvaluationRouter(aiEvaluation));
 // Feature Control is Super Admin only and never one of its own switches.
 router.use('/admin/feature-control', ...superAdminOnly, createFeatureControlRouter());
+router.use('/admin/ats-setting', ...superAdminOnly, createAtsSettingRouter());
 // Templates: read and preview with "Send emails" or "Email templates"; editing needs
 // "Email templates" (per route inside). Sending: "Send emails" (HOD: own department).
 router.use('/admin/email-templates', authenticateAdmin, requireFeature('CANDIDATE_EMAILS', 'EMAIL_TEMPLATES'), createEmailTemplatesRouter(emails));

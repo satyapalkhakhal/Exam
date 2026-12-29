@@ -1,5 +1,6 @@
 // modules/ats/ats.routes.ts
 // GET  /api/admin/candidates/:id/ats  ATS report (Super Admin, or the HOD of the candidate's department)
+// GET/PUT /api/admin/ats-setting      ATS screening on / off (Super Admin only)
 // POST /api/admin/roles/jd-file       JD file (PDF/DOCX, multipart "file") -> text for the job profile form
 
 import { requireFeature } from '../featureControl/featureControl.js';
@@ -11,6 +12,8 @@ import { adminUploadLimiter } from '../../shared/middleware/rateLimit.js';
 import { validate } from '../../shared/middleware/validate.js';
 import { IdParamsSchema } from '../candidates/candidates.schemas.js';
 import { z } from 'zod';
+import { AtsSettingSchema, type AtsSettingInput } from '@exam/shared';
+import { atsSetting, setAtsEnabled } from './ats.screening.js';
 import type { AtsService } from './ats.service.js';
 import type { AtsScreening } from './ats.screening.js';
 
@@ -47,6 +50,21 @@ export function createAtsCandidateRouter(service: AtsService, screening: AtsScre
     wrap(async (req, res) => {
       if (!req.admin) throw unauthorized();
       return ok(res, await service.report((req.params as { id: string }).id, { id: req.admin.id, ip: req.ip ?? null }));
+    }),
+  );
+  return r;
+}
+
+/** Mounted Super Admin only at /admin/ats-setting. */
+export function createAtsSettingRouter(): Router {
+  const r = Router();
+  r.get('/', wrap(async (_req, res) => ok(res, await atsSetting())));
+  r.put(
+    '/',
+    validate({ body: AtsSettingSchema }),
+    wrap(async (req, res) => {
+      if (!req.admin) throw unauthorized();
+      return ok(res, await setAtsEnabled((req.body as AtsSettingInput).enabled, { id: req.admin.id, ip: req.ip ?? null }));
     }),
   );
   return r;

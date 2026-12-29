@@ -136,11 +136,13 @@ function Gate({ candidateId }: { candidateId: string }) {
   const g = gate.data;
   if (!g || !g.required) return null;
   const text =
-    g.verdict === 'REJECT' ? `Rejected by ATS (score ${g.score ?? '–'}): the exam is hidden and the candidate sees a rejection message.`
+    !g.enabled ? 'ATS screening is switched off: the exam is visible without a resume check.'
+    : g.open && (g.verdict === 'REJECT' || g.verdict === null) ? 'Started while ATS screening was switched off: the exam stays visible.'
+    : g.verdict === 'REJECT' ? `Rejected by ATS (score ${g.score ?? '–'}): the exam is hidden and the candidate sees a rejection message.`
     : g.verdict === 'SHORTLIST' ? `Passed ATS${g.score !== null ? ` (score ${g.score})` : ' (no JD to score against)'}: the exam is visible.`
     : g.verdict === 'OVERRIDE' ? 'Let through by HR: the exam is visible.'
     : 'Waiting for a readable resume: the exam stays hidden until it is uploaded and screened.';
-  const canOverride = canDecide && (g.verdict === 'REJECT' || g.verdict === null);
+  const canOverride = canDecide && !g.open;
   return (
     <div className="space-y-2 rounded-md border border-border bg-muted/40 px-3 py-2">
       <p>
