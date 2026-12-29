@@ -31,6 +31,7 @@ const Roles = lazy(() => import('@/pages/admin/Roles'));
 const Departments = lazy(() => import('@/pages/admin/Departments'));
 const Colleges = lazy(() => import('@/pages/admin/Colleges'));
 const Questions = lazy(() => import('@/pages/admin/Questions'));
+const ProfileQuestions = lazy(() => import('@/pages/admin/Questions').then((m) => ({ default: m.ProfileQuestions })));
 const Candidates = lazy(() => import('@/pages/admin/Candidates'));
 const CandidateDetail = lazy(() => import('@/pages/admin/CandidateDetail'));
 const ProjectViewer = lazy(() => import('@/pages/admin/ProjectViewer'));
@@ -85,6 +86,7 @@ export function App() {
             </Route>
             <Route element={<AdminRoute features={['QUESTIONS', 'QUESTION_IMPORT']} />}>
               <Route path="/admin/questions" element={<Questions />} />
+              <Route path="/admin/questions/:jobRoleId" element={<ProfileQuestions />} />
             </Route>
             <Route element={<AdminRoute features={['PROCTORING']} />}>
               <Route path="/admin/paused-exams" element={<PausedExams />} />

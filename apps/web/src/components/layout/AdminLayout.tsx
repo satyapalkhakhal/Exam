@@ -78,7 +78,7 @@ export function AdminLayout() {
           <img src="/logo-light.svg" alt="Arihant Capital" className="h-7 w-auto shrink-0 dark:hidden" />
           <img src="/logo-dark.svg" alt="Arihant Capital" className="hidden h-7 w-auto shrink-0 dark:block" />
           <div className="min-w-0 flex-1">
-            <p className="text-[13px] font-bold leading-tight text-foreground">Arihant Capital</p>
+            <p className="text-[13px] font-bold leading-tight text-foreground">ArihantPlus</p>
             <p className="text-[10px] text-muted-foreground">Recruitment Assessment</p>
           </div>
           <button onClick={() => setOpen(false)} className="text-muted-foreground hover:text-foreground lg:hidden" aria-label="Close menu">
