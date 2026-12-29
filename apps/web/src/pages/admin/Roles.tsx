@@ -30,6 +30,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DriveFormDialog } from '@/components/admin/DriveFormDialog';
 import { CopyQuestionsDialog } from '@/components/admin/CopyQuestionsDialog';
 import { useJdFromFile, useRoles, useSaveRole, type JobRole } from '@/api/admin/roles';
+import { useAtsSetting } from '@/api/admin/featureControl';
 import { useDepartments } from '@/api/admin/departments';
 import { useAdminAuth } from '@/stores/adminAuth';
 import { useAddRound, useSaveDrive, useUpdateRound } from '@/api/admin/drives';
@@ -46,27 +47,30 @@ const AVAIL: Record<ExamAvailability, string> = {
 
 // ---- job profile: add / rename / type ----------------------------------------------
 
-const roleSchema = z.object({
+/** The job description is compulsory only while ATS screening is on (it is what resumes are scored against). */
+const roleSchema = (jdRequired: boolean) => z.object({
   name: z.string().trim().min(1, 'Enter a job profile name').max(120, 'At most 120 characters'),
   description: z
     .string()
     .trim()
-    .min(JOB_DESCRIPTION_MIN, `Enter the job description (at least ${JOB_DESCRIPTION_MIN} characters), or upload it as PDF/DOCX`)
+    .min(jdRequired ? JOB_DESCRIPTION_MIN : 0, `Enter the job description (at least ${JOB_DESCRIPTION_MIN} characters), or upload it as PDF/DOCX`)
     .max(JOB_DESCRIPTION_MAX, `At most ${JOB_DESCRIPTION_MAX} characters`),
   atsPassScore: z.coerce.number({ invalid_type_error: 'Enter a score from 0 to 100' }).int('Whole numbers only').min(0, 'At least 0').max(100, 'At most 100'),
   type: z.enum(JOB_PROFILE_TYPES),
   // '' = no department (legacy job profile); only the Super Admin sees the field.
   departmentId: z.string(),
 });
-type RoleValues = z.infer<typeof roleSchema>;
+type RoleValues = z.infer<ReturnType<typeof roleSchema>>;
 
 function RoleDialog({ role, canPickDepartment, onClose }: { role: JobRole | 'new' | null; canPickDepartment: boolean; onClose: () => void }) {
   const save = useSaveRole();
   const jdFile = useJdFromFile();
   const departments = useDepartments(canPickDepartment);
+  // Until it loads, assume ATS is on; the server decides on save anyway.
+  const atsOn = useAtsSetting().data?.enabled ?? true;
   const existing = role !== null && role !== 'new' ? role : null;
   const { register, handleSubmit, reset, setValue, watch, formState: { errors } } = useForm<RoleValues>({
-    resolver: zodResolver(roleSchema),
+    resolver: zodResolver(roleSchema(atsOn)),
     values: { name: existing?.name ?? '', description: existing?.description ?? '', atsPassScore: existing?.atsPassScore ?? ATS_PASS_SCORE_DEFAULT, type: existing?.type ?? 'PLACEMENT', departmentId: existing?.department?.id ?? '' },
   });
   const jdLength = watch('description')?.trim().length ?? 0;
@@ -115,7 +119,7 @@ function RoleDialog({ role, canPickDepartment, onClose }: { role: JobRole | 'new
             </div>
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <Label htmlFor="role-jd">Job description <span className="text-destructive">*</span></Label>
+                <Label htmlFor="role-jd">Job description {atsOn ? <span className="text-destructive">*</span> : '(optional)'}</Label>
                 <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-primary hover:underline">
                   <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                   {jdFile.isPending ? 'Reading…' : 'Upload PDF / DOCX'}
@@ -133,13 +137,15 @@ function RoleDialog({ role, canPickDepartment, onClose }: { role: JobRole | 'new
               {jdFile.isError && <p role="alert" className="text-xs text-destructive">{jdFile.error.message}</p>}
               {jdFile.isSuccess && <p className="text-xs text-muted-foreground">Text taken from {jdFile.data.fileName}. Review it before saving.</p>}
               <p className="text-xs text-muted-foreground">
-                Required ({jdLength}/{JOB_DESCRIPTION_MAX}). Resumes are ATS-scored against its keywords (whole words, plus common synonyms); list skills under headings like "Requirements:" and "Good to have:".
+                {atsOn ? 'Required' : 'Optional while ATS screening is off'} ({jdLength}/{JOB_DESCRIPTION_MAX}). {atsOn
+                  ? 'Resumes are ATS-scored against its keywords (whole words, plus common synonyms); list skills under headings like "Requirements:" and "Good to have:".'
+                  : 'If ATS is switched on later, a job profile without one can’t be scored: every readable resume passes.'}
               </p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="role-ats">ATS cut-off score (0–100)</Label>
               <Input id="role-ats" type="number" min={0} max={100} step={1} className="w-32" error={errors.atsPassScore?.message} {...register('atsPassScore')} />
-              <p className="text-xs text-muted-foreground">Resumes scoring below this are marked <strong>Reject</strong>; at or above, <strong>Shortlist</strong>.</p>
+              <p className="text-xs text-muted-foreground">Resumes scoring below this are marked <strong>Reject</strong>; at or above, <strong>Shortlist</strong>.{!atsOn && ' Not used while ATS screening is off.'}</p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="role-type">Type</Label>
@@ -454,6 +460,7 @@ export default function Roles() {
   // A Super Admin decides which HODs may add (off-campus) drives.
   const hodCanAddDrives = useAdminAuth((s) => s.admin?.canAddDrives === true);
   const { data, isPending, error } = useRoles();
+  const atsOn = useAtsSetting().data?.enabled ?? true;
   const toggle = useSaveRole();
   const addRound = useAddRound();
   const [naming, setNaming] = useState<JobRole | 'new' | null>(null);
@@ -547,7 +554,7 @@ export default function Roles() {
                 <Badge variant={r.type === 'INTERNSHIP' ? 'secondary' : 'outline'}>{JOB_PROFILE_TYPE_LABELS[r.type]}</Badge>
                 {r.department ? <Badge variant="secondary">{r.department.name}</Badge> : !isHod && <Badge variant="outline" title="HR qualifies its candidates">No department</Badge>}
                 {!r.active && <Badge variant="outline">Inactive</Badge>}
-                {!r.description.trim() && <Badge variant="destructive" title="Add a job description: it is required, and ATS resume scoring needs it">JD missing</Badge>}
+                {atsOn && !r.description.trim() && <Badge variant="destructive" title="Add a job description: it is required, and ATS resume scoring needs it">JD missing</Badge>}
                 {sum.openNow > 0 && (
                   <Badge className="border-transparent bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">{sum.openNow} open now</Badge>
                 )}

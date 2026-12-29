@@ -12,16 +12,18 @@ export const ATS_PASS_SCORE_DEFAULT = 50;
 /** ATS cut-off 0–100: resumes scoring below it are shown as Reject. */
 const atsPassScore = z.number().int().min(0).max(100);
 export const JOB_DESCRIPTION_MAX = 20_000;
-/** The job description (JD): compulsory. ATS scoring matches its keywords verbatim against resumes. */
+/**
+ * The job description (JD). ATS scoring matches its keywords verbatim against resumes, so it is
+ * compulsory (JOB_DESCRIPTION_MIN) while ATS screening is on, which the API checks; optional while off.
+ */
 const jobDescription = z
-  .string({ required_error: 'Job description is required' })
+  .string()
   .trim()
-  .min(JOB_DESCRIPTION_MIN, `Job description must be at least ${JOB_DESCRIPTION_MIN} characters`)
   .max(JOB_DESCRIPTION_MAX, `Job description must be at most ${JOB_DESCRIPTION_MAX} characters`);
 
 export const JobRoleCreateSchema = z.object({
   name: roleName,
-  description: jobDescription,
+  description: jobDescription.default(''),
   atsPassScore: atsPassScore.optional(),
   type: z.enum(JOB_PROFILE_TYPES).default('PLACEMENT'),
   refApplicantCount: refCount.optional(),
@@ -33,7 +35,7 @@ export type JobRoleCreateInput = z.infer<typeof JobRoleCreateSchema>;
 export const JobRoleUpdateSchema = z
   .object({
     name: roleName.optional(),
-    /** Can be replaced, never cleared. */
+    /** Can be cleared only while ATS screening is off. */
     description: jobDescription.optional(),
     atsPassScore: atsPassScore.optional(),
     type: z.enum(JOB_PROFILE_TYPES).optional(),
@@ -48,7 +50,7 @@ export type JobRoleUpdateInput = z.infer<typeof JobRoleUpdateSchema>;
 export interface JobRoleDto {
   id: string;
   name: string;
-  /** '' only on job profiles created before JDs were required. */
+  /** '' on job profiles created before JDs were required, or while ATS screening was off. */
   description: string;
   /** ATS cut-off 0–100. */
   atsPassScore: number;
