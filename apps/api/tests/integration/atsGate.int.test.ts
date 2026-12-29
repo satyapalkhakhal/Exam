@@ -194,7 +194,34 @@ test('switched off: no resume needed and rejections lift; switched on again: onl
   assert.equal(back.screening.resumeRequired, true);
 });
 
-test('only a Super Admin can read or change the ATS setting', async () => {
+test('a job description is compulsory while ATS is on and optional while it is off', async () => {
+  const make = (name: string, body: object = {}) => sa.post('/api/admin/roles').send({ name, type: 'PLACEMENT', ...body });
+  const set = async (enabled: boolean) => assert.equal((await sa.put('/api/admin/ats-setting').send({ enabled })).status, 200);
+  assert.equal((await make('No JD')).status, 400);
+  assert.equal((await make('No JD', { description: 'Too short' })).status, 400);
+  await set(false);
+  const made = await make('No JD');
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.equal(made.body.data.description, '');
+  const path = `/api/admin/roles/${made.body.data.id}`;
+  assert.equal((await sa.patch(path).send({ name: 'Still no JD', description: '' })).status, 200);
+  await set(true);
+  const refused = await sa.patch(path).send({ name: 'Renamed', description: '' });
+  assert.equal(refused.status, 400);
+  assert.match(JSON.stringify(refused.body), /while ATS resume screening is on/);
+  assert.equal((await sa.patch(path).send({ active: false })).status, 200, 'changes that leave the JD alone still work');
+  assert.equal((await sa.patch(path).send({ description: JD })).status, 200);
+});
+
+test('an HOD reads the ATS setting for the job profile form but cannot change it', async () => {
+  const dept = await prisma.department.create({ data: { name: `ATS gate ${Date.now()}` } });
+  await prisma.adminUser.create({ data: { email: 'hod@atsgate.test', name: 'G Hod', role: 'HOD', departmentId: dept.id, passwordHash: await bcrypt.hash('hod-pass-1234', 4) } });
+  const hod = await adminSignIn({ email: 'hod@atsgate.test', password: 'hod-pass-1234' });
+  assert.equal((await hod.get('/api/admin/ats-setting')).body.data.enabled, true);
+  assert.equal((await hod.put('/api/admin/ats-setting').send({ enabled: false })).status, 403);
+});
+
+test('an Evaluator can neither read nor change the ATS setting', async () => {
   await prisma.adminUser.create({ data: { email: 'eval@atsgate.test', name: 'G Eval', role: 'EVALUATOR', passwordHash: await bcrypt.hash('eval-pass-123', 4) } });
   const ev = await adminSignIn({ email: 'eval@atsgate.test', password: 'eval-pass-123' });
   assert.equal((await ev.get('/api/admin/ats-setting')).status, 403);

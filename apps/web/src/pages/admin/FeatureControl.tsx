@@ -91,8 +91,8 @@ function AtsSetting() {
         title={on ? 'Turn off ATS screening?' : 'Turn on ATS screening?'}
         description={
           on
-            ? 'Every eligible candidate will see their exam without a resume check, including those ATS rejected.'
-            : 'New candidates who have not started will need a resume that passes the cut-off, and earlier ATS rejections apply again. Anyone who has already started keeps their exam.'
+            ? 'Every eligible candidate will see their exam without a resume check, including those ATS rejected. Job descriptions become optional.'
+            : 'New candidates who have not started will need a resume that passes the cut-off, and earlier ATS rejections apply again. Anyone who has already started keeps their exam. Job profiles without a job description can\'t be scored, so every readable resume passes there.'
         }
         confirmLabel={on ? 'Turn off' : 'Turn on'}
         isPending={set.isPending}

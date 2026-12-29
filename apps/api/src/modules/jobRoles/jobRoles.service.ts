@@ -7,7 +7,7 @@
 // without drives (blind marking). An HOD's new profile always goes to their own
 // department. Each write is audited in the same transaction as the change.
 
-import { ATS_PASS_SCORE_DEFAULT, type JobProfileType, type JobRoleCreateInput, type JobRoleDto, type JobRoleUpdateInput } from '@exam/shared';
+import { ATS_PASS_SCORE_DEFAULT, JOB_DESCRIPTION_MIN, type JobProfileType, type JobRoleCreateInput, type JobRoleDto, type JobRoleUpdateInput } from '@exam/shared';
 import { badRequest, forbidden, notFound } from '../../shared/errors.js';
 import type { AuditRecord } from '../audit/index.js';
 import { toRoundDto, type DriveRow, type RoundRow } from '../drives/index.js';
@@ -43,6 +43,8 @@ export interface JobRolesRepository {
 export interface JobRolesDeps {
   /** Every drive, for the Super Admin view. */
   listDrives(): Promise<DriveRow[]>;
+  /** Whether a job profile must have a job description now (ATS screening is on and scores against it). */
+  jdRequired?(): Promise<boolean>;
 }
 
 export type ViewerRole = 'SUPER_ADMIN' | 'EVALUATOR' | 'HOD';
@@ -90,6 +92,11 @@ export function createJobRolesService(repo: JobRolesRepository, deps: JobRolesDe
     if (!active) throw badRequest('This department is inactive.');
   }
 
+  async function checkDescription(description: string): Promise<void> {
+    if (description.length >= JOB_DESCRIPTION_MIN || !(await deps.jdRequired?.())) return;
+    throw badRequest(`Job description must be at least ${JOB_DESCRIPTION_MIN} characters while ATS resume screening is on.`);
+  }
+
   async function create(input: JobRoleCreateInput, viewer: Viewer): Promise<JobRoleDto> {
     if (viewer.role === 'HOD' && input.departmentId !== undefined && input.departmentId !== viewer.departmentId) {
       throw forbidden('You can only create job profiles in your own department.');
@@ -97,6 +104,7 @@ export function createJobRolesService(repo: JobRolesRepository, deps: JobRolesDe
     const departmentId = viewer.role === 'HOD' ? viewer.departmentId : (input.departmentId ?? null);
     if (viewer.role === 'HOD' && !departmentId) throw forbidden('Your account has no department.');
     if (departmentId) await checkDepartment(departmentId);
+    await checkDescription(input.description);
     const row = await repo.create({ name: input.name, description: input.description, atsPassScore: input.atsPassScore ?? ATS_PASS_SCORE_DEFAULT, type: input.type, refApplicantCount: input.refApplicantCount ?? 0, departmentId }, (id) => ({
       adminId: viewer.id,
       action: 'JOB_ROLE_CREATED',
@@ -117,6 +125,7 @@ export function createJobRolesService(repo: JobRolesRepository, deps: JobRolesDe
       if (input.departmentId !== undefined && input.departmentId !== viewer.departmentId) throw forbidden('Only HR can move a job profile to another department.');
     }
     if (input.departmentId) await checkDepartment(input.departmentId);
+    if (input.description !== undefined) await checkDescription(input.description);
     const actorId = viewer.id;
     const ip = viewer.ip;
     const row = await repo.update(id, input, {

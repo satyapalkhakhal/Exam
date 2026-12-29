@@ -1,6 +1,6 @@
 // modules/ats/ats.routes.ts
 // GET  /api/admin/candidates/:id/ats  ATS report (Super Admin, or the HOD of the candidate's department)
-// GET/PUT /api/admin/ats-setting      ATS screening on / off (Super Admin only)
+// GET/PUT /api/admin/ats-setting      ATS screening on / off (read: whoever edits job profiles; change: Super Admin)
 // POST /api/admin/roles/jd-file       JD file (PDF/DOCX, multipart "file") -> text for the job profile form
 
 import { requireFeature } from '../featureControl/featureControl.js';
@@ -9,6 +9,7 @@ import { ok } from '../../shared/http.js';
 import { unauthorized } from '../../shared/errors.js';
 import { ownDepartment, param } from '../../shared/middleware/departmentScope.js';
 import { adminUploadLimiter } from '../../shared/middleware/rateLimit.js';
+import { authorize } from '../../shared/middleware/authorize.js';
 import { validate } from '../../shared/middleware/validate.js';
 import { IdParamsSchema } from '../candidates/candidates.schemas.js';
 import { z } from 'zod';
@@ -55,12 +56,13 @@ export function createAtsCandidateRouter(service: AtsService, screening: AtsScre
   return r;
 }
 
-/** Mounted Super Admin only at /admin/ats-setting. */
+/** Mounted at /admin/ats-setting behind authenticateAdmin. The job profile form reads it: a JD is compulsory only while ATS is on. */
 export function createAtsSettingRouter(): Router {
   const r = Router();
-  r.get('/', wrap(async (_req, res) => ok(res, await atsSetting())));
+  r.get('/', requireFeature('JOB_PROFILES'), wrap(async (_req, res) => ok(res, await atsSetting())));
   r.put(
     '/',
+    authorize('SUPER_ADMIN'),
     validate({ body: AtsSettingSchema }),
     wrap(async (req, res) => {
       if (!req.admin) throw unauthorized();
