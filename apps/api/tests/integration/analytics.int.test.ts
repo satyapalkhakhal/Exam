@@ -114,6 +114,20 @@ test('a round across colleges: attendance, scores, MCQ totals and question figur
   assert.equal(d.questions[0].accuracyPct, 60);
 });
 
+test('with ATS switched off, a candidate waiting for resume screening counts too', async () => {
+  const candidates = async () => (await sa.get('/api/admin/analytics').query({ roundId })).body.data.candidates;
+  const reported = async () => (await sa.get('/api/admin/analytics/report').query({ roundId })).body.data;
+  try {
+    assert.equal((await sa.put('/api/admin/ats-setting').send({ enabled: false })).status, 200);
+    assert.equal(await candidates(), 9);
+    assert.match(JSON.stringify(await reported()), /AN-10/);
+  } finally {
+    assert.equal((await sa.put('/api/admin/ats-setting').send({ enabled: true })).status, 200);
+  }
+  assert.equal(await candidates(), 8);
+  assert.doesNotMatch(JSON.stringify(await reported()), /AN-10/);
+});
+
 test('a drive filter narrows it; a drive of another round is 404', async () => {
   const res = await sa.get('/api/admin/analytics').query({ roundId, driveId: driveA });
   assert.deepEqual([res.body.data.candidates, res.body.data.appeared, res.body.data.absent], [3, 2, 1]);
