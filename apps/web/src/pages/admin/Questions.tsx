@@ -5,9 +5,12 @@
 // the set (423 QUESTIONS_LOCKED); the banner explains it and offers an audited Unlock.
 // A question is Written (marked by an evaluator) or Multiple choice: 4 options A–D,
 // one correct, auto-marked (spec 2026-11-10 MCQ questions). The type is fixed once created.
+// /admin/questions lists the job profiles; /admin/questions/:jobRoleId shows one profile's
+// questions, a round at a time (?round=<id>).
 
 import { useHasFeature } from '@/lib/useHasFeature';
 import { useEffect, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -22,7 +25,7 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { GripVertical, Lock } from 'lucide-react';
+import { ArrowLeft, ChevronRight, GripVertical, Lock } from 'lucide-react';
 import { ImportWizard } from '@/components/import/ImportWizard';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -34,7 +37,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useRoles } from '@/api/admin/roles';
 import { CopyQuestionsDialog } from '@/components/admin/CopyQuestionsDialog';
-import { questionRoundOptions } from '@/lib/drivePicker';
+import { jobProfileLabel, questionProfiles, questionRoundOptions, type RoundOption } from '@/lib/drivePicker';
 import {
   QUESTION_SAMPLE_URL,
   QUESTION_TEMPLATE_URL,
@@ -230,19 +233,14 @@ function SortableRow({ q, index, locked, onEdit, onToggle }: { q: Question; inde
   );
 }
 
-export default function Questions() {
+/** One round's questions. Keyed by round, so another round's list never shows while this one loads. */
+function RoundQuestions({ option, options, locked }: { option: RoundOption; options: RoundOption[]; locked: boolean }) {
   const canEdit = useHasFeature('QUESTIONS');
   const canImport = useHasFeature('QUESTION_IMPORT');
-  const roles = useRoles();
-  const options = questionRoundOptions(roles.data ?? []);
-  const [roundId, setRoundId] = useState('');
-  const effectiveRoundId = roundId || options[0]?.id || '';
-  const option = options.find((o) => o.id === effectiveRoundId);
-  const round = roles.data?.flatMap((r) => r.rounds).find((r) => r.id === effectiveRoundId);
-  const locked = round?.questionsLocked ?? false;
-  const { data, isPending, error } = useQuestions(effectiveRoundId);
-  const reorder = useReorderQuestions(effectiveRoundId);
-  const setActive = useSetQuestionActive(effectiveRoundId);
+  const roundId = option.id;
+  const { data, isPending, error } = useQuestions(roundId);
+  const reorder = useReorderQuestions(roundId);
+  const setActive = useSetQuestionActive(roundId);
   const [copying, setCopying] = useState(false);
   const qc = useQueryClient();
 
@@ -270,24 +268,10 @@ export default function Questions() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-foreground">Questions</h1>
-        <div className="flex flex-wrap gap-2">
-          {canEdit && <Button variant="outline" disabled={!effectiveRoundId || locked} onClick={() => setCopying(true)}>Copy from another round…</Button>}
-          {canImport && <Button variant="outline" disabled={!effectiveRoundId || locked} onClick={() => setImporting(true)} title="Word or PDF question paper, or a CSV/XLSX sheet">Import questions</Button>}
-          {canEdit && <Button disabled={!effectiveRoundId || locked} onClick={() => setDialog({ editing: null })}>Add question</Button>}
-        </div>
-      </div>
-
-      <div className="max-w-md space-y-1.5">
-        <Label htmlFor="q-role">Job profile and round</Label>
-        <Select id="q-role" value={effectiveRoundId} onChange={(e) => setRoundId(e.target.value)}>
-          {options.map((o) => {
-            const count = roles.data?.flatMap((r) => r.rounds).find((r) => r.id === o.id)?.counts.questions ?? 0;
-            return <option key={o.id} value={o.id}>{o.label} ({count})</option>;
-          })}
-        </Select>
-        <p className="text-xs text-muted-foreground">Every college's drive of this round uses these questions.</p>
+      <div className="flex flex-wrap gap-2">
+        {canEdit && <Button disabled={locked} onClick={() => setDialog({ editing: null })}>Add question</Button>}
+        {canImport && <Button variant="outline" disabled={locked} onClick={() => setImporting(true)} title="Word or PDF question paper, or a CSV/XLSX sheet">Import questions</Button>}
+        {canEdit && <Button variant="outline" disabled={locked} onClick={() => setCopying(true)}>Copy from another round…</Button>}
       </div>
 
       {locked && (
@@ -296,11 +280,11 @@ export default function Questions() {
           <Button size="sm" variant="outline" onClick={() => setUnlocking(true)}>Unlock</Button>
         </div>
       )}
-      {(error || roles.error || actionError) && (
-        <p className="text-sm text-destructive" role="alert">{(error ?? roles.error ?? actionError)?.message}</p>
+      {(error || actionError) && (
+        <p className="text-sm text-destructive" role="alert">{(error ?? actionError)?.message}</p>
       )}
 
-      {isPending && effectiveRoundId && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
       {data && items.length === 0 && <p className="text-sm text-muted-foreground">No questions for this round yet.</p>}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={items.map((q) => q.id)} strategy={verticalListSortingStrategy}>
@@ -313,9 +297,9 @@ export default function Questions() {
       </DndContext>
       {items.length > 0 && <Badge variant="outline">{items.filter((q) => q.active).length} active of {items.length}</Badge>}
 
-      <QuestionDialog roundId={effectiveRoundId} editing={dialog?.editing ?? null} open={dialog !== null} onClose={() => setDialog(null)} />
-      <UnlockDialog roundId={effectiveRoundId} open={unlocking} onClose={() => setUnlocking(false)} />
-      <CopyQuestionsDialog target={copying && option ? { roundId: option.id, label: option.label } : null} onClose={() => setCopying(false)} />
+      <QuestionDialog roundId={roundId} editing={dialog?.editing ?? null} open={dialog !== null} onClose={() => setDialog(null)} />
+      <UnlockDialog roundId={roundId} open={unlocking} onClose={() => setUnlocking(false)} />
+      <CopyQuestionsDialog target={copying ? { roundId: option.id, label: option.label } : null} onClose={() => setCopying(false)} />
       <Dialog open={importing} onOpenChange={setImporting}>
         <DialogContent className="max-w-3xl">
           <DialogHeader>
@@ -326,7 +310,7 @@ export default function Questions() {
             <ImportWizard
               kind="QUESTIONS"
               targets={options.map((o) => ({ id: o.id, name: o.label }))}
-              defaultTargetId={effectiveRoundId}
+              defaultTargetId={roundId}
               templateUrl={QUESTION_TEMPLATE_URL}
               sampleUrl={QUESTION_SAMPLE_URL}
               previewFn={previewQuestionImport}
@@ -336,6 +320,88 @@ export default function Questions() {
           </div>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** /admin/questions/:jobRoleId */
+export function ProfileQuestions() {
+  const { jobRoleId } = useParams();
+  const [params, setParams] = useSearchParams();
+  const { data, isPending, error } = useRoles();
+  const role = data?.find((r) => r.id === jobRoleId);
+  const options = role ? questionRoundOptions([role]) : [];
+  const option = options.find((o) => o.id === params.get('round')) ?? options[0];
+  const round = role?.rounds.find((r) => r.id === option?.id);
+
+  return (
+    <div className="space-y-4">
+      <div className="space-y-2">
+        <Link to="/admin/questions" className="inline-flex items-center gap-1 rounded text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <ArrowLeft className="h-4 w-4" aria-hidden /> All job profiles
+        </Link>
+        <h1 className="text-xl font-semibold text-foreground">{role ? `${jobProfileLabel(role)} questions` : 'Questions'}</h1>
+      </div>
+      {isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
+      {data && !role && <p className="text-sm text-muted-foreground">This job profile was not found.</p>}
+      {role && !option && <p className="text-sm text-muted-foreground">This job profile has no round that takes questions.</p>}
+      {role && option && round && (
+        <>
+          <div className="max-w-md space-y-1.5">
+            <Label htmlFor="q-round">Round</Label>
+            <Select id="q-round" value={option.id} onChange={(e) => setParams({ round: e.target.value }, { replace: true })}>
+              {options.map((o) => {
+                const r = role.rounds.find((x) => x.id === o.id)!;
+                return <option key={o.id} value={o.id}>Round {r.roundNumber}{r.name ? ` · ${r.name}` : ''} ({r.counts.questions})</option>;
+              })}
+            </Select>
+            <p className="text-xs text-muted-foreground">Every college's drive of this round uses these questions.</p>
+          </div>
+          <RoundQuestions key={option.id} option={option} options={options} locked={round.questionsLocked} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** /admin/questions: the job profiles; each opens its own questions. */
+export default function Questions() {
+  const { data, isPending, error } = useRoles();
+  const profiles = questionProfiles(data ?? []);
+  return (
+    <div className="space-y-4">
+      <div>
+        <h1 className="text-xl font-semibold text-foreground">Questions</h1>
+        <p className="text-sm text-muted-foreground">Choose a job profile to see its questions.</p>
+      </div>
+      {isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
+      {data && profiles.length === 0 && <p className="text-sm text-muted-foreground">No job profiles yet.</p>}
+      <ul className="space-y-2">
+        {profiles.map(({ role, rounds, questions }) => (
+          <li key={role.id}>
+            <Link
+              to={`/admin/questions/${encodeURIComponent(role.id)}`}
+              className="flex items-center gap-3 rounded-lg border border-border bg-card p-4 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="min-w-0 flex-1 space-y-1">
+                <span className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
+                  {jobProfileLabel(role)}
+                  {!role.active && <Badge variant="outline">Inactive</Badge>}
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  {role.department ? `${role.department.name} · ` : ''}{plural(rounds, 'round')}
+                </span>
+              </span>
+              <span className="shrink-0 text-sm text-muted-foreground">{plural(questions, 'question')}</span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+            </Link>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

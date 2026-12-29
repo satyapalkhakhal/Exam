@@ -59,3 +59,10 @@ export function copyResultText(r: { copied: number; skippedDuplicates?: number }
 
 /** Rounds that can hold questions: a face-to-face interview round has none. */
 export const questionRoundOptions = (roles: JobRoleDto[]): RoundOption[] => roundOptions(roles).filter((o) => o.type !== 'INTERVIEW');
+
+/** The Questions tab's list: each job profile with its question-holding rounds and their question total. */
+export const questionProfiles = (roles: JobRoleDto[]): { role: JobRoleDto; rounds: number; questions: number }[] =>
+  roles.map((role) => {
+    const rounds = role.rounds.filter((r) => r.type !== 'INTERVIEW');
+    return { role, rounds: rounds.length, questions: rounds.reduce((n, r) => n + r.counts.questions, 0) };
+  });
