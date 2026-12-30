@@ -7,6 +7,8 @@
 // - buildRejectionEmail: tells a candidate they were not selected.
 // - buildAssignmentEmail: sends a shortlisted candidate their Round 2 project
 //   assignment (the file goes as an attachment; the email names it).
+// - buildRoundDetailsEmail: exam details or interview invite for the candidate's round.
+// - buildTimingUpdatedEmail: tells a candidate their online round has new times.
 // Each returns { subject, html, text }, the shape sendEmail takes. The subject
 // and the body paragraphs come from an editable template { subject, body } with
 // {placeholder} tokens (the built-in defaults below when none is given); the
@@ -349,6 +351,17 @@ export const DEFAULT_EMAIL_TEMPLATES: Record<EmailTemplateKey, EmailTemplate> = 
       'Congratulations! You have qualified for the {roundName}: a face-to-face interview for the {role} role.',
       'The interview details are below. Please arrive 15 minutes early and carry a government photo ID, a printed copy of your resume and this email.',
       'Please confirm your attendance by replying to {contactEmail}.',
+    ].join('\n\n'),
+  },
+  // Any online round, Round 1 included, so nothing here says the candidate qualified. The new
+  // times are in a fixed box above this text, so a blank start or end never leaves a gap in it.
+  TIMING_UPDATED: {
+    subject: 'Revised timing: {roundName} — {role}',
+    body: [
+      'Dear {firstName},',
+      'The timing of your {roundName} for the {role} role has changed. Please follow the new timing shown above and ignore the timing in our earlier email.',
+      'Log in to the exam portal with your registered email ID and OTP during the new timing. Use a laptop or desktop with a stable internet connection, and allow location access when asked.',
+      'We are sorry for the inconvenience. If you have any questions, write to us at {contactEmail} and quote your candidate code.',
     ].join('\n\n'),
   },
 };
@@ -723,6 +736,73 @@ export function buildRoundDetailsEmail(kind: 'EXAM_DETAILS' | 'INTERVIEW_INVITE'
     `Best wishes,\n${SIGN_OFF_TEAM}`,
     '',
     textFooter(contact, true),
+  ].join('\n');
+  return { subject, html, text };
+}
+
+// ---- 6. Updated timing of an online round ------------------------------------------
+
+/** The new window leads the email in a fixed box. No "Shortlisted" pill: it also goes to Round 1 candidates. */
+export function buildTimingUpdatedEmail(p: RoundDetailsEmailParams, template: EmailTemplate = DEFAULT_EMAIL_TEMPLATES.TIMING_UPDATED): EmailContent {
+  const contact = p.contactEmail ?? DEFAULT_HR_CONTACT;
+  const loginUrl = p.loginUrl ?? RESULT_PORTAL_URL;
+  const startsAt = p.startsAt ? formatIst(p.startsAt) : '';
+  const endsAt = p.endsAt ? formatIst(p.endsAt) : '';
+  const values = {
+    ...commonValues(p, contact),
+    roundName: p.roundName,
+    startsAt,
+    endsAt,
+    durationMinutes: p.durationMinutes ? String(p.durationMinutes) : '',
+    loginLink: loginUrl,
+  };
+  const subject = oneLine(fillPlaceholders(template.subject, values));
+  const paras = bodyParagraphs(fillPlaceholders(template.body, values));
+
+  const times: Row[] = [];
+  if (startsAt) times.push(['Opens', startsAt]);
+  if (endsAt) times.push(['Closes', endsAt]);
+  const rows: Row[] = [...roleRows({ ...p, roundNumber: null }), ['Candidate code', p.candidateCode], ['Round', p.roundName], ['Mode', 'Online']];
+  if (p.durationMinutes) rows.push(['Duration', `${p.durationMinutes} minutes`]);
+  const notes = (p.details?.instructions ?? '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const timesHtml =
+    `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border:2px solid ${C.primary};background:${C.lav};border-radius:10px;margin:0 0 20px"><tr><td style="padding:14px 16px">` +
+    `<div style="font-size:11px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:${C.primary}">New timing</div>` +
+    times.map(([label, value]) => `<div style="font-size:16px;line-height:1.5;color:${C.ink};margin-top:6px">${label}: <b>${escapeHtml(value)}</b></div>`).join('') +
+    '</td></tr></table>';
+  const notesHtml = notes.length
+    ? `<p style="margin:0 0 6px;font-size:14px;font-weight:bold;color:${C.ink}">Please note</p>` +
+      `<ul style="margin:0 0 16px;padding-left:20px;font-size:14px;line-height:1.65;color:${C.ink}">${notes.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`
+    : '';
+  const html = layout({
+    preheader: `New timing: ${times.map(([label, value]) => `${label} ${value}`).join(', ')}.`,
+    heading: `Your ${p.roundName} timing has changed`,
+    contact,
+    bodyHtml:
+      timesHtml +
+      templateParagraphsHtml(paras) +
+      detailsTableHtml(rows) +
+      buttonHtml(loginUrl, 'Log in to the exam portal') +
+      notesHtml +
+      paragraphsHtml([`Best wishes,<br>${SIGN_OFF_TEAM}`]),
+  });
+  const text = [
+    'New timing:',
+    detailsText(times),
+    '',
+    ...paras.flatMap((x) => [x, '']),
+    detailsText(rows),
+    '',
+    `Log in to the exam portal: ${loginUrl}`,
+    ...(notes.length ? ['', 'Please note:', ...notes.map((l) => `  - ${l}`)] : []),
+    '',
+    `Best wishes,\n${SIGN_OFF_TEAM}`,
+    '',
+    textFooter(contact),
   ].join('\n');
   return { subject, html, text };
 }

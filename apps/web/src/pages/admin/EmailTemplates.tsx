@@ -127,7 +127,7 @@ export default function EmailTemplates() {
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold text-foreground">Email templates</h1>
-      <p className="text-sm text-muted-foreground">Emails are sent manually from Candidates, the Leaderboard or a candidate's page. Exam details and Interview invite go to candidates in that kind of round. Nothing is sent automatically.</p>
+      <p className="text-sm text-muted-foreground">Emails are sent manually from Candidates, the Leaderboard or a candidate's page. Exam details, Interview invite and Updated timing go to candidates in that kind of round. Nothing is sent automatically.</p>
       <Tabs defaultValue={data[0]?.key ?? 'sent'}>
         <TabsList>
           {data.map((t) => <TabsTrigger key={t.key} value={t.key}>{t.name}</TabsTrigger>)}

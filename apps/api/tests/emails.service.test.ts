@@ -138,7 +138,7 @@ const send = (over: Partial<EmailSendInput> & Pick<EmailSendInput, 'candidateIds
 test('templates list as defaults until saved, then as custom with who saved them', async () => {
   const { service } = setup();
   const before = (await service.listTemplates()).templates;
-  assert.deepEqual(before.map((t) => t.key), ['SUBMISSION_RECEIVED', 'SHORTLISTED', 'REJECTED', 'ASSIGNMENT', 'EXAM_DETAILS', 'INTERVIEW_INVITE']);
+  assert.deepEqual(before.map((t) => t.key), ['SUBMISSION_RECEIVED', 'SHORTLISTED', 'REJECTED', 'ASSIGNMENT', 'EXAM_DETAILS', 'INTERVIEW_INVITE', 'TIMING_UPDATED']);
   assert.ok(before.every((t) => t.isDefault && t.updatedAt === null));
   assert.equal(before[0]!.subject, DEFAULT_EMAIL_TEMPLATES.SUBMISSION_RECEIVED.subject);
   assert.ok(before[0]!.placeholders.some((p) => p.token === '{submittedAt}'));
@@ -544,4 +544,38 @@ test('round details previews render with sample data', async () => {
   assert.match(exam.subject, /Round 2 details/);
   const invite = await service.renderPreview('INTERVIEW_INVITE', {});
   assert.match(invite.text, /Venue: /);
+});
+
+test('Updated timing: new times from the drive lead the email, with no shortlisted wording for Round 1', async () => {
+  const round1 = { ...ROUND2, number: 1 };
+  const { service, created } = setup({
+    candidates: [
+      cand(1, { round: round1, attempt: null }),
+      cand(2, { round: INTERVIEW, attempt: null }),
+      cand(3, { round: round1 }),
+      cand(4, { round: { ...round1, windowStart: null, windowEnd: null }, attempt: null }),
+      cand(5, { round: { ...round1, windowEnd: null }, attempt: null }),
+    ],
+  });
+  const r = await service.send(
+    send({ template: 'TIMING_UPDATED', candidateIds: [1, 2, 3, 4, 5].map(id), nextRound: { instructions: 'Keep <b>ID</b> handy' } }),
+    ADMIN,
+  );
+  assert.equal(r.queued, 2);
+  assert.deepEqual(r.skipped.map((x) => [x.candidateId, x.reason]), [[id(2), 'WRONG_ROUND'], [id(3), 'ALREADY_SUBMITTED'], [id(4), 'NO_WINDOW']]);
+  const d = created[0]!;
+  assert.equal(d.subject, 'Revised timing: Round 1 — Backend Engineer');
+  assert.match(d.text, /^New timing:\n  Opens: 20 Dec 2026, 10:00 am IST\n  Closes: 20 Dec 2026, 6:00 pm IST\n/);
+  assert.ok(d.html.indexOf('New timing</div>') < d.html.indexOf('Dear Person'));
+  assert.doesNotMatch(d.html + d.text, /shortlisted|congratulations|qualif/i);
+  assert.match(d.html, /Keep &lt;b&gt;ID&lt;\/b&gt; handy/);
+  assert.doesNotMatch(created[1]!.text, /Closes/);
+});
+
+test('Updated timing: skipped when already sent unless resent; preview renders', async () => {
+  const { service } = setup({ candidates: [cand(1, { round: ROUND2, attempt: null })], active: [id(1)] });
+  const again = send({ template: 'TIMING_UPDATED', candidateIds: [id(1)] });
+  assert.equal((await service.send(again, ADMIN)).skipped[0]?.reason, 'ALREADY_SENT');
+  assert.equal((await service.send({ ...again, resend: true }, ADMIN)).queued, 1);
+  assert.match((await service.renderPreview('TIMING_UPDATED', {})).subject, /^Revised timing: Round 1/);
 });

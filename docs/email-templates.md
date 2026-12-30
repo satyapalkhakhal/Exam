@@ -6,6 +6,8 @@ Decided by the user: two templates, **Submission received** and **Shortlisted fo
 
 **2026-11-25:** a fourth template, **Round 2 assignment** (`ASSIGNMENT`), sends a shortlisted candidate their Round 2 project assignment as an **attachment uploaded in the Send email dialog**. The default wording is HR's text, role-neutral (`{fullName}`, `{role}`), signed "Talent Acquisition Team, Arihant Capital Markets Ltd.". See "Attachments" below.
 
+**2026-12-30:** **Updated timing** (`TIMING_UPDATED`) tells candidates in an online test or project round (any round, Round 1 included) that the timing changed. The new start and end come from the candidate's drive and are shown in a fixed box above the body; there is no "Shortlisted" badge. Skipped: interview rounds (`WRONG_ROUND`), candidates who already submitted the exam (`ALREADY_SUBMITTED`) and drives with neither a start nor an end time (`NO_WINDOW`). A second change needs "Send again to candidates who already received it".
+
 Contract types: `packages/shared/src/schemas/emails.ts`. Existing builders: `apps/api/src/modules/messaging/candidateEmails.ts`.
 
 ## Templates

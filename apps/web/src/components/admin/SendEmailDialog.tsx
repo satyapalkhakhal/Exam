@@ -24,6 +24,7 @@ const TEMPLATE_LABEL: Record<EmailTemplateKey, string> = {
   ASSIGNMENT: 'Round 2 assignment',
   EXAM_DETAILS: 'Exam details (test or project round)',
   INTERVIEW_INVITE: 'Interview invite (face-to-face)',
+  TIMING_UPDATED: 'Updated timing (test or project round)',
 };
 const ACCEPT = Object.keys(EMAIL_ATTACHMENT_TYPES).join(',');
 
@@ -114,6 +115,11 @@ export function SendEmailDialog({
               {variant && <NextRoundFields idPrefix="se" value={round} onChange={setRound} variant={variant} />}
               {template === 'EXAM_DETAILS' && <p className="text-xs text-muted-foreground">The window and login link come from each candidate&apos;s drive. Only candidates in a test or project round are sent this.</p>}
               {template === 'INTERVIEW_INVITE' && <p className="text-xs text-muted-foreground">Only candidates in a face-to-face interview round are sent this.</p>}
+              {template === 'TIMING_UPDATED' && (
+                <p className="text-sm font-medium">
+                  Save the new times on the drive first: each candidate is sent the times on their drive. Candidates who already submitted, or whose drive has no times, are skipped.
+                </p>
+              )}
               {missing && <p role="status" className="text-sm text-muted-foreground">{missing}.</p>}
               {needsFile && (
                 <div className="space-y-1.5">

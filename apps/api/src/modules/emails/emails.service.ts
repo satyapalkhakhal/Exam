@@ -38,6 +38,7 @@ import {
   buildRoundDetailsEmail,
   buildShortlistEmail,
   buildSubmissionEmail,
+  buildTimingUpdatedEmail,
   unknownPlaceholders,
   type AssessmentSummary,
   type EmailContent,
@@ -285,6 +286,21 @@ export function createEmailsService(deps: EmailsDeps) {
         template,
       );
     }
+    if (key === 'TIMING_UPDATED') {
+      const start = new Date(Date.now() + 3 * 86_400_000);
+      return buildTimingUpdatedEmail(
+        {
+          ...base,
+          roundName: 'Round 1',
+          startsAt: start,
+          endsAt: new Date(start.getTime() + 8 * 3_600_000),
+          durationMinutes: 60,
+          loginUrl: deps.loginUrl,
+          details: toNextRound(input.nextRound),
+        },
+        template,
+      );
+    }
     const now = Date.now();
     const sample: AssessmentSummary = {
       startedAt: new Date(now - 52.5 * 60_000),
@@ -328,20 +344,17 @@ export function createEmailsService(deps: EmailsDeps) {
     }
     if (key === 'REJECTED') return buildRejectionEmail(base, template);
     if (key === 'ASSIGNMENT') return buildAssignmentEmail({ ...base, attachmentName }, template);
-    if (key === 'EXAM_DETAILS' || key === 'INTERVIEW_INVITE') {
-      return buildRoundDetailsEmail(
-        key,
-        {
-          ...base,
-          roundName: c.round.name?.trim() || `Round ${c.round.number}`,
-          startsAt: c.round.windowStart,
-          endsAt: c.round.windowEnd,
-          durationMinutes: c.round.type === 'TEST' ? c.round.durationMinutes : null,
-          loginUrl: deps.loginUrl,
-          details: nextRound,
-        },
-        template,
-      );
+    if (key === 'EXAM_DETAILS' || key === 'INTERVIEW_INVITE' || key === 'TIMING_UPDATED') {
+      const params = {
+        ...base,
+        roundName: c.round.name?.trim() || `Round ${c.round.number}`,
+        startsAt: c.round.windowStart,
+        endsAt: c.round.windowEnd,
+        durationMinutes: c.round.type === 'TEST' ? c.round.durationMinutes : null,
+        loginUrl: deps.loginUrl,
+        details: nextRound,
+      };
+      return key === 'TIMING_UPDATED' ? buildTimingUpdatedEmail(params, template) : buildRoundDetailsEmail(key, params, template);
     }
     const a = c.attempt;
     return buildSubmissionEmail(
@@ -365,6 +378,11 @@ export function createEmailsService(deps: EmailsDeps) {
     if (key === 'REJECTED' && c.result !== 'REJECTED') return 'NOT_REJECTED';
     if (key === 'EXAM_DETAILS' && c.round.type === 'INTERVIEW') return 'WRONG_ROUND';
     if (key === 'INTERVIEW_INVITE' && c.round.type !== 'INTERVIEW') return 'WRONG_ROUND';
+    if (key === 'TIMING_UPDATED') {
+      if (c.round.type === 'INTERVIEW') return 'WRONG_ROUND';
+      if (c.attempt && (c.attempt.status === 'SUBMITTED' || c.attempt.status === 'AUTO_SUBMITTED')) return 'ALREADY_SUBMITTED';
+      if (!c.round.windowStart && !c.round.windowEnd) return 'NO_WINDOW';
+    }
     return alreadySent ? 'ALREADY_SENT' : null;
   }
 
@@ -388,7 +406,7 @@ export function createEmailsService(deps: EmailsDeps) {
     const nextRound =
       input.template === 'SHORTLISTED' || input.template === 'INTERVIEW_INVITE'
         ? toNextRound(input.nextRound)
-        : input.template === 'EXAM_DETAILS' && input.nextRound?.instructions
+        : (input.template === 'EXAM_DETAILS' || input.template === 'TIMING_UPDATED') && input.nextRound?.instructions
           ? { instructions: input.nextRound.instructions }
           : undefined;
     const contact = contactOf(cfg);
