@@ -97,6 +97,8 @@ export const SKIP_REASON_LABEL: Record<EmailSkipReason, string> = {
   NOT_REJECTED: 'Is not rejected',
   ALREADY_SENT: 'Already received this email',
   WRONG_ROUND: 'Not in a round this email fits',
+  NO_WINDOW: 'Their drive has no start or end time',
+  ALREADY_SUBMITTED: 'Already submitted the exam',
 };
 
 export function skipReasonLabel(reason: EmailSkipReason): string {
@@ -128,17 +130,17 @@ export function decisionTitle(decision: CandidateResult, count: number, intervie
   return `${verb} ${count} candidate${count === 1 ? '' : 's'}`;
 }
 
-/** Which "next round" fields a template takes: SHORTLISTED all, INTERVIEW_INVITE the interview ones, EXAM_DETAILS only instructions. */
+/** Which "next round" fields a template takes: SHORTLISTED all, INTERVIEW_INVITE the interview ones, EXAM_DETAILS and TIMING_UPDATED only instructions. */
 export type NextRoundVariant = 'shortlist' | 'interview' | 'instructions';
 
 export function nextRoundVariant(template: EmailTemplateKey): NextRoundVariant | null {
   if (template === 'SHORTLISTED') return 'shortlist';
   if (template === 'INTERVIEW_INVITE') return 'interview';
-  if (template === 'EXAM_DETAILS') return 'instructions';
+  if (template === 'EXAM_DETAILS' || template === 'TIMING_UPDATED') return 'instructions';
   return null;
 }
 
-/** The nextRound payload for a template; for EXAM_DETAILS only the instructions go. */
+/** The nextRound payload for a template; for EXAM_DETAILS and TIMING_UPDATED only the instructions go. */
 export function nextRoundFor(template: EmailTemplateKey, f: NextRoundForm): NextRoundInput | undefined {
   const variant = nextRoundVariant(template);
   if (!variant) return undefined;

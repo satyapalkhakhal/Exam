@@ -7,7 +7,7 @@
 
 import { z } from 'zod';
 
-export const EMAIL_TEMPLATE_KEYS = ['SUBMISSION_RECEIVED', 'SHORTLISTED', 'REJECTED', 'ASSIGNMENT', 'EXAM_DETAILS', 'INTERVIEW_INVITE'] as const;
+export const EMAIL_TEMPLATE_KEYS = ['SUBMISSION_RECEIVED', 'SHORTLISTED', 'REJECTED', 'ASSIGNMENT', 'EXAM_DETAILS', 'INTERVIEW_INVITE', 'TIMING_UPDATED'] as const;
 export const EmailTemplateKeySchema = z.enum(EMAIL_TEMPLATE_KEYS);
 export type EmailTemplateKey = z.infer<typeof EmailTemplateKeySchema>;
 
@@ -21,15 +21,17 @@ export const EMAIL_TEMPLATE_PLACEHOLDERS: Record<EmailTemplateKey, readonly stri
   ASSIGNMENT: [...COMMON_EMAIL_PLACEHOLDERS],
   EXAM_DETAILS: [...COMMON_EMAIL_PLACEHOLDERS, 'roundName', 'startsAt', 'endsAt', 'durationMinutes', 'loginLink'],
   INTERVIEW_INVITE: [...COMMON_EMAIL_PLACEHOLDERS, 'roundName', 'scheduledAt', 'venue'],
+  TIMING_UPDATED: [...COMMON_EMAIL_PLACEHOLDERS, 'roundName', 'startsAt', 'endsAt', 'durationMinutes', 'loginLink'],
 };
 
 /**
  * Round details emails, sent by HR to candidates already in that round's drive:
  * EXAM_DETAILS for an online test or project round (window and login link come
  * from the candidate's drive), INTERVIEW_INVITE for a face-to-face interview round
- * (date/time and venue entered when sending, in nextRound).
+ * (date/time and venue entered when sending, in nextRound), TIMING_UPDATED for an
+ * online round whose drive window changed (the new window comes from the drive).
  */
-export const ROUND_DETAILS_TEMPLATES: readonly EmailTemplateKey[] = ['EXAM_DETAILS', 'INTERVIEW_INVITE'];
+export const ROUND_DETAILS_TEMPLATES: readonly EmailTemplateKey[] = ['EXAM_DETAILS', 'INTERVIEW_INVITE', 'TIMING_UPDATED'];
 
 /** Templates that carry a file uploaded when sending (the assignment). */
 export const ATTACHMENT_TEMPLATES: readonly EmailTemplateKey[] = ['ASSIGNMENT'];
@@ -94,7 +96,7 @@ export const EmailSendSchema = z.object({
   candidateIds: z.array(z.string().uuid()).min(1).max(1_000),
   /**
    * SHORTLISTED: the next round's details. INTERVIEW_INVITE: scheduledAt and venue are required
-   * (mode, link, instructions, confirmBy optional). EXAM_DETAILS: instructions only (optional).
+   * (mode, link, instructions, confirmBy optional). EXAM_DETAILS and TIMING_UPDATED: instructions only (optional).
    */
   nextRound: NextRoundSchema.optional(),
   /** Send even to candidates who already have a QUEUED or SENT email of this template. */
@@ -141,8 +143,11 @@ export interface EmailRenderedDto {
   text: string;
 }
 
-/** WRONG_ROUND: Exam details to someone in an interview round, or an Interview invite to someone in a test/project round. */
-export type EmailSkipReason = 'NOT_FOUND' | 'INELIGIBLE' | 'NOT_SUBMITTED' | 'NOT_SHORTLISTED' | 'NOT_REJECTED' | 'ALREADY_SENT' | 'WRONG_ROUND';
+/**
+ * WRONG_ROUND: Exam details or Updated timing to someone in an interview round, or an Interview invite to someone in a test/project round.
+ * NO_WINDOW / ALREADY_SUBMITTED (Updated timing only): the drive has no start or end time, or the candidate already submitted the exam.
+ */
+export type EmailSkipReason = 'NOT_FOUND' | 'INELIGIBLE' | 'NOT_SUBMITTED' | 'NOT_SHORTLISTED' | 'NOT_REJECTED' | 'ALREADY_SENT' | 'WRONG_ROUND' | 'NO_WINDOW' | 'ALREADY_SUBMITTED';
 
 export interface EmailSendResultDto {
   batchId: string;
