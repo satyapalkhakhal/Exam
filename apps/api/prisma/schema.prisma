@@ -47,6 +47,7 @@ enum EmailTemplateKey {
   ASSIGNMENT
   EXAM_DETAILS
   INTERVIEW_INVITE
+  TIMING_UPDATED
 }
 
 // HR's outcome for an application, kept apart from its exam progress (status).

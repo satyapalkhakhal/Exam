@@ -32,6 +32,11 @@ export const EMAIL_TEMPLATE_META: Record<EmailTemplateKey, { name: string; descr
     name: 'Interview invite',
     description: 'Invites a candidate in a face-to-face interview round. You enter the date, time and venue when sending.',
   },
+  TIMING_UPDATED: {
+    name: 'Updated timing',
+    description:
+      'Tells a candidate in an online round (any round) that the timing has changed. The new times are shown at the top and come from their drive, so save them on the drive before sending.',
+  },
 };
 
 const PLACEHOLDER_DESCRIPTIONS: Record<string, string> = {

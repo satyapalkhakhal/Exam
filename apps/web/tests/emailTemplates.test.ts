@@ -77,6 +77,7 @@ test('formatFileSize', () => {
 test('round details templates: variant, payload and missing fields', async () => {
   const { nextRoundVariant, nextRoundFor, nextRoundMissing } = await import('../src/lib/emailTemplates.js');
   assert.equal(nextRoundVariant('EXAM_DETAILS'), 'instructions');
+  assert.equal(nextRoundVariant('TIMING_UPDATED'), 'instructions');
   assert.equal(nextRoundVariant('INTERVIEW_INVITE'), 'interview');
   assert.equal(nextRoundVariant('REJECTED'), null);
   const f = { ...EMPTY_NEXT_ROUND, instructions: ' Bring ID ', venue: ' Hall A ', scheduledAt: '2026-12-20T10:00' };
