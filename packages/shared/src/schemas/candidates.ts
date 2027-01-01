@@ -214,6 +214,9 @@ export interface CandidateRowDto {
   driveId: string;
   driveDisplayName: string;
   roundNumber: number;
+  roundType: RoundType;
+  /** PROJECT rounds: something has been handed in. */
+  projectSubmitted: boolean;
   collegeShortCode: string;
   status: CandidateStatus;
   result: CandidateResult | null;
@@ -242,8 +245,50 @@ export interface CandidateListItemDto extends CandidateRowDto {
   exam: CandidateExamStatsDto | null;
   /** Other candidates who started within 100 m and ±2 h; null without a start location. */
   nearbyCount: number | null;
-  /** The same person's other entries (other drives). */
+  /** The same person's entries for other job profiles (other rounds of this one are in the candidate's profile). */
   otherApplications: { driveDisplayName: string; status: CandidateStatus; result: CandidateResult | null }[];
+}
+
+/** One round of a person's application to a job profile, as listed in their profile. */
+export interface CandidateRoundDto {
+  /** The candidate id of this round's entry. */
+  id: string;
+  candidateCode: string;
+  roundNumber: number;
+  roundName: string | null;
+  roundType: RoundType;
+  status: CandidateStatus;
+  result: CandidateResult | null;
+  resultAt: string | null;
+  projectSubmitted: boolean;
+  eligible: boolean;
+  /** Closed automatically because an earlier round rejected the person. */
+  closedByRejection: boolean;
+  /** Where the person stands now. */
+  current: boolean;
+  evaluated: boolean;
+  /** Only once the evaluation is submitted. */
+  totalMarks: number | null;
+  maxMarks: number | null;
+  percentage: number | null;
+}
+
+type StageInput = Pick<CandidateRowDto, 'roundType' | 'projectSubmitted' | 'status'> & { evaluated: boolean; result: CandidateResult | null };
+
+/** How far the person is in this round, whatever the decision. */
+export function roundProgressText(r: StageInput): string {
+  if (r.roundType === 'INTERVIEW') return r.result ? 'Interview done' : 'Interview pending';
+  if (r.roundType === 'PROJECT') return r.projectSubmitted ? 'Project submitted' : 'Project not submitted';
+  if (r.evaluated) return 'Evaluated';
+  if (r.status === 'NOT_STARTED') return 'Not started';
+  return r.status === 'IN_PROGRESS' ? 'In progress' : 'Submitted';
+}
+
+/** Where a person stands, in one phrase: "Round 3: Interview pending", "Rejected in Round 2". */
+export function currentStatusText(r: StageInput & { roundNumber: number }): string {
+  if (r.result === 'REJECTED') return `Rejected in Round ${r.roundNumber}`;
+  if (r.result === 'SHORTLISTED') return r.roundType === 'INTERVIEW' ? `Selected in Round ${r.roundNumber}` : `Round ${r.roundNumber}: Shortlisted`;
+  return `Round ${r.roundNumber}: ${roundProgressText(r)}`;
 }
 
 /** Every candidate matching the list filters (for "select all matching"), capped at CANDIDATE_BULK_MAX. */
@@ -293,7 +338,9 @@ export interface CandidateDetailDto {
   attempt: { id: string; status: string; startedAt: string; submittedAt: string | null; evaluated: boolean } | null;
   activity: { items: { id: string; type: string; createdAt: string; detail: unknown }[]; total: number; page: number; pageSize: number };
   flags: CandidateFlagsDto;
-  /** The same person's other applications (same account), excluding this one. */
+  /** Every round of this person's application to this job profile, in round order (this entry included). */
+  rounds: CandidateRoundDto[];
+  /** The same person's entries for other job profiles. */
   otherApplications: { id: string; candidateCode: string; jobRole: { id: string; name: string }; driveDisplayName: string; status: string; result: CandidateResult | null }[];
   /** A row whose fromResult differs from toResult is a result change (decision, or cleared by a reopen/reset). */
   history: {

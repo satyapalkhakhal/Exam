@@ -25,6 +25,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { SendEmailDialog } from '@/components/admin/SendEmailDialog';
 import { ResultBadge } from '@/components/admin/ResultBadge';
 import { EmailDispatchTable } from '@/components/admin/EmailDispatchTable';
+import { CandidateRounds } from '@/components/admin/CandidateRounds';
 import { CandidateFiles } from '@/components/admin/CandidateFiles';
 import { AtsReport } from '@/components/admin/AtsReport';
 import { useRoles } from '@/api/admin/roles';
@@ -45,7 +46,7 @@ import { templateForResult } from '@/lib/emailTemplates';
 import { historyChangeText } from '@/lib/historyChange';
 import { contactPatch } from '@/lib/contactPatch';
 import { statusText } from './Candidates';
-import { AdminRole, CANDIDATE_SOURCES, CANDIDATE_SOURCE_DETAIL_LABELS, CANDIDATE_SOURCE_LABELS } from '@exam/shared';
+import { AdminRole, CANDIDATE_SOURCES, CANDIDATE_SOURCE_DETAIL_LABELS, CANDIDATE_SOURCE_LABELS, roundProgressText } from '@exam/shared';
 import { useHasFeature } from '@/lib/useHasFeature';
 import { useAdminAuth } from '@/stores/adminAuth';
 
@@ -277,8 +278,13 @@ function ReasonDialog({ open, title, description, confirmLabel, error, pending, 
 
 export const osmUrl = (lat: number, lon: number) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}`;
 
+/** Opening another round of the same person starts afresh (tab, activity page, dialogs). */
 export default function CandidateDetail() {
   const { id = '' } = useParams();
+  return <CandidateProfile key={id} id={id} />;
+}
+
+function CandidateProfile({ id }: { id: string }) {
   const [activityPage, setActivityPage] = useState(1);
   const { data, isPending, error } = useCandidate(id, activityPage);
   const eligibility = useSetEligibility(id);
@@ -296,6 +302,7 @@ export default function CandidateDetail() {
   if (error || !data) return <p className="text-sm text-destructive" role="alert">{error?.message ?? 'Candidate not found'}</p>;
   const { candidate: c, loginLogs, activity, flags, history, attempt } = data;
   const otherApplications = data.otherApplications ?? [];
+  const isInterview = data.roundType === 'INTERVIEW';
   const integrity = flags?.integrity;
   const locationFlags = flags?.location ?? [];
   const flagTotal = (integrity ? integrity.pasteAttempts + integrity.bulkInsert + integrity.ipChanges : 0) + locationFlags.length;
@@ -309,8 +316,8 @@ export default function CandidateDetail() {
         <div>
           <h1 className="text-xl font-semibold text-foreground">{c.fullName}</h1>
           <p className="text-sm text-muted-foreground">
-            <span className="font-mono">{c.candidateCode}</span> · {c.driveDisplayName} · {CANDIDATE_SOURCE_LABELS[c.source]}{c.sourceDetail && <> ({c.sourceDetail})</>}{c.jobProfileType === 'INTERNSHIP' && <> <Badge variant="secondary">Internship</Badge></>} · <Badge variant="outline">{statusText(c.status)}</Badge>
-            {(c.result || attempt?.evaluated) && <> <ResultBadge result={c.result} evaluated={attempt?.evaluated} /></>}
+            <span className="font-mono">{c.candidateCode}</span> · {c.driveDisplayName} · {CANDIDATE_SOURCE_LABELS[c.source]}{c.sourceDetail && <> ({c.sourceDetail})</>}{c.jobProfileType === 'INTERNSHIP' && <> <Badge variant="secondary">Internship</Badge></>} · <Badge variant="outline">{roundProgressText({ ...c, evaluated: false })}</Badge>
+            {(c.result || attempt?.evaluated) && <> <ResultBadge result={c.result} evaluated={attempt?.evaluated} interview={isInterview} /></>}
             {attempt && <> · attempt {statusText(attempt.status)}</>}
           </p>
         </div>
@@ -327,9 +334,10 @@ export default function CandidateDetail() {
           {data.roundType !== 'PROJECT' && <Button variant="destructive" size="sm" onClick={() => setResetStep('reason')}>Reset attempt</Button>}
         </div>
       </div>
+      <CandidateRounds rounds={data.rounds} openId={c.id} />
       {otherApplications.length > 0 && (
-        <section aria-label="Other entries" className="rounded-lg border border-border bg-card p-3 text-sm">
-          <h2 className="mb-1 font-medium">Other entries by this person</h2>
+        <section aria-label="Other job profiles" className="rounded-lg border border-border bg-card p-3 text-sm">
+          <h2 className="mb-1 font-medium">Also applied to</h2>
           <ul className="space-y-1">
             {otherApplications.map((o) => (
               <li key={o.id}>

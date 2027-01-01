@@ -98,6 +98,8 @@ export type DecisionSkipReason = 'NOT_FOUND' | 'NOT_EVALUATED' | 'NOT_SUBMITTED'
 
 export interface CandidateDecisionBulkResultDto {
   updated: number;
+  /** Later-round entries closed because the person was rejected here. */
+  laterRoundsClosed: number;
   emailsQueued: number;
   /** Set when the results were saved but the emails could not be queued. */
   emailError: string | null;

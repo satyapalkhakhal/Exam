@@ -432,6 +432,9 @@ model Candidate {
   // The Round 1 entry this entry was promoted from ("Move shortlisted to Round 2").
   promotedFromId String?          @map("promoted_from_id") @db.Uuid
   eligible       Boolean          @default(true)
+  // Not eligible because an earlier round of the same job profile rejected the person
+  // (reopened if that rejection is undone); false when HR switched Eligible off.
+  closedByRejection Boolean       @default(false) @map("closed_by_rejection")
   // ATS screening (new applications only): the exam stays hidden until the resume is
   // uploaded and passes the job profile's cut-off. false for everyone added before it
   // existed and for Round 2 entries. The first verdict is final; HR can override.
