@@ -38,6 +38,9 @@ export function createCandidatesController(service: CandidatesService) {
     // Rows load before the stream starts, so a refusal still gets the JSON error envelope.
     exportList: wrap(async (req, res) => {
       const rows = await service.exportList(scopedQuery(req), actorId(req), ipOf(req));
+      // Columns nobody has a value in are left out.
+      const hasRollNo = rows.some((r) => r.rollNumber);
+      const hasSourceDetail = rows.some((r) => r.sourceDetail);
       res.status(200);
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       res.setHeader('Content-Disposition', `attachment; filename="${exportFileName('candidates', null, new Date())}"`);
@@ -48,19 +51,20 @@ export function createCandidatesController(service: CandidatesService) {
           columns: [
             { header: 'Name', width: 30 },
             { header: 'Email', width: 36 },
-            { header: 'Roll no', width: 18 },
+            ...(hasRollNo ? [{ header: 'Roll no', width: 18 }] : []),
             { header: 'Job role', width: 24 },
             { header: 'Round', width: 8 },
+            { header: 'Current status', width: 32 },
             { header: 'College', width: 36 },
             { header: 'College code', width: 14 },
             { header: 'Batch', width: 16 },
             { header: 'Source', width: 18 },
-            { header: 'Source detail', width: 30 },
+            ...(hasSourceDetail ? [{ header: 'Source detail', width: 30 }] : []),
             { header: 'Resume uploaded', width: 16 },
           ],
           rows: rows.map((r) => [
-            r.fullName, r.email, r.rollNumber, r.jobRole, r.roundNumber, r.collegeName, r.collegeShortCode, r.batch,
-            CANDIDATE_SOURCE_LABELS[r.source], r.sourceDetail, r.hasResume ? 'Yes' : 'No',
+            r.fullName, r.email, ...(hasRollNo ? [r.rollNumber] : []), r.jobRole, r.roundNumber, r.currentStatus, r.collegeName, r.collegeShortCode, r.batch,
+            CANDIDATE_SOURCE_LABELS[r.source], ...(hasSourceDetail ? [r.sourceDetail] : []), r.hasResume ? 'Yes' : 'No',
           ]),
         },
       ]);

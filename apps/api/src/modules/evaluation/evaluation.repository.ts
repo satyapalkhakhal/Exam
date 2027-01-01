@@ -10,6 +10,7 @@
 // attempt reset racing a submit/reopen is either seen or waits; history never
 // records a stale "from".
 
+import { reopenLaterRounds } from '../candidates/candidateRounds.js';
 import { prisma } from '../../infrastructure/db/prisma.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { CandidateResult, SubmissionListQuery } from '@exam/shared';
@@ -214,6 +215,7 @@ function txMethods(tx: Tx) {
       if (live === 0) return null;
       const clear = opts.clearResult === true;
       await tx.candidate.update({ where: { id: candidateId }, data: clear ? { status: to, result: null, resultAt: null, resultById: null } : { status: to } });
+      if (clear && fromResult === 'REJECTED') await reopenLaterRounds(tx, candidateId);
       await tx.candidateStatusHistory.create({
         data: { candidateId, fromStatus: from, toStatus: to, fromResult, toResult: clear ? null : fromResult, byAdminId, comment },
       });

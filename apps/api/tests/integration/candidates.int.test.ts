@@ -763,14 +763,83 @@ test('GET /export.xlsx: filtered rows in list order with full email + roll no + 
   await wb.xlsx.load(res.body as Buffer);
   const values = wb.worksheets[0]!.getSheetValues().slice(1).map((r) => Array.from(r as unknown[]).slice(1)); // holes (empty cells) -> undefined
   assert.deepEqual(values, [
-    ['Name', 'Email', 'Roll no', 'Job role', 'Round', 'College', 'College code', 'Batch', 'Source', 'Source detail', 'Resume uploaded'],
-    ['Exp Alpha', 'exp.alpha@iitg.ac.in', 'R-1', 'Export Role', 2, 'College EXPC', 'EXPC', 'Exp 2026', 'Campus', undefined, 'No'],
-    ['Exp Beta', 'exp.beta@iitg.ac.in', 'R-2', 'Export Role', 2, 'College EXPC', 'EXPC', 'Exp 2026', 'Campus', undefined, 'No'],
+    ['Name', 'Email', 'Roll no', 'Job role', 'Round', 'Current status', 'College', 'College code', 'Batch', 'Source', 'Resume uploaded'],
+    ['Exp Alpha', 'exp.alpha@iitg.ac.in', 'R-1', 'Export Role', 2, 'Round 2: Not started', 'College EXPC', 'EXPC', 'Exp 2026', 'Campus', 'No'],
+    ['Exp Beta', 'exp.beta@iitg.ac.in', 'R-2', 'Export Role', 2, 'Round 2: Not started', 'College EXPC', 'EXPC', 'Exp 2026', 'Campus', 'No'],
   ]);
   const audit = await prisma.adminAuditLog.findFirst({ where: { action: 'CANDIDATES_EXPORTED' }, orderBy: { createdAt: 'desc' } });
   assert.deepEqual((audit?.metadata as { count: number }).count, 2);
   assert.ok(!JSON.stringify(audit?.metadata).includes('@iitg.ac.in'));
   assert.equal((await ev.get(`/api/admin/candidates/export.xlsx?driveId=${role.driveId}`)).status, 403);
+});
+
+// ---- one row per person (2027-01-01) ----------------------------------------------
+
+type RoundItem = { id: string; roundNumber: number; current: boolean; eligible: boolean; closedByRejection: boolean; result: string | null };
+
+test('list, select-all and export show one row per person at the current round; a round filter shows everyone in it', async () => {
+  const r1 = await createRoleWithDrive('Path Role', { college: 'PATH', batch: 'P 2027' });
+  const r2 = await createDrive(r1.jobRoleId, { roundNumber: 2, college: 'PATH', batch: 'P 2027' });
+  const r3 = await createDrive(r1.jobRoleId, { roundNumber: 3, college: 'PATH', batch: 'P 2027' });
+  await prisma.examRound.updateMany({ where: { id: { in: [r2.roundId, r3.roundId] } }, data: { type: 'INTERVIEW' } });
+  const day = (n: number) => new Date(Date.UTC(2026, 11, n));
+  // Up: in Round 3. Out: moved to Round 3, then rejected in Round 2. Only: Round 1.
+  const up = await createCandidate({ candidateCode: 'PATH-U1', fullName: 'Path Up', email: 'path.up@iitg.ac.in', driveId: r1.driveId, result: 'SHORTLISTED', createdAt: day(1) });
+  await createApplication(up.accountId, { candidateCode: 'PATH-U2', fullName: 'Path Up', driveId: r2.driveId, result: 'SHORTLISTED', createdAt: day(2) });
+  const up3 = await createApplication(up.accountId, { candidateCode: 'PATH-U3', fullName: 'Path Up', driveId: r3.driveId, createdAt: day(3) });
+  const out = await createCandidate({ candidateCode: 'PATH-O1', fullName: 'Path Out', email: 'path.out@iitg.ac.in', driveId: r1.driveId, result: 'SHORTLISTED', createdAt: day(1) });
+  const out2 = await createApplication(out.accountId, { candidateCode: 'PATH-O2', fullName: 'Path Out', driveId: r2.driveId, result: 'SHORTLISTED', createdAt: day(2) });
+  const out3 = await createApplication(out.accountId, { candidateCode: 'PATH-O3', fullName: 'Path Out', driveId: r3.driveId, createdAt: day(3) });
+  const only = await createCandidate({ candidateCode: 'PATH-N1', fullName: 'Path Only', email: 'path.only@iitg.ac.in', driveId: r1.driveId, createdAt: day(1) });
+  const codes = async (qs: string) =>
+    ((await sa.get(`/api/admin/candidates?jobRoleId=${r1.jobRoleId}&sort=fullName&dir=asc${qs}`)).body.data.items as ListItem[]).map((i) => i.candidateCode);
+  const rounds = async (id: string) => (await sa.get(`/api/admin/candidates/${id}`)).body.data.rounds as RoundItem[];
+
+  assert.deepEqual(await codes(''), ['PATH-N1', 'PATH-O3', 'PATH-U3']);
+  const rejected = await sa.post('/api/admin/candidates/bulk/result').send({ candidateIds: [out2.id], decision: 'REJECTED', sendEmail: false });
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
+  assert.equal(rejected.body.data.laterRoundsClosed, 1);
+  assert.deepEqual(await codes(''), ['PATH-N1', 'PATH-O2', 'PATH-U3']);
+  assert.deepEqual(await codes('&result=REJECTED'), ['PATH-O2']);
+  assert.deepEqual(await codes('&result=SHORTLISTED'), [], 'nobody is shortlisted now; earlier shortlists are history');
+  assert.deepEqual(await codes('&roundNumber=1'), ['PATH-N1', 'PATH-O1', 'PATH-U1']);
+  assert.deepEqual(await codes(`&driveId=${r3.driveId}`), ['PATH-O3', 'PATH-U3']);
+  const ids = await sa.get(`/api/admin/candidates/ids?jobRoleId=${r1.jobRoleId}`);
+  assert.deepEqual([...ids.body.data.ids].sort(), [only.id, out2.id, up3.id].sort());
+
+  const res = await sa.get(`/api/admin/candidates/export.xlsx?jobRoleId=${r1.jobRoleId}`).buffer(true).parse((r, cb) => {
+    const chunks: Buffer[] = [];
+    r.on('data', (c: Buffer) => chunks.push(c));
+    r.on('end', () => cb(null, Buffer.concat(chunks)));
+  });
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(res.body as Buffer);
+  const sheet = wb.worksheets[0]!;
+  assert.deepEqual([2, 3, 4].map((n) => [sheet.getRow(n).getCell(1).value, sheet.getRow(n).getCell(5).value]), [
+    ['Path Up', 'Round 3: Interview pending'],
+    ['Path Out', 'Rejected in Round 2'],
+    ['Path Only', 'Round 1: Not started'],
+  ]);
+  assert.equal(sheet.rowCount, 4);
+
+  const path = await rounds(out2.id);
+  assert.deepEqual(path.map((r) => [r.roundNumber, r.current, r.eligible, r.closedByRejection, r.result]), [
+    [1, false, true, false, 'SHORTLISTED'],
+    [2, true, true, false, 'REJECTED'],
+    [3, false, false, true, null],
+  ]);
+
+  // Undoing the rejection reopens what it closed.
+  assert.equal((await sa.post('/api/admin/candidates/bulk/result').send({ candidateIds: [out2.id], decision: 'SHORTLISTED', sendEmail: false })).status, 200);
+  assert.deepEqual(await codes(''), ['PATH-N1', 'PATH-O3', 'PATH-U3']);
+  assert.deepEqual((await rounds(out3.id)).map((r) => r.eligible), [true, true, true]);
+
+  // HR's own "not eligible" is never undone by a decision.
+  assert.equal((await sa.patch(`/api/admin/candidates/${out3.id}/eligibility`).send({ eligible: false })).status, 200);
+  for (const decision of ['REJECTED', 'SHORTLISTED']) {
+    await sa.post('/api/admin/candidates/bulk/result').send({ candidateIds: [out2.id], decision, sendEmail: false });
+  }
+  assert.equal((await rounds(out3.id))[2]!.eligible, false);
 });
 
 // ---- masked email / mobile (2026-11-05) ---------------------------------------

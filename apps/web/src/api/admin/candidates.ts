@@ -6,7 +6,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { apiFetch, apiFetchBlob } from '@/lib/api';
 import type { ImportPreview, ImportResult } from '@/lib/importState';
 import type { Paged } from './users';
-import type { AtsGateDto, AtsReportDto, CandidateExamStatsDto, CandidateMatchingIdsDto, CandidateSource, CandidateMoveResultDto, ProjectFileContentDto, ProjectFileListDto, ProjectKind, ProjectSubmissionDto, ResumeInfoDto, RoundType } from '@exam/shared';
+import type { AtsGateDto, AtsReportDto, CandidateRoundDto, CandidateExamStatsDto, CandidateMatchingIdsDto, CandidateSource, CandidateMoveResultDto, ProjectFileContentDto, ProjectFileListDto, ProjectKind, ProjectSubmissionDto, ResumeInfoDto, RoundType } from '@exam/shared';
 import { candidateQuery, type CandidateFilters } from '@/lib/candidateQuery';
 
 /** Exam progress only; shortlist / reject and "evaluated" live under Result. */
@@ -40,6 +40,8 @@ export interface CandidateRow {
   driveId: string;
   driveDisplayName: string;
   roundNumber: number;
+  roundType: RoundType;
+  projectSubmitted: boolean;
   collegeShortCode: string;
   status: CandidateStatus;
   result: CandidateResult | null;
@@ -121,6 +123,8 @@ export interface CandidateDetailDto {
   activity: Paged<ActivityRow>;
   flags: CandidateFlags | null;
   history: HistoryRow[];
+  /** Every round of this person's application to this job profile, this entry included. */
+  rounds: CandidateRoundDto[];
   /** The same person's applications under other job roles (docs/multi-exam.md). Optional until the API ships. */
   otherApplications?: { id: string; candidateCode: string; jobRole: { id: string; name: string }; driveDisplayName: string; status: string; result: CandidateResult | null }[];
   /** Spec 2026-12-02: the drive's round type, the person's resume and (PROJECT rounds) the submission. */
@@ -196,7 +200,7 @@ export interface CandidateEdit {
 
 export const CANDIDATE_TEMPLATE_URL = '/api/admin/candidates/template.csv';
 
-/** XLSX of name, email and roll number for every candidate matching the filters (list sort order). */
+/** XLSX of every candidate matching the filters, one row per person and job role with their current status. */
 export const candidateExportUrl = (f: CandidateFilters) => `/api/admin/candidates/export.xlsx?${candidateQuery(f).toString()}`;
 
 export function useCandidates(f: CandidateFilters, page: number, pageSize: number) {

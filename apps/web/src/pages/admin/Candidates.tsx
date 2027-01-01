@@ -1,5 +1,7 @@
 // src/pages/admin/Candidates.tsx
-// Why: Super Admin's candidate list (design §6.2). Filters (search, role, status, result,
+// Why: Super Admin's candidate list (design §6.2): one row per person and job profile, at the
+// round they are in now (earlier rounds are in their profile); filtering by round or drive
+// lists everyone who was in it. Filters (search, role, status, result,
 // flagged, and Min boxes on X % / XII % / CPI / Marks) sit in the column headers; the
 // academic, time-taken and marks columns sort. Selected candidates can be shortlisted or
 // rejected (which also sends the email), emailed, or moved to another job profile; "select
@@ -30,7 +32,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useRoles } from '@/api/admin/roles';
 import { useColleges } from '@/api/admin/drives';
 import { allDrives, batchOf, jobProfileLabel, roundOptions } from '@/lib/drivePicker';
-import { AdminRole, CANDIDATE_SOURCES, CANDIDATE_SOURCE_LABELS, JOB_PROFILE_TYPE_LABELS } from '@exam/shared';
+import { AdminRole, CANDIDATE_SOURCES, CANDIDATE_SOURCE_LABELS, JOB_PROFILE_TYPE_LABELS, roundProgressText } from '@exam/shared';
 import { useHasFeature } from '@/lib/useHasFeature';
 import { useAdminAuth } from '@/stores/adminAuth';
 import {
@@ -159,6 +161,8 @@ export default function Candidates() {
   };
   const onSort = (s: CandidateSort) => set(f.sort === s ? { dir: f.dir === 'asc' ? 'desc' : 'asc' } : { sort: s, dir: 'asc' });
   const setMin = (key: MinKey, v: string) => set({ [key]: v } as Partial<CandidateFilters>);
+  // The API lists one row per person unless a round or drive is asked for.
+  const oneRound = Boolean(f.roundId || f.driveId || f.roundNumber);
   const activeCount = FILTER_KEYS.filter((k) => f[k] !== '').length;
   const pageIds = data?.items.map((c) => c.id) ?? [];
   const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
@@ -213,7 +217,12 @@ export default function Candidates() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-foreground">Candidates</h1>
+        <div>
+          <h1 className="text-xl font-semibold text-foreground">Candidates</h1>
+          <p className="text-sm text-muted-foreground">
+            {oneRound ? 'Everyone who was in this round, including those who moved on.' : 'One row per candidate, at their current round. Open a candidate to see every round.'}
+          </p>
+        </div>
         <div className="flex items-center gap-2">
           {/* College, profile and programme have column filters; batch and round number do not. */}
           <LinkedFiltersChip label={linkedFilterLabel({ batch: f.batch, roundNumber: f.roundNumber })} onClear={() => set({ batch: '', roundNumber: '' })} />
@@ -230,7 +239,7 @@ export default function Candidates() {
           )}
           {/* Exports what the filters match (all pages), not just the ticked rows. */}
           {data && data.total > 0 ? (
-            <Button asChild variant="outline" title="Name, email and roll number of every candidate matching the filters">
+            <Button asChild variant="outline" title="Every candidate matching the filters, with their current status">
               <a href={candidateExportUrl(f)}>Export ({data.total})</a>
             </Button>
           ) : (
@@ -416,10 +425,10 @@ export default function Candidates() {
                   {CANDIDATE_SOURCE_LABELS[c.source]}
                 </TableCell>
                 <TableCell>
-                  <Badge variant="outline">{statusText(c.status)}</Badge>
+                  <Badge variant="outline">{roundProgressText({ ...c, evaluated: false })}</Badge>
                   {!c.eligible && <Badge variant="outline" className="ml-1">Not eligible</Badge>}
                 </TableCell>
-                <TableCell><ResultBadge result={c.result} evaluated={c.exam?.evaluated} /></TableCell>
+                <TableCell><ResultBadge result={c.result} evaluated={c.exam?.evaluated} interview={c.roundType === 'INTERVIEW'} /></TableCell>
                 <TableCell className="whitespace-nowrap">{c.exam ? timeTaken(c.exam.startedAt, c.exam.submittedAt) : '-'}</TableCell>
                 <TableCell className="whitespace-nowrap">{c.exam ? `${c.exam.answeredCount} / ${c.exam.questionCount}` : '-'}</TableCell>
                 <TableCell className="whitespace-nowrap">{marksText(c.exam)}</TableCell>
