@@ -4,6 +4,7 @@
 // only follow an evaluation). The decision lives in candidates.result; the
 // status keeps exam progress.
 
+import { closeLaterRounds, reopenLaterRounds } from '../candidates/candidateRounds.js';
 import { prisma } from '../../infrastructure/db/prisma.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { EXAM_EVENT_TYPES, driveDisplayName, type AdminRole, type CandidateDecisionBulkResultDto, type CandidateResult, type CompositeWeights, type JobProfileType, type RoundType, collegeCodeOf, collegeNameOf } from '@exam/shared';
@@ -264,7 +265,7 @@ export const resultsRepository = {
      * may decide nothing outside it (OTHER_DEPARTMENT).
      */
     scope: { role: AdminRole; departmentId: string | null } = { role: 'SUPER_ADMIN', departmentId: null },
-  ): Promise<{ decided: string[]; skipped: CandidateDecisionBulkResultDto['skipped'] }> {
+  ): Promise<{ decided: string[]; laterRoundsClosed: number; skipped: CandidateDecisionBulkResultDto['skipped'] }> {
     return prisma.$transaction(
       async (tx) => {
         // A TEST round is decidable once its evaluation is submitted; a PROJECT round once
@@ -283,6 +284,7 @@ export const resultsRepository = {
           WHERE c.id = ANY(${ids}::uuid[]) ORDER BY c.id FOR UPDATE OF c`;
         const byId = new Map(rows.map((r) => [r.id, r]));
         const decided: string[] = [];
+        let laterRoundsClosed = 0;
         const skipped: CandidateDecisionBulkResultDto['skipped'] = [];
         const now = new Date();
         for (const id of ids) {
@@ -323,13 +325,16 @@ export const resultsRepository = {
             continue;
           }
           await tx.candidate.update({ where: { id }, data: { result: decision, resultAt: now, resultById: byAdminId } });
+          // A rejection also closes the rounds the person was already moved to but has not begun.
+          if (decision === 'REJECTED') laterRoundsClosed += (await closeLaterRounds(tx, id)).length;
+          else if (c.result === 'REJECTED') await reopenLaterRounds(tx, id);
           await tx.candidateStatusHistory.create({
             data: { candidateId: id, fromStatus: c.status, toStatus: c.status, fromResult: c.result, toResult: decision, byAdminId, comment },
           });
           await writeAudit(tx, audit(id, c.result));
           decided.push(id);
         }
-        return { decided, skipped };
+        return { decided, laterRoundsClosed, skipped };
       },
       { timeout: 60_000 },
     );

@@ -25,7 +25,7 @@ function setup(opts: {
   const repo = {
     async decideMany(...args: Parameters<DecideMany>) {
       repoCalls.push(args);
-      return { decided: opts.decided ?? [], skipped: opts.skipped ?? [] };
+      return { decided: opts.decided ?? [], laterRoundsClosed: 0, skipped: opts.skipped ?? [] };
     },
   } as unknown as ResultsRepository;
   const deps: ResultsDeps = {
@@ -75,6 +75,7 @@ test('decideMany: mixed selection decides some, emails only those, passes skips 
   assert.deepEqual(sends, [{ template: 'SHORTLISTED', candidateIds: [A], nextRound, resend: true }]);
   assert.deepEqual(r, {
     updated: 1,
+    laterRoundsClosed: 0,
     emailsQueued: 0,
     emailError: null,
     skipped: [

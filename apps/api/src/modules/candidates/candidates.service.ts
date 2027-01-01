@@ -27,6 +27,7 @@ import type {
   CandidateMatchingIdsDto,
   CandidateMoveResultDto,
   CandidateMoveToDriveInput,
+  CandidateRoundDto,
   CandidateRowDto,
   CandidateCreateInput,
   CandidateUpdateInput,
@@ -35,7 +36,7 @@ import type {
   ImportResultDto,
   Paginated,
 } from '@exam/shared';
-import { CANDIDATE_BULK_MAX, driveDisplayName, collegeCodeOf, collegeNameOf } from '@exam/shared';
+import { CANDIDATE_BULK_MAX, currentStatusText, driveDisplayName, collegeCodeOf, collegeNameOf } from '@exam/shared';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../../shared/errors.js';
 import { sha256 } from '../../shared/utils/hash.js';
 import { maskEmail, maskMobile } from '../../shared/utils/piiMask.js';
@@ -73,6 +74,8 @@ export interface CandidateExportRow {
   rollNumber: string | null;
   jobRole: string;
   roundNumber: number;
+  /** e.g. "Round 3: Interview pending" or "Rejected in Round 2". */
+  currentStatus: string;
   collegeName: string;
   collegeShortCode: string;
   batch: string;
@@ -103,7 +106,9 @@ export interface CandidateRow {
   driveId: string;
   jobRole: { name: string; type: CandidateRowDto['jobProfileType'] };
   account: { resumeKey: string | null };
-  drive: { batch: string; roundId: string; round: { roundNumber: number }; college: { shortCode: string; name: string } | null };
+  drive: { batch: string; roundId: string; round: { roundNumber: number; type: RoundType }; college: { shortCode: string; name: string } | null };
+  /** PROJECT rounds: set once something was handed in. */
+  project: { candidateId: string } | null;
   status: CandidateRowDto['status'];
   result: CandidateRowDto['result'];
   eligible: boolean;
@@ -126,6 +131,7 @@ export interface ListExamRow {
 
 export interface ListSiblingRow {
   id: string;
+  jobRoleId: string;
   driveDisplayName: string;
   status: CandidateRowDto['status'];
   result: CandidateRowDto['result'];
@@ -143,6 +149,7 @@ export interface CandidateDetailRows {
   }[];
   attempt: { id: string; status: string; startedAt: Date; submittedAt: Date | null; evaluated: boolean } | null;
   otherApplications: { id: string; candidateCode: string; status: string; result: CandidateRowDto['result']; jobRole: { id: string; name: string }; driveDisplayName: string }[];
+  rounds: (Omit<CandidateRoundDto, 'resultAt' | 'totalMarks' | 'maxMarks' | 'percentage'> & { resultAt: Date | null; totalMarks: Num; maxMarks: Num; percentage: Num })[];
   activity: { rows: { id: string; eventType: string; createdAt: Date; metadata: unknown }[]; total: number };
   history: {
     id: string; fromStatus: string | null; toStatus: string; fromResult: CandidateRowDto['result']; toResult: CandidateRowDto['result'];
@@ -264,6 +271,8 @@ export const toRowDto = (r: CandidateRow): CandidateRowDto => ({
     batch: r.drive.batch,
   }),
   roundNumber: r.drive.round.roundNumber,
+  roundType: r.drive.round.type,
+  projectSubmitted: r.project !== null,
   collegeShortCode: collegeCodeOf(r.drive.college),
   status: r.status,
   result: r.result,
@@ -321,7 +330,7 @@ export function createCandidatesService(repo: CandidatesRepository, deps: Candid
         nearbyCount: summary.get(r.id)?.nearbyCount ?? null,
         exam: toExamStats(extras.exams.get(r.id)),
         otherApplications: (extras.others.get(r.accountId) ?? [])
-          .filter((o) => o.id !== r.id)
+          .filter((o) => o.jobRoleId !== r.jobRoleId)
           .map((o) => ({ driveDisplayName: o.driveDisplayName, status: o.status, result: o.result })),
       })),
       total,
@@ -339,8 +348,8 @@ export function createCandidatesService(repo: CandidatesRepository, deps: Candid
 
   /**
    * Name, email, roll number and drive (job role, round, college, batch) of every
-   * candidate matching the list filters, in the list's sort order (the Export
-   * button). Emails leave unmasked, so the export is audited with the filters and
+   * candidate matching the list filters, one row per person and job role with
+   * their current status, grouped by job role (the Export button). Emails leave unmasked, so the export is audited with the filters and
    * row count (never the emails themselves).
    */
   async function exportList(query: CandidateListScope, actorId: string, ip: string | null): Promise<CandidateExportRow[]> {
@@ -348,12 +357,23 @@ export function createCandidatesService(repo: CandidatesRepository, deps: Candid
     const { rows, total } = await repo.list({ ...query, page: 1, pageSize: CANDIDATE_EXPORT_MAX }, await flaggedRestriction(query));
     if (total > CANDIDATE_EXPORT_MAX) throw badRequest(`More than ${CANDIDATE_EXPORT_MAX} candidates match. Narrow the filters.`);
     await deps.audit({ adminId: actorId, action: 'CANDIDATES_EXPORTED', entity: ENTITY, metadata: { filters, count: rows.length }, ip });
-    return rows.map((r) => ({
+    const { exams } = await repo.listExtras(rows);
+    // Grouped by job role, furthest round first; the list's own order within a round.
+    const ordered = [...rows].sort((a, b) => a.jobRole.name.localeCompare(b.jobRole.name) || b.drive.round.roundNumber - a.drive.round.roundNumber);
+    return ordered.map((r) => ({
       fullName: r.fullName,
       email: r.email,
       rollNumber: r.rollNumber,
       jobRole: r.jobRole.name,
       roundNumber: r.drive.round.roundNumber,
+      currentStatus: currentStatusText({
+        roundNumber: r.drive.round.roundNumber,
+        roundType: r.drive.round.type,
+        status: r.status,
+        result: r.result,
+        projectSubmitted: r.project !== null,
+        evaluated: exams.get(r.id)?.evaluated ?? false,
+      }),
       collegeName: collegeNameOf(r.drive.college),
       collegeShortCode: collegeCodeOf(r.drive.college),
       batch: r.drive.batch,
@@ -385,6 +405,13 @@ export function createCandidatesService(repo: CandidatesRepository, deps: Candid
         browser: l.browser,
         os: l.os,
         deviceType: l.deviceType,
+      })),
+      rounds: d.rounds.map((r) => ({
+        ...r,
+        resultAt: r.resultAt?.toISOString() ?? null,
+        totalMarks: r.evaluated ? num(r.totalMarks) : null,
+        maxMarks: r.evaluated ? num(r.maxMarks) : null,
+        percentage: r.evaluated ? num(r.percentage) : null,
       })),
       otherApplications: d.otherApplications.map((o) => ({
         id: o.id, candidateCode: o.candidateCode, jobRole: o.jobRole, driveDisplayName: o.driveDisplayName, status: o.status, result: o.result,
