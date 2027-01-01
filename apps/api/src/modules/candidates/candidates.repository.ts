@@ -9,6 +9,7 @@
 // candidate rows (as the exam start does), so admin writes cannot deadlock
 // with a start.
 
+import { reopenLaterRounds, supersededEntryIds } from './candidateRounds.js';
 import { submissionSelect } from '../projects/projects.repository.js';
 import {
   CANDIDATE_BULK_MAX,
@@ -30,7 +31,8 @@ import type { ExistingAccount } from './candidateImport.parser.js';
 const include = {
   jobRole: { select: { name: true, type: true } },
   account: { select: { resumeKey: true } },
-  drive: { select: { batch: true, roundId: true, round: { select: { roundNumber: true } }, college: { select: { shortCode: true, name: true } } } },
+  drive: { select: { batch: true, roundId: true, round: { select: { roundNumber: true, type: true } }, college: { select: { shortCode: true, name: true } } } },
+  project: { select: { candidateId: true } },
 } as const;
 /** The same select for a sibling/other entry, to build its drive display name. */
 const driveNameSelect = {
@@ -67,6 +69,16 @@ export async function siblingEntry(
     WHERE c.account_id = ${accountId}::uuid AND d.round_id = t.round_id AND lower(d.batch) = lower(t.batch) AND d.id <> t.id ${except}
     LIMIT 1`;
   return rows[0] ? { collegeShortCode: rows[0].short_code, batch: rows[0].batch } : null;
+}
+
+/**
+ * The list shows one row per person and job profile: the entry where they stand now.
+ * Asking for a round or a drive shows everyone who was in it, including people who moved on.
+ */
+async function personWhere(q: CandidateListScope, ids?: { in: string[] } | { notIn: string[] }): Promise<Prisma.CandidateWhereInput> {
+  const oneRound = Boolean(q.roundId || q.driveId || q.roundNumber);
+  const superseded = oneRound ? [] : await supersededEntryIds(prisma);
+  return { AND: [listWhere(q), ...(ids ? [{ id: ids }] : []), ...(superseded.length > 0 ? [{ id: { notIn: superseded } }] : [])] };
 }
 
 /** Marks confirmed: the live (submitted) attempt has a submitted evaluation. */
@@ -315,7 +327,7 @@ export const candidatesRepository: CandidatesRepository = {
   },
 
   async list(q, ids) {
-    const where: Prisma.CandidateWhereInput = ids ? { AND: [listWhere(q), { id: ids }] } : listWhere(q);
+    const where = await personWhere(q, ids);
     if (q.sort === 'timeTaken' || q.sort === 'marks') return listByAttempt(q, where);
     const orderBy: Prisma.CandidateOrderByWithRelationInput[] = [
       { [q.sort]: { sort: q.dir, nulls: 'last' } } as Prisma.CandidateOrderByWithRelationInput,
@@ -343,7 +355,7 @@ export const candidatesRepository: CandidatesRepository = {
       prisma.candidate.findMany({
         where: { accountId: { in: [...new Set(rows.map((r) => r.accountId))] } },
         orderBy: [{ jobRole: { name: 'asc' } }, { drive: { round: { roundNumber: 'asc' } } }, { id: 'asc' }],
-        select: { id: true, accountId: true, status: true, result: true, ...driveNameSelect },
+        select: { id: true, accountId: true, jobRoleId: true, status: true, result: true, ...driveNameSelect },
       }),
     ]);
     const counts = await attemptCounts(attempts.map((a) => a.id));
@@ -353,17 +365,17 @@ export const candidatesRepository: CandidatesRepository = {
         { ...a, evaluated: a.evaluation?.status === 'SUBMITTED', ...(counts.get(a.id) ?? { answeredCount: 0, questionCount: 0 }) },
       ]),
     );
-    const others = new Map<string, { id: string; driveDisplayName: string; status: CandidateRowDto['status']; result: CandidateRowDto['result'] }[]>();
+    const others = new Map<string, { id: string; jobRoleId: string; driveDisplayName: string; status: CandidateRowDto['status']; result: CandidateRowDto['result'] }[]>();
     for (const c of siblings) {
       const list = others.get(c.accountId) ?? [];
-      list.push({ id: c.id, driveDisplayName: nameOf(c), status: c.status, result: c.result });
+      list.push({ id: c.id, jobRoleId: c.jobRoleId, driveDisplayName: nameOf(c), status: c.status, result: c.result });
       others.set(c.accountId, list);
     }
     return { exams, others };
   },
 
   async matchingIds(q, ids) {
-    const where: Prisma.CandidateWhereInput = ids ? { AND: [listWhere(q), { id: ids }] } : listWhere(q);
+    const where = await personWhere(q, ids);
     const total = await prisma.candidate.count({ where });
     if (total > CANDIDATE_BULK_MAX) return { total, rows: [] };
     const rows = await prisma.candidate.findMany({ where, select: { id: true, driveId: true }, orderBy: { id: 'asc' } });
@@ -373,7 +385,7 @@ export const candidatesRepository: CandidatesRepository = {
   async detail(id, skip, take) {
     const candidate = await prisma.candidate.findUnique({ where: { id }, include });
     if (!candidate) return null;
-    const [loginLogs, attempt, rows, total, history, otherApplications, account, project, drive] = await prisma.$transaction([
+    const [loginLogs, attempt, rows, total, history, otherApplications, account, project, drive, roundRows] = await prisma.$transaction([
       prisma.candidateLoginLog.findMany({ where: { candidateId: id }, orderBy: { createdAt: 'desc' }, take: 200 }),
       prisma.examAttempt.findFirst({
         where: { candidateId: id, status: { not: 'RESET' } },
@@ -387,7 +399,7 @@ export const candidatesRepository: CandidatesRepository = {
         include: { byAdmin: { select: { name: true } } },
       }),
       prisma.candidate.findMany({
-        where: { accountId: candidate.accountId, id: { not: id } },
+        where: { accountId: candidate.accountId, jobRoleId: { not: candidate.jobRoleId } },
         orderBy: [{ jobRole: { name: 'asc' } }, { drive: { round: { roundNumber: 'asc' } } }, { id: 'asc' }],
         select: {
           id: true, candidateCode: true, status: true, result: true,
@@ -401,7 +413,21 @@ export const candidatesRepository: CandidatesRepository = {
       }),
       prisma.projectSubmission.findUnique({ where: { candidateId: id }, select: submissionSelect }),
       prisma.drive.findUnique({ where: { id: candidate.driveId }, select: { round: { select: { type: true, projectKind: true } } } }),
+      prisma.candidate.findMany({
+        where: { accountId: candidate.accountId, jobRoleId: candidate.jobRoleId },
+        orderBy: [{ drive: { round: { roundNumber: 'asc' } } }, { createdAt: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true, candidateCode: true, status: true, result: true, resultAt: true, eligible: true, closedByRejection: true,
+          drive: { select: { round: { select: { roundNumber: true, name: true, type: true } } } },
+          project: { select: { candidateId: true } },
+          attempts: {
+            where: { status: { not: 'RESET' } },
+            select: { totalMarks: true, maxMarks: true, percentage: true, evaluation: { select: { status: true } } },
+          },
+        },
+      }),
     ]);
+    const superseded = new Set(await supersededEntryIds(prisma, candidate.accountId));
     const hasResume = account?.resumeKey && account.resumeFileName && account.resumeSize !== null && account.resumeUploadedAt;
     return {
       candidate,
@@ -412,6 +438,18 @@ export const candidatesRepository: CandidatesRepository = {
       loginLogs,
       attempt: attempt ? { id: attempt.id, status: attempt.status, startedAt: attempt.startedAt, submittedAt: attempt.submittedAt, evaluated: attempt.evaluation?.status === 'SUBMITTED' } : null,
       otherApplications: otherApplications.map(({ drive, ...o }) => ({ ...o, driveDisplayName: nameOf({ jobRole: o.jobRole, drive }) })),
+      rounds: roundRows.map((r) => {
+        const a = r.attempts[0];
+        return {
+          id: r.id, candidateCode: r.candidateCode, status: r.status, result: r.result, resultAt: r.resultAt,
+          eligible: r.eligible, closedByRejection: r.closedByRejection,
+          roundNumber: r.drive.round.roundNumber, roundName: r.drive.round.name, roundType: r.drive.round.type,
+          projectSubmitted: r.project !== null,
+          current: !superseded.has(r.id),
+          evaluated: a?.evaluation?.status === 'SUBMITTED',
+          totalMarks: a?.totalMarks ?? null, maxMarks: a?.maxMarks ?? null, percentage: a?.percentage ?? null,
+        };
+      }),
       activity: { rows, total },
       history,
     };
@@ -546,7 +584,7 @@ export const candidatesRepository: CandidatesRepository = {
 
   setEligible(id, eligible, audit) {
     return prisma.$transaction(async (tx) => {
-      const row = await tx.candidate.update({ where: { id }, data: { eligible }, include });
+      const row = await tx.candidate.update({ where: { id }, data: { eligible, closedByRejection: false }, include });
       await writeAudit(tx, audit);
       return row;
     });
@@ -571,6 +609,7 @@ export const candidatesRepository: CandidatesRepository = {
       await tx.examAttempt.update({ where: { id: attempt.id }, data: { status: 'RESET' } });
       // Back to not started, so HR's result (if any) no longer applies.
       await tx.candidate.update({ where: { id }, data: { status: 'NOT_STARTED', result: null, resultAt: null, resultById: null } });
+      if (candidate.result === 'REJECTED') await reopenLaterRounds(tx, id);
       await tx.candidateStatusHistory.create({
         data: { candidateId: id, fromStatus: candidate.status, toStatus: 'NOT_STARTED', fromResult: candidate.result, toResult: null, byAdminId: adminId, comment: reason },
       });

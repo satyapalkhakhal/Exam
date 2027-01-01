@@ -96,6 +96,11 @@ export function DecisionDialog({
                 <strong>{result.updated}</strong> {verb.done}, <strong>{result.emailsQueued}</strong> email{result.emailsQueued === 1 ? '' : 's'} queued,{' '}
                 <strong>{result.skipped.length}</strong> skipped.
               </p>
+              {result.laterRoundsClosed > 0 && (
+                <p className="text-sm text-muted-foreground">
+                  {result.laterRoundsClosed} later-round {result.laterRoundsClosed === 1 ? 'entry was' : 'entries were'} closed, so rejected candidates can’t continue there.
+                </p>
+              )}
               {result.emailError && <p role="alert" className="text-sm text-destructive">{result.emailError}</p>}
               {result.skipped.length > 0 && (
                 <SkipList title="Not changed" items={result.skipped.map((s) => ({ ...s, label: decisionSkipLabel(s.reason) }))} />
@@ -111,6 +116,7 @@ export function DecisionDialog({
                   Selection covers {driveCount} drives (different colleges, rounds or job profiles).
                 </p>
               )}
+              {!shortlist && <p className="text-sm text-muted-foreground">Later rounds they were moved to but haven’t started are closed too.</p>}
               <div className="space-y-1.5">
                 <Label htmlFor="dd-comment">Comment (optional)</Label>
                 <Textarea id="dd-comment" value={comment} maxLength={500} rows={2} onChange={(e) => setComment(e.target.value)} />

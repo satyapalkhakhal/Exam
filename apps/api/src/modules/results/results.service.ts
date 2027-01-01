@@ -165,7 +165,7 @@ export function createResultsService(deps: ResultsDeps) {
     if (input.sendEmail && !(await (deps.canSendEmails ?? (async (r: string) => r !== 'HOD'))(actor.role ?? ''))) throw badRequest('Sending emails is switched off for your role. Qualify without sending an email.');
     if (input.sendEmail && !(await deps.emailReady())) throw conflict(EMAIL_NOT_CONFIGURED, 'EMAIL_NOT_CONFIGURED');
     const comment = input.comment ? input.comment : null;
-    const { decided, skipped } = await repo.decideMany(
+    const { decided, laterRoundsClosed, skipped } = await repo.decideMany(
       input.candidateIds,
       input.decision,
       actor.id,
@@ -173,7 +173,7 @@ export function createResultsService(deps: ResultsDeps) {
       decisionAudit(actor, input.decision, comment, true),
       scopeOf(actor),
     );
-    const result: CandidateDecisionBulkResultDto = { updated: decided.length, emailsQueued: 0, emailError: null, skipped, emailSkipped: [] };
+    const result: CandidateDecisionBulkResultDto = { updated: decided.length, laterRoundsClosed, emailsQueued: 0, emailError: null, skipped, emailSkipped: [] };
     if (!input.sendEmail || decided.length === 0) return result;
     try {
       const sent = await deps.sendEmails(
